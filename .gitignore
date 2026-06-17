@@ -1,0 +1,5 @@
+.DS_Store
+node_modules/
+extension/dist/
+extension/meet-whisper-v*.zip
+extension/.pkg-staging/

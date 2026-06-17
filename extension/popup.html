@@ -1,0 +1,231 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        font-family: 'Google Sans', system-ui, sans-serif;
+        width: 380px; margin: 0; padding: 0;
+        background: #f8f9fa; color: #1f1f1f;
+        font-size: 14px;
+      }
+      .container { padding: 16px; }
+      header {
+        display: flex; align-items: center; gap: 10px;
+        margin-bottom: 14px;
+      }
+      header .logo {
+        width: 36px; height: 36px; border-radius: 10px;
+        background: linear-gradient(135deg, #1a73e8 0%, #174ea6 100%);
+        display: flex; align-items: center; justify-content: center;
+        box-shadow: 0 2px 6px rgba(26, 115, 232, 0.25);
+      }
+      header .logo svg { display: block; }
+      header .logo .bar { animation: bar-pulse 1.4s ease-in-out infinite; transform-origin: center; }
+      header .logo .bar:nth-child(2) { animation-delay: 0.1s; }
+      header .logo .bar:nth-child(3) { animation-delay: 0.25s; }
+      header .logo .bar:nth-child(4) { animation-delay: 0.4s; }
+      @keyframes bar-pulse {
+        0%, 100% { transform: scaleY(0.8); }
+        50% { transform: scaleY(1.15); }
+      }
+      header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+      header .sub { font-size: 11px; color: #5f6368; margin-top: 1px; }
+
+      /* === HERO CARD === */
+      .hero {
+        background: #fff; border: 1px solid #dadce0;
+        border-radius: 14px; padding: 16px; margin-bottom: 12px;
+        transition: border-color 0.2s, background 0.2s;
+      }
+      .hero.recording {
+        border-color: #ea4335;
+        background: linear-gradient(180deg, #fff 0%, #fef7f6 100%);
+      }
+      .hero.idle .status-line { color: #137333; }
+      .hero.no-meet .status-line { color: #5f6368; }
+
+      .status-line {
+        display: flex; align-items: center; gap: 8px;
+        font-size: 13px; font-weight: 600;
+      }
+      .status-line .dot {
+        width: 10px; height: 10px; border-radius: 50%;
+        background: currentColor; flex-shrink: 0;
+      }
+      .hero.recording .status-line { color: #ea4335; }
+      .hero.recording .status-line .dot {
+        animation: pulse 1.5s infinite;
+        box-shadow: 0 0 0 0 rgba(234,67,53,0.6);
+      }
+      @keyframes pulse {
+        0% { box-shadow: 0 0 0 0 rgba(234,67,53,0.6); }
+        70% { box-shadow: 0 0 0 6px rgba(234,67,53,0); }
+        100% { box-shadow: 0 0 0 0 rgba(234,67,53,0); }
+      }
+
+      .meeting-url {
+        font-size: 11px; color: #5f6368;
+        margin: 4px 0 12px 18px;
+        word-break: break-all;
+      }
+
+      .timer {
+        font-size: 32px; font-weight: 700; letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums; color: #1f1f1f;
+        margin: 8px 0;
+        display: none;
+      }
+      .hero.recording .timer { display: block; }
+
+      button.primary {
+        width: 100%; padding: 12px; border-radius: 10px;
+        border: none; font-size: 14px; font-weight: 600;
+        cursor: pointer; color: #fff;
+        background: #1a73e8;
+        transition: background 0.15s;
+        margin-top: 8px;
+      }
+      button.primary:hover { background: #1765c2; }
+      button.primary.stop { background: #ea4335; }
+      button.primary.stop:hover { background: #d33b2c; }
+      button.primary:disabled { background: #e8eaed; color: #9aa0a6; cursor: not-allowed; }
+
+      .hint { font-size: 11px; color: #5f6368; text-align: center; margin: 6px 0 0; }
+      .hint a { color: #1a73e8; text-decoration: none; }
+
+      /* === SPEAKERS LIVE === */
+      .speakers {
+        display: none; margin-top: 12px; padding-top: 12px;
+        border-top: 1px solid #f1f3f4;
+      }
+      .hero.recording .speakers { display: block; }
+      .speakers-label {
+        font-size: 11px; color: #5f6368; text-transform: uppercase;
+        letter-spacing: 0.05em; margin-bottom: 6px;
+      }
+      .speaker-pill {
+        display: inline-flex; align-items: center; gap: 6px;
+        background: #f1f3f4; border-radius: 999px;
+        padding: 4px 10px; margin: 0 4px 4px 0;
+        font-size: 12px; transition: background 0.15s;
+      }
+      .speaker-pill.active {
+        background: #d2e3fc; color: #174ea6; font-weight: 600;
+      }
+      .speaker-pill .dot {
+        width: 6px; height: 6px; border-radius: 50%;
+        background: #9aa0a6;
+      }
+      .speaker-pill.active .dot {
+        background: #1a73e8; animation: pulse-blue 1s infinite;
+      }
+      @keyframes pulse-blue {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+      }
+
+      /* === INDICATORS === */
+      .indicators {
+        display: grid; grid-template-columns: 1fr auto; gap: 6px 12px;
+        font-size: 11px; color: #5f6368;
+        padding: 10px 14px;
+        background: #fff; border: 1px solid #dadce0;
+        border-radius: 10px; margin-bottom: 12px;
+      }
+      .indicators .v { color: #1f1f1f; font-weight: 500; }
+      .indicators .warn { color: #b06000; }
+
+      /* === SESSIONS === */
+      .sessions-head {
+        display: flex; justify-content: space-between; align-items: center;
+        margin: 14px 0 8px; padding: 0 4px;
+      }
+      .sessions-head .title {
+        font-size: 11px; color: #5f6368; text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+      .sessions-head button.clear-all {
+        background: none; border: 1px solid #dadce0; color: #c5221f;
+        padding: 3px 9px; border-radius: 6px; font-size: 11px; cursor: pointer;
+      }
+      .sessions-head button.clear-all:hover { background: #fce8e6; border-color: #c5221f; }
+      .sessions-head button.clear-all:disabled { color: #9aa0a6; cursor: not-allowed; border-color: #f1f3f4; }
+
+      .storage-info { font-size: 11px; color: #9aa0a6; padding: 0 4px 6px; }
+
+      .session {
+        background: #fff; border: 1px solid #dadce0; border-radius: 10px;
+        padding: 10px 12px; margin-bottom: 6px;
+        font-size: 12px;
+      }
+      .session-head { display: flex; justify-content: space-between; align-items: baseline; }
+      .session-date { font-weight: 600; color: #1f1f1f; font-size: 13px; }
+      .session-meta { color: #5f6368; font-size: 11px; }
+      .session-status { margin-top: 2px; font-size: 11px; }
+      .status-done { color: #137333; }
+      .status-failed { color: #c5221f; }
+      .status-transcribing { color: #b95f00; }
+      .status-recording { color: #c5221f; font-weight: 600; }
+      .status-stopped { color: #5f6368; }
+      .session-actions { margin-top: 6px; display: flex; gap: 12px; }
+      .session-actions a {
+        color: #1a73e8; text-decoration: none; font-size: 12px; cursor: pointer;
+      }
+      .session-actions a.danger { color: #c5221f; }
+      .session-actions a:hover { text-decoration: underline; }
+      .empty-state {
+        font-size: 12px; color: #9aa0a6; padding: 12px 4px;
+        text-align: center; font-style: italic;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <span class="logo">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <rect class="bar" x="4" y="9" width="2.6" height="6" rx="1.3" fill="#fff"/>
+            <rect class="bar" x="8.6" y="5" width="2.6" height="14" rx="1.3" fill="#fff"/>
+            <rect class="bar" x="13.2" y="7.5" width="2.6" height="9" rx="1.3" fill="#fff"/>
+            <rect class="bar" x="17.8" y="10" width="2.6" height="4" rx="1.3" fill="#fff"/>
+          </svg>
+        </span>
+        <div>
+          <h1>Meet Whisper</h1>
+          <div class="sub">Transcrição local com Whisper</div>
+        </div>
+      </header>
+
+      <div class="hero no-meet" id="hero">
+        <div class="status-line">
+          <span class="dot"></span>
+          <span id="status-text">Sem reunião ativa</span>
+        </div>
+        <div class="meeting-url" id="meeting-url"></div>
+        <div class="timer" id="timer">00:00</div>
+        <button id="action-btn" class="primary" disabled>Iniciar gravação</button>
+        <div class="hint" id="hint"></div>
+
+        <div class="speakers" id="speakers-block">
+          <div class="speakers-label">Participantes detectados</div>
+          <div id="speakers-list"></div>
+        </div>
+      </div>
+
+      <div class="indicators" id="indicators">
+        <span>Último chunk salvo</span><span class="v" id="ack-text">—</span>
+        <span>Modelo Whisper</span><span class="v" id="model-text">não carregado</span>
+      </div>
+
+      <div class="sessions-head">
+        <span class="title">Sessões anteriores</span>
+        <button id="clear-all" class="clear-all" disabled>Apagar tudo</button>
+      </div>
+      <div class="storage-info" id="storage-info"></div>
+      <div id="sessions"></div>
+    </div>
+    <script type="module" src="dist/popup.js"></script>
+  </body>
+</html>
