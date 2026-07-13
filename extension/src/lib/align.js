@@ -53,50 +53,82 @@ export function assignSpeakers(segStart, segEnd, intervals) {
   return [main, ...others];
 }
 
-function normalize(s) {
+// === Duplicatas de borda de janela ===
+//
+// De onde elas vêm: o Whisper transcreve em janelas de 30 s com 5 s de
+// sobreposição (`stride_length_s`). Esses 5 s são decodificados DUAS vezes, e o
+// transformers.js costura as duas decodificações pela maior subsequência comum de
+// tokens. Quando elas discordam — "já já *funciona* bastante" numa janela,
+// "já já *ganhou* bastante" na outra — a costura não acha a emenda e as duas
+// sobrevivem, com timestamps a um ou dois segundos de distância.
+//
+// Duas consequências pro dedup, e o código antigo errava as duas:
+//
+//  1. A duplicata NÃO é necessariamente o trecho vizinho: pode vir com o trecho de
+//     outra pessoa no meio (e vem — foi assim que apareceu na transcrição real).
+//     Por isso comparamos com tudo que estiver dentro da janela de sobreposição.
+//  2. Similaridade por caractere pune prefixo: "E assim, para esse cenário…" e
+//     "Para esse cenário…" são a mesma frase e davam 0,846 — abaixo do limiar de
+//     0,85 por quatro milésimos. Contando PALAVRAS em comum sobre o trecho mais
+//     curto, dá 1,0.
+//
+// Fora da janela de sobreposição, frase repetida é frase repetida de verdade —
+// gente repete o que diz, e isso não é para ser apagado.
+const STRIDE_SEC = 5;
+const DUP_MIN_RATIO = 0.8;
+
+function words(s) {
   return (s || "")
     .toLowerCase()
-    .replace(/[.,!?;:'"…\-—]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/[.,!?;:'"…\-—]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
 }
 
-// Distância de Levenshtein normalizada (0 = igual, 1 = totalmente diferente).
-// Implementação clássica O(n*m); ok pra strings de tamanho de segments.
-function similarityRatio(a, b) {
-  if (a === b) return 1;
-  if (!a.length || !b.length) return 0;
-  const m = a.length, n = b.length;
-  const prev = new Array(n + 1).fill(0);
-  const curr = new Array(n + 1).fill(0);
-  for (let j = 0; j <= n; j++) prev[j] = j;
-  for (let i = 1; i <= m; i++) {
-    curr[0] = i;
-    for (let j = 1; j <= n; j++) {
-      const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
-      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+// Fração das palavras do trecho mais curto que aparecem, na mesma ordem, no outro.
+// 1.0 = o curto está inteiro contido no longo.
+export function textOverlap(a, b) {
+  const A = words(a), B = words(b);
+  if (!A.length || !B.length) return 0;
+
+  const prev = new Array(B.length + 1).fill(0);
+  const curr = new Array(B.length + 1).fill(0);
+  for (let i = 1; i <= A.length; i++) {
+    for (let j = 1; j <= B.length; j++) {
+      curr[j] = A[i - 1] === B[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], curr[j - 1]);
     }
-    for (let j = 0; j <= n; j++) prev[j] = curr[j];
+    for (let j = 0; j <= B.length; j++) prev[j] = curr[j];
   }
-  const dist = prev[n];
-  return 1 - dist / Math.max(m, n);
+  return prev[B.length] / Math.min(A.length, B.length);
 }
 
-// Remove segments duplicados adjacentes (text muito parecido com o anterior).
-// Threshold de similaridade ajustável; 0.85 = ~85% igual = considerado duplicata.
-function dedupAdjacent(segments, threshold = 0.85) {
+function dedupNearby(segments, { windowSec = STRIDE_SEC, threshold = DUP_MIN_RATIO } = {}) {
   const out = [];
   for (const seg of segments) {
-    const last = out[out.length - 1];
-    if (last) {
-      const sim = similarityRatio(normalize(last.text), normalize(seg.text));
-      if (sim >= threshold) {
-        // Mantém o intervalo combinado mas descarta o texto repetido
-        last.end = Math.max(last.end, seg.end);
-        continue;
+    let dup = null;
+    for (let i = out.length - 1; i >= 0; i--) {
+      const prev = out[i];
+      if (seg.start - prev.start > windowSec) break; // saiu da janela de sobreposição
+      const a = words(prev.text), b = words(seg.text);
+      // Trecho de 1-2 palavras casa com qualquer coisa por contenção ("sim" está
+      // dentro de "sim, claro"). Aí só duplicata literal vale.
+      const isDup =
+        Math.min(a.length, b.length) >= 3
+          ? textOverlap(prev.text, seg.text) >= threshold
+          : a.join(" ") === b.join(" ");
+      if (isDup) {
+        dup = prev;
+        break;
       }
     }
-    out.push(seg);
+    if (!dup) {
+      out.push({ ...seg });
+      continue;
+    }
+    // Fica a decodificação mais completa; o intervalo cobre as duas.
+    if (words(seg.text).length > words(dup.text).length) dup.text = seg.text;
+    dup.start = Math.min(dup.start, seg.start);
+    dup.end = Math.max(dup.end, seg.end);
   }
   return out;
 }
@@ -115,15 +147,18 @@ export function attachSpeakers(transcript, speakerEvents, sessionStartMs, { dura
       const end = rawEnd ?? chunks[i + 1]?.timestamp?.[0] ?? durationSec ?? start;
       return { start, end: Math.max(start, end), text: (c.text || "").trim() };
     })
-    .filter((s) => s.text.length > 0);
+    .filter((s) => s.text.length > 0)
+    // Nas bordas de janela o Whisper entrega os trechos fora de ordem. Ordenar não
+    // é cosmético: o dedup varre a janela de sobreposição para trás e precisa que
+    // ela signifique alguma coisa.
+    .sort((a, b) => a.start - b.start);
 
   // Dedup ANTES de atribuir: fundir dois trechos estende o intervalo, e o locutor
   // precisa ser calculado sobre o intervalo final — não sobre o trecho original,
   // mais curto.
-  const segments = dedupAdjacent(raw).map((s) => ({
-    ...s,
-    speakers: assignSpeakers(s.start, s.end, intervals),
-  }));
+  const segments = dedupNearby(raw)
+    .sort((a, b) => a.start - b.start) // a fusão pode ter puxado um `start` pra trás
+    .map((s) => ({ ...s, speakers: assignSpeakers(s.start, s.end, intervals) }));
 
   const cleanText = segments.map((s) => s.text).join(" ");
   return { text: cleanText || transcript.text, segments };

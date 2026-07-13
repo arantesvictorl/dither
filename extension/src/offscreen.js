@@ -1,4 +1,4 @@
-import { appendChunk, appendSpeakers, getChunkBlobs, getSession, updateSession, getSpeakers } from "./lib/db.js";
+import { appendChunk, appendSpeakers, getChunkBlobs, getFirstChunkTs, getSession, updateSession, getSpeakers } from "./lib/db.js";
 import { transcribe, blobToMonoFloat32, ensureModel, onProgress } from "./lib/whisper.js";
 import { attachSpeakers } from "./lib/align.js";
 import { openMic } from "./lib/mic.js";
@@ -118,6 +118,20 @@ async function stopCapture() {
   audioContext = null;
 }
 
+// O t=0 do áudio — contra o qual as Falas são alinhadas. Nunca o `startedAt` (o
+// clique): entre um e outro se passam de ~100 ms a vários segundos, e usar o clique
+// atrasa TODOS os intervalos de fala por esse delta, colando na sua linha quem
+// falou antes de você.
+//
+// Sessões gravadas antes de `audioStartedAt` existir são estimadas pelo primeiro
+// chunk, que o MediaRecorder entrega CHUNK_MS depois de o áudio começar a fluir.
+async function audioClockOf(sid, session) {
+  if (session?.audioStartedAt) return session.audioStartedAt;
+  const firstChunkTs = await getFirstChunkTs(sid);
+  if (firstChunkTs) return firstChunkTs - CHUNK_MS;
+  return session?.startedAt || Date.now();
+}
+
 async function runTranscription(sid) {
   await markTranscribing(sid);
   try {
@@ -147,10 +161,7 @@ async function runTranscription(sid) {
     const raw = await transcribe(audio, { language: "portuguese" });
 
     const session = await getSession(sid);
-    // O relógio do áudio, não o do clique. Sessões gravadas antes de
-    // `audioStartedAt` existir caem no `startedAt` — adiantadas pelo delta, como
-    // sempre estiveram.
-    const startMs = session?.audioStartedAt || session?.startedAt || Date.now();
+    const startMs = await audioClockOf(sid, session);
     const speakerEvents = (await getSpeakers(sid)).map((e) => ({
       ts_ms: e.ts_ms,
       speaker: e.speaker,

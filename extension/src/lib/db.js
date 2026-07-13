@@ -111,6 +111,20 @@ export async function appendChunk(sessionId, index, blob) {
   );
 }
 
+// Quando o primeiro chunk foi gravado. Serve de âncora do relógio do áudio para
+// Sessões antigas, gravadas antes de `audioStartedAt` existir. Cursor em vez de
+// getAll: só queremos o `ts`, não carregar todos os blobs na memória.
+export async function getFirstChunkTs(sessionId) {
+  const db = await openDB();
+  const store = tx(db, ["chunks"]).objectStore("chunks");
+  const range = IDBKeyRange.bound([sessionId, 0], [sessionId, Number.MAX_SAFE_INTEGER]);
+  const req = store.openCursor(range);
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result?.value?.ts ?? null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
 export async function getChunkBlobs(sessionId) {
   const db = await openDB();
   const store = tx(db, ["chunks"]).objectStore("chunks");

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildIntervals, assignSpeakers, attachSpeakers } from "../src/lib/align.js";
+import { buildIntervals, assignSpeakers, attachSpeakers, textOverlap } from "../src/lib/align.js";
 
 const T0 = 1_000_000; // início da sessão, em ms
 const ev = (sec, speaker, type) => ({ ts_ms: T0 + sec * 1000, speaker, type });
@@ -67,6 +67,55 @@ test("attachSpeakers funde trechos repetidos adjacentes", () => {
   assert.equal(segments.length, 2);
   assert.equal(segments[0].end, 8); // absorveu o intervalo do duplicado
   assert.equal(segments[1].text, "primeiro item da pauta");
+});
+
+// === Duplicatas de borda de janela ===
+// Os textos abaixo saíram de uma transcrição real: a mesma fala, decodificada duas
+// vezes (uma em cada janela de 30 s), com uma palavra diferente em cada.
+
+test("textOverlap ignora prefixo a mais — o que a distância de caractere não fazia", () => {
+  // Pela distância de Levenshtein isso dava 0,846: abaixo do limiar de 0,85 por
+  // quatro milésimos, e a duplicata passava batida.
+  const a = "E assim, para esse cenário já bem específico, funciona.";
+  const b = "Para esse cenário já bem específico, funciona.";
+  assert.equal(textOverlap(a, b), 1, "o trecho curto está inteiro dentro do longo");
+});
+
+test("textOverlap pega a fala redecodificada com uma palavra trocada", () => {
+  const r = textOverlap("Ah, já já funciona bastante.", "Ah, já já ganhou bastante.");
+  assert.ok(r >= 0.8, `esperava >= 0.8, veio ${r}`);
+});
+
+test("attachSpeakers funde a duplicata mesmo com outro trecho no meio", () => {
+  // Exatamente o que apareceu na transcrição: a fala do Victor sai duas vezes, com
+  // a fala do Eduardo entre as duas — e fora de ordem.
+  const transcript = {
+    chunks: [
+      { timestamp: [403, 405], text: "Ah, já já funciona bastante." },
+      { timestamp: [402, 403], text: "Para esse cenário já bem específico, funciona." },
+      { timestamp: [404, 406], text: "Ah, já já ganhou bastante." },
+    ],
+  };
+  const { segments } = attachSpeakers(transcript, [], T0, { durationSec: 410 });
+  assert.equal(segments.length, 2, "as duas versões da mesma fala viram uma");
+  assert.deepEqual(
+    segments.map((s) => s.start),
+    [402, 403],
+    "e os trechos saem em ordem cronológica"
+  );
+  assert.equal(segments[1].text, "Ah, já já funciona bastante.");
+  assert.equal(segments[1].end, 406, "o intervalo cobre as duas decodificações");
+});
+
+test("attachSpeakers não apaga uma frase repetida de verdade, longe da janela", () => {
+  const transcript = {
+    chunks: [
+      { timestamp: [10, 12], text: "não concordo com isso" },
+      { timestamp: [80, 82], text: "não concordo com isso" }, // 70s depois: falou de novo
+    ],
+  };
+  const { segments } = attachSpeakers(transcript, [], T0, { durationSec: 90 });
+  assert.equal(segments.length, 2);
 });
 
 // O Whisper emite o último trecho sem timestamp de fechamento. Sem clampar, ele
