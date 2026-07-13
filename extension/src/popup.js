@@ -1,6 +1,8 @@
 import { listSessions, getSession, deleteSession, deleteAllSessions, getChunkBlobs, getStorageUsage } from "./lib/db.js";
 import { formatTranscript, filenameFor } from "./lib/transcript.js";
 import { initThemeToggle } from "./lib/theme.js";
+import { classify, chooseMic, advice, listMics, permissionState, ensurePermission } from "./lib/mic.js";
+import { call, BACKGROUND } from "./lib/bus.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -11,14 +13,7 @@ btn.addEventListener("click", onAction);
 $("clear-all").addEventListener("click", onClearAll);
 
 // === Microfone: preferências + seletor de dispositivo ===
-// Gravar com o mic de um fone Bluetooth força o fone pro perfil HFP (mono,
-// qualidade de chamada): a sua ESCUTA da reunião cai — a transcrição em si não,
-// o Whisper usa 16 kHz de qualquer jeito. Por isso o default prefere o mic
-// embutido, que mantém o fone em A2DP (escuta HD). Em ambiente barulhento, um
-// mic com fio perto da boca isola melhor que o embutido E preserva a escuta HD.
-const BUILTIN_MIC_RE = /built-?in|internal|interno|embutido|macbook|imac|mac (mini|studio|pro)/i;
-const BLUETOOTH_MIC_RE = /airpods|bluetooth|hands-?free|buds|headset|\bWH-|\bWF-/i;
-
+// A regra de qual mic usar e o custo de cada um vivem em lib/mic.js — aqui só a UI.
 const micOption = $("mic-option");
 const micToggle = $("mic-toggle");
 const micSelect = $("mic-select");
@@ -45,23 +40,15 @@ async function initMicUI() {
     updateMicHint();
   });
   micAllowBtn.addEventListener("click", async () => {
-    const mic = await ensureMicPermission();
+    const mic = await ensurePermission();
     if (mic.ok) await refreshMicDevices();
     else showMicPermissionHelp(mic.error);
   });
   await refreshMicDevices();
 }
 
-async function micPermissionState() {
-  try {
-    return (await navigator.permissions.query({ name: "microphone" })).state;
-  } catch {
-    return "prompt";
-  }
-}
-
 async function refreshMicDevices() {
-  const state = await micPermissionState();
+  const state = await permissionState();
   if (state !== "granted") {
     micSelect.hidden = true;
     micAllowBtn.hidden = false;
@@ -72,9 +59,7 @@ async function refreshMicDevices() {
   micAllowBtn.hidden = true;
   micSelect.hidden = false;
 
-  const devices = (await navigator.mediaDevices.enumerateDevices()).filter(
-    (d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications"
-  );
+  const devices = await listMics();
   micSelect.innerHTML = "";
   for (const d of devices) {
     const opt = document.createElement("option");
@@ -88,33 +73,13 @@ async function refreshMicDevices() {
     opt.textContent = "Padrão do sistema";
     micSelect.appendChild(opt);
   }
-  micSelect.value = pickMicDevice(devices) ?? "";
+  micSelect.value = chooseMic(devices, prefs.micDeviceId) ?? "";
   updateMicHint();
 }
 
-function pickMicDevice(devices) {
-  if (prefs.micDeviceId && devices.some((d) => d.deviceId === prefs.micDeviceId)) {
-    return prefs.micDeviceId;
-  }
-  const builtIn = devices.find((d) => BUILTIN_MIC_RE.test(d.label));
-  const nonBluetooth = devices.find((d) => !BLUETOOTH_MIC_RE.test(d.label));
-  return (builtIn || nonBluetooth || devices[0])?.deviceId ?? null;
-}
-
 function updateMicHint() {
-  const label = micSelect.selectedOptions[0]?.textContent || "";
-  if (BLUETOOTH_MIC_RE.test(label)) {
-    setMicHint(
-      "Mic do fone Bluetooth: enquanto grava, o fone cai pra modo chamada (mono) e o áudio que VOCÊ ouve piora — a reunião inteira. A transcrição não piora (o Whisper usa 16 kHz). Em lugar barulhento, um mic com fio isola melhor e mantém sua escuta em HD.",
-      true
-    );
-  } else if (BUILTIN_MIC_RE.test(label)) {
-    setMicHint(
-      "Mic embutido: seu fone Bluetooth continua em alta qualidade (A2DP) pra você ouvir. Em ambiente barulhento, um mic com fio perto da boca transcreve melhor."
-    );
-  } else {
-    setMicHint("");
-  }
+  const { text, warn } = advice(classify(micSelect.selectedOptions[0]?.textContent || ""));
+  setMicHint(text, warn);
 }
 
 function setMicHint(text, warn = false) {
@@ -149,35 +114,21 @@ async function onClearAll() {
   refresh();
 }
 
-async function ensureMicPermission() {
-  // Não reabre o mic se a permissão já existe — abrir o mic default à toa
-  // faz fone Bluetooth cair pra HFP por alguns segundos.
-  if ((await micPermissionState()) === "granted") return { ok: true };
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((t) => t.stop());
-    return { ok: true };
-  } catch (e) {
-    if (e.name === "NotAllowedError") return { ok: false, error: "blocked" };
-    return { ok: false, error: String(e) };
-  }
-}
-
 function openMicSettings() {
   const id = chrome.runtime.id;
   chrome.tabs.create({ url: `chrome://settings/content/siteDetails?site=chrome-extension://${id}` });
 }
 
 async function onAction() {
-  const status = await chrome.runtime.sendMessage({ target: "background", type: "status" }).catch(() => null);
+  const status = await call(BACKGROUND, "status");
   if (status?.recording) {
     btn.disabled = true;
     btn.textContent = "Parando...";
-    await chrome.runtime.sendMessage({ target: "background", type: "stop" });
+    await call(BACKGROUND, "stop");
     setTimeout(refresh, 200);
     return;
   }
-  const tab = await chrome.runtime.sendMessage({ target: "background", type: "findMeetTab" });
+  const tab = await call(BACKGROUND, "findMeetTab");
   if (!tab) {
     hint.textContent = "Abra uma reunião do Meet antes.";
     return;
@@ -187,7 +138,7 @@ async function onAction() {
   let micDeviceId = null;
   if (captureMic) {
     btn.textContent = "Autorizando mic...";
-    const mic = await ensureMicPermission();
+    const mic = await ensurePermission();
     if (!mic.ok) {
       showMicPermissionHelp(mic.error);
       btn.disabled = false;
@@ -200,14 +151,7 @@ async function onAction() {
     micDeviceId = micSelect.value || prefs.micDeviceId || null;
   }
   btn.textContent = "Iniciando...";
-  const res = await chrome.runtime.sendMessage({
-    target: "background",
-    type: "start",
-    tabId: tab.id,
-    meetUrl: tab.url,
-    captureMic,
-    micDeviceId,
-  });
+  const res = await call(BACKGROUND, "start", { tabId: tab.id, meetUrl: tab.url, captureMic, micDeviceId });
   if (!res?.ok) {
     hint.textContent = `Erro: ${res?.error || "desconhecido"}`;
     btn.disabled = false;
@@ -218,8 +162,8 @@ async function onAction() {
 }
 
 async function refresh() {
-  const status = await chrome.runtime.sendMessage({ target: "background", type: "status" }).catch(() => null);
-  const tab = await chrome.runtime.sendMessage({ target: "background", type: "findMeetTab" }).catch(() => null);
+  const status = await call(BACKGROUND, "status");
+  const tab = await call(BACKGROUND, "findMeetTab");
 
   const hero = $("hero");
   const statusText = $("status-text");

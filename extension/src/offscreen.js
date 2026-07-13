@@ -1,6 +1,9 @@
-import { appendChunk, appendSpeakers, getChunkBlobs, updateSession, getSpeakers } from "./lib/db.js";
+import { appendChunk, appendSpeakers, getChunkBlobs, getSession, updateSession, getSpeakers } from "./lib/db.js";
 import { transcribe, blobToMonoFloat32, ensureModel, onProgress } from "./lib/whisper.js";
 import { attachSpeakers } from "./lib/align.js";
+import { openMic } from "./lib/mic.js";
+import { serve, post, BACKGROUND, OFFSCREEN } from "./lib/bus.js";
+import { markAudioStarted, markTranscribing, markTranscribed, markFailed } from "./lib/session.js";
 
 const CHUNK_MS = 5000;
 
@@ -15,9 +18,7 @@ let pending = [];
 let writing = false;
 let mimeUsed = "";
 
-onProgress((p) => {
-  chrome.runtime.sendMessage({ target: "background", type: "modelProgress", progress: p }).catch(() => {});
-});
+onProgress((p) => post(BACKGROUND, "modelProgress", { progress: p }));
 
 async function startCapture({ streamId, sessionId: sid, captureMic = true, micDeviceId = null }) {
   sessionId = sid;
@@ -64,60 +65,10 @@ async function startCapture({ streamId, sessionId: sid, captureMic = true, micDe
     }
   };
   mediaRecorder.start(CHUNK_MS);
+  // Só agora o áudio existe. Este é o t=0 contra o qual as Falas são alinhadas —
+  // o `startedAt` da Sessão (o clique) já ficou para trás faz tempo.
+  await markAudioStarted(sid, Date.now());
   return { micOk: micStream !== null };
-}
-
-const MIC_CONSTRAINTS = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-
-const BUILTIN_MIC_RE = /built-?in|internal|interno|embutido|macbook|imac|mac (mini|studio|pro)/i;
-const BLUETOOTH_MIC_RE = /airpods|bluetooth|hands-?free|buds|headset|\bWH-|\bWF-/i;
-
-// Fallback seguro quando o mic escolhido falha: o mic embutido. Cair no
-// "default" do sistema é perigoso — se o default for um fone Bluetooth, abrir
-// ele força HFP e derruba a escuta da reunião inteira pra mono.
-async function findBuiltinMicId() {
-  try {
-    const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(
-      (d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications"
-    );
-    const builtin = inputs.find((d) => BUILTIN_MIC_RE.test(d.label));
-    const nonBluetooth = inputs.find((d) => !BLUETOOTH_MIC_RE.test(d.label));
-    return (builtin || nonBluetooth)?.deviceId ?? null;
-  } catch {
-    return null;
-  }
-}
-
-// Abre o mic escolhido pelo user. Se ele sumiu (fone desconectado, device
-// ocupado), NÃO cai pro "default" do sistema — que pode ser um fone Bluetooth e
-// forçaria HFP. Prefere o mic embutido como fallback. Falha de mic não aborta a
-// gravação — a aba ainda é capturada.
-async function openMic(deviceId) {
-  const builtinId = await findBuiltinMicId();
-  const ids = [];
-  if (deviceId) ids.push(deviceId);
-  if (builtinId && builtinId !== deviceId) ids.push(builtinId);
-
-  for (const id of ids) {
-    try {
-      return await navigator.mediaDevices.getUserMedia({
-        audio: { ...MIC_CONSTRAINTS, deviceId: { exact: id } },
-        video: false,
-      });
-    } catch (e) {
-      const which = id === deviceId ? `deviceId=${id}` : `deviceId=${id} (fallback embutido)`;
-      console.warn(`[meet-whisper] mic capture failed for ${which}:`, e);
-    }
-  }
-
-  // Último recurso: sem deviceId. Só chega aqui se nem o escolhido nem o
-  // embutido abriram (ex.: permissão concedida sem device específico).
-  try {
-    return await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS, video: false });
-  } catch (e) {
-    console.warn("[meet-whisper] mic capture failed (default do sistema):", e);
-    return null;
-  }
 }
 
 function pickMime() {
@@ -136,7 +87,7 @@ async function drain() {
     try {
       await appendChunk(sessionId, idx, blob);
       await updateSession(sessionId, { lastAckAt: Date.now() });
-      chrome.runtime.sendMessage({ target: "background", type: "chunkAck", index: idx }).catch(() => {});
+      post(BACKGROUND, "chunkAck", { index: idx });
     } catch (err) {
       console.error("[meet-whisper] failed to persist chunk:", err);
       pending.unshift(blob);
@@ -168,7 +119,7 @@ async function stopCapture() {
 }
 
 async function runTranscription(sid) {
-  await updateSession(sid, { status: "transcribing", error: null });
+  await markTranscribing(sid);
   try {
     const blobs = await getChunkBlobs(sid);
     if (blobs.length === 0) throw new Error("nenhum áudio gravado");
@@ -195,8 +146,11 @@ async function runTranscription(sid) {
     await ensureModel();
     const raw = await transcribe(audio, { language: "portuguese" });
 
-    const session = await chrome.runtime.sendMessage({ target: "background", type: "getSession", id: sid }).catch(() => null);
-    const startMs = session?.startedAt || Date.now();
+    const session = await getSession(sid);
+    // O relógio do áudio, não o do clique. Sessões gravadas antes de
+    // `audioStartedAt` existir caem no `startedAt` — adiantadas pelo delta, como
+    // sempre estiveram.
+    const startMs = session?.audioStartedAt || session?.startedAt || Date.now();
     const speakerEvents = (await getSpeakers(sid)).map((e) => ({
       ts_ms: e.ts_ms,
       speaker: e.speaker,
@@ -208,45 +162,28 @@ async function runTranscription(sid) {
       console.warn("[meet-whisper] ZERO speaker events. Provável causa: mic do Meet mutado durante toda a gravação (Meet não emite indicador de fala quando mutado).");
     }
     await updateSession(sid, { speakerEventCount: speakerEvents.length, uniqueSpeakerCount: uniqueSpeakers.size });
-    const aligned = attachSpeakers(raw, speakerEvents, startMs);
+    const aligned = attachSpeakers(raw, speakerEvents, startMs, { durationSec });
 
-    await updateSession(sid, {
-      status: "done",
-      transcript: aligned,
-      finishedAt: Date.now(),
-    });
-    chrome.runtime.sendMessage({ target: "background", type: "transcriptionDone", id: sid }).catch(() => {});
+    await markTranscribed(sid, aligned);
+    post(BACKGROUND, "transcriptionDone", { id: sid });
   } catch (err) {
     console.error("[meet-whisper] transcription failed:", err);
-    await updateSession(sid, { status: "failed", error: String(err) });
-    chrome.runtime.sendMessage({ target: "background", type: "transcriptionFailed", id: sid, error: String(err) }).catch(() => {});
+    await markFailed(sid, err);
+    post(BACKGROUND, "transcriptionFailed", { id: sid, error: String(err) });
   }
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg.target !== "offscreen") return;
-  (async () => {
-    try {
-      if (msg.type === "start") {
-        const { micOk } = await startCapture(msg);
-        sendResponse({ ok: true, micOk });
-      } else if (msg.type === "stop") {
-        await stopCapture();
-        sendResponse({ ok: true });
-      } else if (msg.type === "transcribe") {
-        runTranscription(msg.id);
-        sendResponse({ ok: true });
-      } else if (msg.type === "appendSpeakers") {
-        await appendSpeakers(msg.sessionId, msg.events);
-        sendResponse({ ok: true });
-      } else if (msg.type === "warmModel") {
-        // Durante gravação só o preview model é usado. Large carrega depois.
-        ensureModel().catch((e) => console.error("[meet-whisper] model warm error:", e));
-        sendResponse({ ok: true });
-      }
-    } catch (e) {
-      sendResponse({ ok: false, error: String(e) });
-    }
-  })();
-  return true;
+serve(OFFSCREEN, {
+  start: async (msg) => {
+    const { micOk } = await startCapture(msg);
+    return { ok: true, micOk };
+  },
+  stop: () => stopCapture(),
+  transcribe: (msg) => {
+    runTranscription(msg.id); // roda solto: a resposta não espera a transcrição
+  },
+  appendSpeakers: (msg) => appendSpeakers(msg.sessionId, msg.events),
+  warmModel: () => {
+    ensureModel().catch((e) => console.error("[meet-whisper] model warm error:", e));
+  },
 });

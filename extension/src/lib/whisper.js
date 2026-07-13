@@ -42,41 +42,42 @@ export async function ensureModel() {
   return pipelinePromise;
 }
 
-export async function transcribe(audio, { language = "portuguese", onChunk } = {}) {
+// NÃO temos proteção contra alucinação em trechos de silêncio.
+//
+// Este código já passou `no_speech_threshold`, `logprob_threshold`,
+// `compression_ratio_threshold` e `condition_on_previous_text` — e os quatro não
+// existem no @huggingface/transformers: são descartados sem warning. `temperature`
+// só é lida com `do_sample: true`. Eram teatro, e teatro é pior que nada, porque
+// esconde a lacuna. Ver docs/research/transcricao-e-diarizacao.md (§A.3).
+//
+// O que a lib de fato suporta e agiria aqui: `num_beams` (busca em feixe) e um VAD
+// antes do Whisper. Nenhum dos dois está ligado ainda — decisão consciente.
+export async function transcribe(audio, { language = "portuguese" } = {}) {
   const pipe = await ensureModel();
-  const result = await pipe(audio, {
+  return pipe(audio, {
     chunk_length_s: 30,
     stride_length_s: 5,
     return_timestamps: true,
     language,
     task: "transcribe",
-    no_speech_threshold: 0.6,
-    logprob_threshold: -1.0,
-    compression_ratio_threshold: 2.0,
-    condition_on_previous_text: false,
-    temperature: 0,
-    callback_function: onChunk,
   });
-  return result;
 }
 
+// OfflineAudioContext: só queremos decodificar, não tocar. Um AudioContext real
+// abriria um device de áudio a 16 kHz à toa — e num fone Bluetooth isso é o
+// gatilho do HFP.
 export async function blobToMonoFloat32(blob, targetSampleRate = 16000) {
   const arrayBuffer = await blob.arrayBuffer();
-  const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: targetSampleRate });
-  try {
-    const buf = await ctx.decodeAudioData(arrayBuffer);
-    const channels = buf.numberOfChannels;
-    const length = buf.length;
-    const out = new Float32Array(length);
-    if (channels === 1) {
-      out.set(buf.getChannelData(0));
-    } else {
-      const a = buf.getChannelData(0);
-      const b = buf.getChannelData(1);
-      for (let i = 0; i < length; i++) out[i] = (a[i] + b[i]) / 2;
-    }
-    return { audio: out, sampleRate: buf.sampleRate, durationSec: buf.duration };
-  } finally {
-    try { await ctx.close(); } catch {}
+  const ctx = new OfflineAudioContext({ numberOfChannels: 1, length: 1, sampleRate: targetSampleRate });
+  const buf = await ctx.decodeAudioData(arrayBuffer);
+  const length = buf.length;
+  const out = new Float32Array(length);
+  if (buf.numberOfChannels === 1) {
+    out.set(buf.getChannelData(0));
+  } else {
+    const a = buf.getChannelData(0);
+    const b = buf.getChannelData(1);
+    for (let i = 0; i < length; i++) out[i] = (a[i] + b[i]) / 2;
   }
+  return { audio: out, sampleRate: buf.sampleRate, durationSec: buf.duration };
 }

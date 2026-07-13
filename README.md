@@ -74,21 +74,41 @@ unpacked" em `chrome://extensions/`.
 
 ## Estrutura
 
+Os quatro contextos da extensão (background, offscreen, content, popup/viewer)
+são adapters: eles falam com o Chrome e com o DOM. As regras moram em `lib/`.
+
 ```
 extension/
 ├── manifest.json
 ├── popup.html, offscreen.html, viewer.html
 ├── src/
-│   ├── background.js       service worker (orquestração, watchdog de fim de reunião)
-│   ├── offscreen.js        captura + transcrição
-│   ├── content.js          heartbeat de call ativa + speaker tracking via DOM do Meet
+│   ├── background.js       adapter dos eventos do Chrome (mensagens, atalho, abas, ícone)
+│   ├── offscreen.js        captura de áudio + transcrição
+│   ├── content.js          heartbeat, aviso "pronto pra gravar", repasse das falas
 │   ├── popup.js            UI da extensão
 │   ├── viewer.js           página de leitura da transcrição
 │   └── lib/
-│       ├── db.js           IndexedDB helpers
+│       ├── session.js      a Sessão: transições, watchdog de fim de reunião, estado da gravação
+│       ├── meet.js         adapter do DOM do Meet (seletores, nome de participante, falas)
+│       ├── mic.js          qual microfone abrir e por quê (Bluetooth = HFP = escuta mono)
+│       ├── bus.js          o seam entre os contextos (serve/call/post)
+│       ├── db.js           IndexedDB
 │       ├── whisper.js      pipeline transformers.js
-│       ├── align.js        cruza segments com eventos de speaker
-│       └── transcript.js   formatação de transcrição/nome de arquivo
+│       ├── align.js        cruza trechos da transcrição com eventos de fala
+│       └── transcript.js   rótulo de fala, formatação, nome de arquivo
+├── test/                   node --test, sem dependências
 ├── dist/                   bundles do esbuild (gerado)
 └── icons/                  gerados por scripts/gen-icons.mjs a partir de source.png
 ```
+
+Ver [CONTEXT.md](CONTEXT.md) pro vocabulário do domínio.
+
+## Testes
+
+```bash
+cd extension
+npm test
+```
+
+Cobrem os módulos de `lib/` (a Sessão, o microfone, o alinhamento, o adapter do
+Meet). Rodam no runner nativo do Node — sem browser e sem dependência.

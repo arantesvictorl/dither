@@ -1,5 +1,5 @@
 import { getSession, getChunkBlobs } from "./lib/db.js";
-import { formatTranscript, filenameFor, fmtClock } from "./lib/transcript.js";
+import { formatTranscript, filenameFor, fmtClock, segmentSpeakers, speakerLabel } from "./lib/transcript.js";
 import { initThemeToggle } from "./lib/theme.js";
 
 const $ = (id) => document.getElementById(id);
@@ -64,27 +64,17 @@ function segDuration(i) {
   return Math.max(0, end - (s.start || 0));
 }
 
-// Um rótulo de fala pode ser uma combinação de vozes sobrepostas
-// ("Yasmim + Ricardo"); tratamos cada pessoa individualmente.
-function splitSpeakers(label) {
-  return String(label)
-    .split(/\s*\+\s*/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function speakerColor(label) {
-  if (!label) return "var(--text-2)";
-  if (colorOf[label]) return colorOf[label];
-  return colorOf[splitSpeakers(label)[0]] || "var(--text-2)";
+// A cor de um trecho é a da voz que mais fala nele.
+function segmentColor(seg) {
+  const [main] = segmentSpeakers(seg);
+  return colorOf[main] || "var(--text-2)";
 }
 
 function buildColorMap(segs) {
   const map = {};
   let n = 0;
   for (const s of segs) {
-    if (!s.speaker) continue;
-    for (const name of splitSpeakers(s.speaker)) {
+    for (const name of segmentSpeakers(s)) {
       if (!(name in map)) map[name] = PALETTE[n++ % PALETTE.length];
     }
   }
@@ -98,9 +88,8 @@ function speakerShares() {
   // nunca combinações como uma "voz" separada).
   const acc = {};
   SEGS.forEach((s, i) => {
-    if (!s.speaker) return;
     const d = segDuration(i);
-    for (const name of splitSpeakers(s.speaker)) acc[name] = (acc[name] || 0) + d;
+    for (const name of segmentSpeakers(s)) acc[name] = (acc[name] || 0) + d;
   });
   const denom = Object.values(acc).reduce((a, b) => a + b, 0) || 1;
   return Object.keys(acc)
@@ -251,8 +240,8 @@ function renderSegments() {
   const q = state.query.trim().toLowerCase();
   const visible = SEGS.map((s, i) => ({ s, i })).filter(
     ({ s }) =>
-      (!state.speakerFilter || (s.speaker && splitSpeakers(s.speaker).includes(state.speakerFilter))) &&
-      (!q || (s.text || "").toLowerCase().includes(q) || (s.speaker || "").toLowerCase().includes(q))
+      (!state.speakerFilter || segmentSpeakers(s).includes(state.speakerFilter)) &&
+      (!q || (s.text || "").toLowerCase().includes(q) || speakerLabel(s).toLowerCase().includes(q))
   );
 
   if (visible.length === 0) {
@@ -262,7 +251,8 @@ function renderSegments() {
 
   container.innerHTML = "";
   for (const { s, i } of visible) {
-    const color = speakerColor(s.speaker);
+    const color = segmentColor(s);
+    const label = speakerLabel(s);
     const div = document.createElement("div");
     div.className = "seg" + (i === state.activeIdx ? " active" : "");
     div.dataset.idx = String(i);
@@ -276,11 +266,11 @@ function renderSegments() {
 
     const bodyEl = document.createElement("div");
     bodyEl.style.minWidth = "0";
-    if (s.speaker) {
+    if (label) {
       const sp = document.createElement("div");
       sp.className = "speaker";
       sp.style.color = color;
-      sp.textContent = s.speaker;
+      sp.textContent = label;
       bodyEl.appendChild(sp);
     }
     const text = document.createElement("div");
@@ -377,7 +367,7 @@ function updateActive(currentTime) {
   if (el) {
     const seg = SEGS[idx];
     el.classList.add("active");
-    el.style.borderLeftColor = seg.speaker ? speakerColor(seg.speaker) : "var(--accent)";
+    el.style.borderLeftColor = segmentSpeakers(seg).length ? segmentColor(seg) : "var(--accent)";
     el.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 }

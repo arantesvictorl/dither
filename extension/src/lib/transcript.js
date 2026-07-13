@@ -6,6 +6,23 @@ export function fmtClock(totalSec) {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+// As vozes de um trecho, sempre como lista. Sessões gravadas antes de
+// `speakers: string[]` guardaram um rótulo já formatado ("Ana + Bruno") — esta é
+// a única função que ainda sabe daquele formato, e é ela que o desfaz.
+export function segmentSpeakers(seg) {
+  if (Array.isArray(seg?.speakers)) return seg.speakers;
+  if (typeof seg?.speaker === "string" && seg.speaker) {
+    return seg.speaker.split(/\s*\+\s*/).map((s) => s.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+// O rótulo é apresentação: vozes sobrepostas viram "Ana + Bruno". Nada além
+// deste módulo escreve esse formato.
+export function speakerLabel(seg) {
+  return segmentSpeakers(seg).join(" + ");
+}
+
 export function formatTranscript(session) {
   const t = session.transcript;
   const header =
@@ -13,7 +30,7 @@ export function formatTranscript(session) {
     `Início: ${new Date(session.startedAt).toLocaleString("pt-BR")}\n` +
     `Duração: ${Math.round((session.audioDurationSec || 0) / 60)}m\n\n`;
   const lines = (t.segments || []).map((s) => {
-    const speaker = s.speaker || "?";
+    const speaker = speakerLabel(s) || "?";
     return `[${fmtClock(s.start)}–${fmtClock(s.end)}] ${speaker}: ${s.text}`;
   });
   return header + lines.join("\n");
