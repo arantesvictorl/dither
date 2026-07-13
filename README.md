@@ -5,11 +5,26 @@ com Whisper rodando em WebGPU. Sem servidor, sem API externa, tudo local.
 
 ## Features
 
-- Captura áudio da aba do Meet + microfone do sistema, mixados
+- Captura áudio da aba do Meet + microfone, mixados
+- Seletor de microfone (por padrão prefere o mic embutido — usar o mic de um
+  fone Bluetooth derruba o fone pra qualidade de chamada mono no sistema todo)
+- Para sozinha quando a reunião termina (ou quando a aba fecha/navega)
 - Transcrição via `whisper-large-v3-turbo` rodando em WebGPU no próprio browser
 - Identifica quem está falando observando o DOM do Meet
-- Sessões persistidas em IndexedDB
+- Sessões persistidas em IndexedDB, com página de leitura + player de áudio
 - Exporta transcrição em `.txt` e áudio em `.webm`
+- Atalho de teclado pra iniciar/parar (padrão `Alt+Shift+R`, configurável em
+  `chrome://extensions/shortcuts`)
+
+## Como usar
+
+1. Entre numa reunião do Meet
+2. Clique no ícone da extensão → "Iniciar gravação" (ou use o atalho)
+3. No fim da reunião a gravação para sozinha e a transcrição roda local
+
+> Por que precisa de um clique? O `chrome.tabCapture` só funciona depois que
+> o usuário "invoca" a extensão naquela aba (clique no ícone ou atalho de
+> teclado) — é uma regra de privacidade do Chrome, não tem como automatizar.
 
 ## Stack
 
@@ -62,16 +77,18 @@ unpacked" em `chrome://extensions/`.
 ```
 extension/
 ├── manifest.json
-├── popup.html, offscreen.html
+├── popup.html, offscreen.html, viewer.html
 ├── src/
-│   ├── background.js       service worker (orquestração)
+│   ├── background.js       service worker (orquestração, watchdog de fim de reunião)
 │   ├── offscreen.js        captura + transcrição
-│   ├── content.js          speaker tracking via DOM do Meet
+│   ├── content.js          heartbeat de call ativa + speaker tracking via DOM do Meet
 │   ├── popup.js            UI da extensão
+│   ├── viewer.js           página de leitura da transcrição
 │   └── lib/
 │       ├── db.js           IndexedDB helpers
 │       ├── whisper.js      pipeline transformers.js
-│       └── align.js        cruza segments com eventos de speaker
+│       ├── align.js        cruza segments com eventos de speaker
+│       └── transcript.js   formatação de transcrição/nome de arquivo
 ├── dist/                   bundles do esbuild (gerado)
-└── icons/
+└── icons/                  gerados por scripts/gen-icons.mjs a partir de source.png
 ```

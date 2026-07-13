@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Meet Whisper — Transcrição</title>
+    <link rel="stylesheet" href="theme.css" />
+    <style>
+      html, body { height: 100%; }
+      body {
+        margin: 0; background: var(--bg); color: var(--text);
+        font-family: var(--font-sans); font-size: 14px;
+        -webkit-font-smoothing: antialiased;
+      }
+      .page { max-width: 1180px; height: 100%; margin: 0 auto; padding: 24px 22px; }
+
+      .app {
+        height: 100%; display: flex; flex-direction: column;
+        background: var(--surface); border: 1px solid var(--line);
+        border-radius: 16px; overflow: hidden;
+        box-shadow: 0 30px 84px -30px rgba(0, 0, 0, 0.5);
+      }
+
+      /* === APP BAR === */
+      .appbar {
+        display: flex; align-items: center; gap: 14px;
+        padding: 18px 24px; border-bottom: 1px solid var(--line); flex-shrink: 0;
+      }
+      .appbar .logo { width: 30px; height: 30px; }
+      .appbar .logo .b1 { width: 2.5px; height: 7px; }
+      .appbar .logo .b2 { width: 2.5px; height: 13px; }
+      .appbar .logo .b3 { width: 2.5px; height: 18px; }
+      .appbar .logo .b4 { width: 2.5px; height: 10px; }
+      .appbar .logo .b5 { width: 2.5px; height: 5px; }
+      .appbar-text { flex: 1; min-width: 0; }
+      h1 {
+        font-family: var(--font-display); font-weight: 700; font-size: 22px;
+        letter-spacing: -0.015em; margin: 0; color: var(--text);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .appbar-meta {
+        display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+        font-family: var(--font-mono); font-size: 11px; color: var(--text-2); margin-top: 4px;
+      }
+      .appbar-meta .sep { width: 1px; height: 10px; background: var(--line); }
+      .appbar-meta a { color: var(--text-2); }
+      .appbar-actions { display: flex; gap: 8px; flex-shrink: 0; }
+      .appbar-actions button {
+        padding: 7px 13px; border-radius: 9px; border: 1px solid var(--line);
+        background: transparent; color: var(--text-2);
+        font-family: var(--font-sans); font-size: 12px; font-weight: 500;
+        cursor: pointer; transition: border-color 0.15s, color 0.15s;
+      }
+      .appbar-actions button:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
+      .appbar-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+      /* === BODY === */
+      .body { flex: 1; display: flex; min-height: 0; }
+      .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+      .toolbar {
+        padding: 16px 24px; border-bottom: 1px solid var(--line);
+        display: flex; flex-direction: column; gap: 13px; flex-shrink: 0;
+      }
+      .search {
+        display: flex; align-items: center; gap: 10px;
+        background: var(--surface-2); border: 1px solid var(--line);
+        border-radius: 10px; padding: 10px 13px;
+      }
+      .search .ic { font-family: var(--font-mono); font-size: 13px; color: var(--text-3); }
+      .search input {
+        flex: 1; border: none; background: transparent; outline: none;
+        font-family: var(--font-sans); font-size: 13px; color: var(--text);
+      }
+      .search input::placeholder { color: var(--text-3); }
+
+      .legend { display: flex; flex-wrap: wrap; gap: 7px; }
+      .legend:empty { display: none; }
+      .chip {
+        display: inline-flex; align-items: center; gap: 7px;
+        padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line);
+        background: transparent; color: var(--text); font-size: 12px; font-weight: 500;
+        cursor: pointer; transition: border-color 0.15s, background 0.15s;
+      }
+      .chip .swatch { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+      .chip .share { font-family: var(--font-mono); font-size: 10px; opacity: 0.65; }
+
+      .segments { flex: 1; overflow-y: auto; padding: 10px 18px 18px; }
+      .seg {
+        display: grid; grid-template-columns: 68px 1fr; gap: 14px;
+        padding: 12px 13px; border-radius: 11px;
+        border-left: 3px solid transparent; transition: background 0.15s;
+      }
+      .seg.active { background: var(--accent-weak); }
+      .seg .ts {
+        font-family: var(--font-mono); font-size: 11px; color: var(--text-3);
+        padding-top: 3px; cursor: pointer; white-space: nowrap; transition: color 0.15s;
+      }
+      .seg .ts:hover, .seg.active .ts { color: var(--accent); }
+      .seg .speaker {
+        font-family: var(--font-sans); font-weight: 600; font-size: 12px; margin-bottom: 3px;
+      }
+      .seg .text { font-size: 14.5px; line-height: 1.62; color: var(--text); }
+      .seg .text mark { background: var(--accent-weak); color: inherit; border-radius: 3px; padding: 0 2px; }
+      .empty {
+        padding: 48px 24px; text-align: center; color: var(--text-3);
+        font-family: var(--font-mono); font-size: 13px; letter-spacing: 0.02em;
+      }
+
+      /* === PLAYER === */
+      .player {
+        display: flex; align-items: center; gap: 15px; flex-shrink: 0;
+        border-top: 1px solid var(--line); background: var(--surface-2); padding: 13px 22px;
+      }
+      .player[hidden] { display: none; }
+      .play {
+        width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; border: none;
+        background: var(--accent); color: var(--accent-ink); font-size: 13px; cursor: pointer;
+        display: flex; align-items: center; justify-content: center;
+      }
+      .player .clock {
+        font-family: var(--font-mono); font-size: 12px; color: var(--text);
+        font-variant-numeric: tabular-nums; min-width: 44px;
+      }
+      .player .clock.total { color: var(--text-3); text-align: right; }
+      .scrub { flex: 1; height: 5px; border-radius: 3px; background: var(--line); position: relative; cursor: pointer; }
+      .scrub .fill { position: absolute; left: 0; top: 0; height: 100%; width: 0%; border-radius: 3px; background: var(--accent); }
+      .scrub .knob {
+        position: absolute; top: 50%; left: 0%; width: 12px; height: 12px; border-radius: 50%;
+        background: var(--accent); transform: translate(-50%, -50%); box-shadow: 0 0 0 3px var(--surface-2);
+      }
+
+      /* === RAIL === */
+      .rail {
+        width: 260px; flex-shrink: 0; border-left: 1px solid var(--line);
+        background: var(--surface-2); padding: 20px; overflow-y: auto;
+      }
+      .rail-label { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.16em; color: var(--text-3); }
+      .rail-div { height: 1px; background: var(--line); margin: 20px 0; }
+      .dist { margin-top: 14px; }
+      .dist:empty { display: none; }
+      .donut-wrap { display: flex; justify-content: center; padding: 2px 0 16px; }
+      .donut { width: 168px; height: 168px; }
+      .donut .slice { transition: opacity 0.15s; }
+      .donut.hovering .slice { opacity: 0.3; }
+      .donut.hovering .slice.on { opacity: 1; }
+      .donut-center-top {
+        font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.14em; fill: var(--text-3);
+      }
+      .donut-center-main {
+        font-family: var(--font-display); font-weight: 700; font-size: 26px; fill: var(--text);
+      }
+      .donut-legend { display: flex; flex-direction: column; gap: 9px; }
+      .dist-legend-row {
+        display: flex; align-items: center; gap: 8px; font-size: 12.5px;
+        padding: 2px 4px; margin: 0 -4px; border-radius: 6px; cursor: default;
+      }
+      .dist-legend-row.on { background: var(--accent-weak); }
+      .dist-legend-row .swatch { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+      .dist-legend-row .nm { flex: 1; min-width: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .dist-legend-row .pc { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
+      .summary { display: flex; flex-direction: column; gap: 9px; font-family: var(--font-mono); font-size: 12px; }
+      .summary .row { display: flex; justify-content: space-between; }
+      .summary .k { color: var(--text-3); }
+      .summary .v { color: var(--text); }
+
+      @media (max-width: 900px) {
+        .page { height: auto; padding: 14px; }
+        .app { height: auto; }
+        .appbar { flex-wrap: wrap; }
+        .body { flex-direction: column; }
+        .segments { max-height: 62vh; }
+        .rail { width: auto; border-left: none; border-top: 1px solid var(--line); }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <div class="app">
+        <div class="appbar">
+          <span class="logo eq-logo" aria-hidden="true">
+            <span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="b4"></span><span class="b5"></span>
+          </span>
+          <div class="appbar-text">
+            <h1 id="title">Transcrição</h1>
+            <div class="appbar-meta" id="meta"></div>
+          </div>
+          <div class="appbar-actions">
+            <button id="copy">Copiar</button>
+            <button id="download-txt">.txt</button>
+            <button id="download-audio">Áudio</button>
+          </div>
+          <button id="theme-btn" class="theme-btn" type="button"></button>
+        </div>
+
+        <div class="body">
+          <div class="main">
+            <div class="toolbar">
+              <div class="search">
+                <span class="ic" aria-hidden="true">⌕</span>
+                <input id="search" type="search" placeholder="Buscar na transcrição…" />
+              </div>
+              <div class="legend" id="legend"></div>
+            </div>
+            <div class="segments" id="segments"></div>
+            <div class="player" id="player-bar" hidden>
+              <button id="play-btn" class="play" aria-label="Tocar / pausar">▶</button>
+              <span class="clock" id="playhead">00:00</span>
+              <div class="scrub" id="scrub">
+                <span class="fill" id="scrub-fill"></span>
+                <span class="knob" id="scrub-knob"></span>
+              </div>
+              <span class="clock total" id="total">00:00</span>
+            </div>
+          </div>
+
+          <aside class="rail">
+            <div class="rail-label">DISTRIBUIÇÃO DA FALA</div>
+            <div class="dist" id="dist"></div>
+            <div class="rail-div"></div>
+            <div class="rail-label">RESUMO</div>
+            <div class="summary" id="summary"></div>
+          </aside>
+        </div>
+      </div>
+    </div>
+    <audio id="player" hidden></audio>
+    <script type="module" src="dist/viewer.js"></script>
+  </body>
+</html>

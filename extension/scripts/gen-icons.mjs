@@ -1,29 +1,46 @@
+// Gera icons/icon{16,32,48,128}.png (default) e icon-rec*.png (gravando,
+// com dot vermelho) a partir de icons/source.png.
 import sharp from "sharp";
 import { mkdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
 
-const svg = `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1a73e8"/>
-      <stop offset="100%" stop-color="#174ea6"/>
-    </linearGradient>
-  </defs>
-  <rect width="128" height="128" rx="28" fill="url(#g)"/>
-  <rect x="24" y="48" width="12" height="32" rx="6" fill="#fff"/>
-  <rect x="44" y="28" width="12" height="72" rx="6" fill="#fff"/>
-  <rect x="64" y="40" width="12" height="48" rx="6" fill="#fff"/>
-  <rect x="84" y="52" width="12" height="24" rx="6" fill="#fff"/>
-</svg>
-`.trim();
+const SOURCE = "icons/source.png";
+
+if (!existsSync(SOURCE)) {
+  console.error(`Source not found at ${SOURCE}`);
+  process.exit(1);
+}
+
+await mkdir("icons", { recursive: true });
+
+// Auto-trim a transparência do source e usa o conteúdo real,
+// senão o logo fica minúsculo dentro do quadrado.
+const trimmed = await sharp(SOURCE).trim().toBuffer();
 
 const sizes = [16, 32, 48, 128];
 
-await mkdir("icons", { recursive: true });
 for (const size of sizes) {
-  await sharp(Buffer.from(svg))
-    .resize(size, size)
-    .png()
-    .toFile(`icons/icon${size}.png`);
+  const logo = await sharp(trimmed)
+    .resize(size, size, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .toBuffer();
+
+  await sharp(logo).png().toFile(`icons/icon${size}.png`);
   console.log(`generated icons/icon${size}.png`);
+
+  // Variante "gravando": dot vermelho no canto superior direito, com pequeno
+  // halo branco pra garantir contraste em qualquer cor de fundo.
+  const dotSize = Math.max(4, Math.round(size * 0.42));
+  const haloSize = dotSize + Math.max(1, Math.round(size * 0.05));
+  const overlay = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">
+      <circle cx="${size - haloSize / 2}" cy="${haloSize / 2}" r="${haloSize / 2}" fill="#fff"/>
+      <circle cx="${size - haloSize / 2}" cy="${haloSize / 2}" r="${dotSize / 2}" fill="#ea4335"/>
+    </svg>
+  `.trim();
+
+  await sharp(logo)
+    .composite([{ input: Buffer.from(overlay) }])
+    .png()
+    .toFile(`icons/icon-rec${size}.png`);
+  console.log(`generated icons/icon-rec${size}.png`);
 }

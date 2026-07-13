@@ -1,11 +1,12 @@
 {
   "name": "meet-whisper-extension",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
     "watch": "node build.mjs --watch",
+    "icons": "node scripts/gen-icons.mjs",
     "package": "node scripts/package.mjs"
   },
   "dependencies": {

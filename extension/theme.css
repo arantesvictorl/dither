@@ -1,0 +1,110 @@
+/* Meet Whisper — tokens de tema e tipografia compartilhados (popup + viewer).
+   Fontes auto-hospedadas (subset latin, cobre acentos pt-BR) — nada de rede,
+   fiel ao caráter local-first / no-cloud da extensão. */
+
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/ibm-plex-mono-400.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url('fonts/ibm-plex-mono-500.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/ibm-plex-sans-400.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 500; font-display: swap; src: url('fonts/ibm-plex-sans-500.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url('fonts/ibm-plex-sans-600.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Space Grotesk'; font-style: normal; font-weight: 500; font-display: swap; src: url('fonts/space-grotesk-500.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Space Grotesk'; font-style: normal; font-weight: 600; font-display: swap; src: url('fonts/space-grotesk-600.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Space Grotesk'; font-style: normal; font-weight: 700; font-display: swap; src: url('fonts/space-grotesk-700.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+:root {
+  /* Dark é o tema base — direção "sóbria e técnica" do redesign. */
+  color-scheme: dark;
+  --bg: #0e1116;
+  --surface: #161b22;
+  --surface-2: #1e242e;
+  --line: #2a313c;
+  --text: #e7edf3;
+  --text-2: #98a4b3;
+  --text-3: #67717f;
+  --accent: #35c4d0;
+  --accent-weak: rgba(53, 196, 208, 0.16);
+  --accent-ink: #06272c;
+  --rec: #ff6060;
+  --ok: #4ecb8b;
+  --warn: #e0a458;
+
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
+  --font-display: 'Space Grotesk', 'IBM Plex Sans', system-ui, sans-serif;
+}
+
+/* Tokens do tema claro. Aplicados automaticamente quando o sistema pede claro
+   E não há override (:root:not([data-theme])), ou forçados pelo toggle
+   (:root[data-theme="light"]). O seletor de atributo tem especificidade maior,
+   então o toggle sempre vence o media query. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --bg: #eef1f5;
+    --surface: #ffffff;
+    --surface-2: #f2f5f8;
+    --line: #e0e5ec;
+    --text: #161c26;
+    --text-2: #5b6673;
+    --text-3: #8b95a2;
+    --accent: #1f9aa6;
+    --accent-weak: rgba(31, 154, 166, 0.12);
+    --accent-ink: #ffffff;
+    --rec: #e23b3b;
+    --ok: #1f9d5b;
+    --warn: #b0701a;
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eef1f5;
+  --surface: #ffffff;
+  --surface-2: #f2f5f8;
+  --line: #e0e5ec;
+  --text: #161c26;
+  --text-2: #5b6673;
+  --text-3: #8b95a2;
+  --accent: #1f9aa6;
+  --accent-weak: rgba(31, 154, 166, 0.12);
+  --accent-ink: #ffffff;
+  --rec: #e23b3b;
+  --ok: #1f9d5b;
+  --warn: #b0701a;
+}
+
+* { box-sizing: border-box; }
+
+::selection { background: var(--accent-weak); }
+
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb {
+  background: var(--line); border-radius: 5px;
+  border: 2px solid transparent; background-clip: padding-box;
+}
+*::-webkit-scrollbar-track { background: transparent; }
+
+@keyframes pulseRec {
+  0% { box-shadow: 0 0 0 0 rgba(255, 96, 96, 0.55); }
+  70% { box-shadow: 0 0 0 6px rgba(255, 96, 96, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 96, 96, 0); }
+}
+@keyframes pulseDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes eq { 0% { height: 20%; } 100% { height: 100%; } }
+
+/* Logo equalizer reutilizável (marca da extensão) */
+.eq-logo {
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  border-radius: 10px; background: var(--accent); flex-shrink: 0;
+}
+.eq-logo span { border-radius: 2px; background: var(--accent-ink); }
+
+/* Botão de tema (sol/lua/auto) — compartilhado por popup e viewer */
+.theme-btn {
+  width: 30px; height: 30px; flex-shrink: 0; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 9px; border: 1px solid var(--line); background: transparent;
+  color: var(--text-2); cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.theme-btn:hover { border-color: var(--accent); color: var(--text); }
+.theme-btn svg { width: 16px; height: 16px; display: block; }

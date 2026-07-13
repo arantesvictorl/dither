@@ -19,7 +19,7 @@ onProgress((p) => {
   chrome.runtime.sendMessage({ target: "background", type: "modelProgress", progress: p }).catch(() => {});
 });
 
-async function startCapture({ streamId, sessionId: sid }) {
+async function startCapture({ streamId, sessionId: sid, captureMic = true, micDeviceId = null }) {
   sessionId = sid;
   chunkIndex = 0;
 
@@ -30,25 +30,28 @@ async function startCapture({ streamId, sessionId: sid }) {
     video: false,
   });
 
-  try {
-    micStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: false,
-    });
-  } catch (e) {
-    console.warn("[meet-whisper] mic capture failed:", e);
-    micStream = null;
-  }
+  micStream = captureMic ? await openMic(micDeviceId) : null;
 
-  audioContext = new AudioContext();
+  // sampleRate fixo: se um fone Bluetooth cair pra HFP (8-16kHz), o contexto
+  // criado depois disso herdaria a taxa baixa e a gravação inteira sairia ruim.
+  audioContext = new AudioContext({ sampleRate: 48000 });
   const tabSrc = audioContext.createMediaStreamSource(tabStream);
   tabSrc.connect(audioContext.destination);
 
   const dest = audioContext.createMediaStreamDestination();
+  dest.channelCount = 2;
   tabSrc.connect(dest);
   if (micStream) {
     const micSrc = audioContext.createMediaStreamSource(micStream);
-    micSrc.connect(dest);
+    // High-pass ~85 Hz só no ramo do mic: corta rumble/HVAC/DC/plosiva — faixa
+    // sem fonema que só faz o AGC bombear ruído nas pausas (e alimenta
+    // alucinação do Whisper em trechos sem fala). Não toca no tabSrc, então a
+    // escuta ao vivo continua intacta.
+    const micHighpass = audioContext.createBiquadFilter();
+    micHighpass.type = "highpass";
+    micHighpass.frequency.value = 85;
+    micSrc.connect(micHighpass);
+    micHighpass.connect(dest);
   }
   mixedStream = dest.stream;
 
@@ -61,6 +64,60 @@ async function startCapture({ streamId, sessionId: sid }) {
     }
   };
   mediaRecorder.start(CHUNK_MS);
+  return { micOk: micStream !== null };
+}
+
+const MIC_CONSTRAINTS = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+
+const BUILTIN_MIC_RE = /built-?in|internal|interno|embutido|macbook|imac|mac (mini|studio|pro)/i;
+const BLUETOOTH_MIC_RE = /airpods|bluetooth|hands-?free|buds|headset|\bWH-|\bWF-/i;
+
+// Fallback seguro quando o mic escolhido falha: o mic embutido. Cair no
+// "default" do sistema é perigoso — se o default for um fone Bluetooth, abrir
+// ele força HFP e derruba a escuta da reunião inteira pra mono.
+async function findBuiltinMicId() {
+  try {
+    const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(
+      (d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications"
+    );
+    const builtin = inputs.find((d) => BUILTIN_MIC_RE.test(d.label));
+    const nonBluetooth = inputs.find((d) => !BLUETOOTH_MIC_RE.test(d.label));
+    return (builtin || nonBluetooth)?.deviceId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Abre o mic escolhido pelo user. Se ele sumiu (fone desconectado, device
+// ocupado), NÃO cai pro "default" do sistema — que pode ser um fone Bluetooth e
+// forçaria HFP. Prefere o mic embutido como fallback. Falha de mic não aborta a
+// gravação — a aba ainda é capturada.
+async function openMic(deviceId) {
+  const builtinId = await findBuiltinMicId();
+  const ids = [];
+  if (deviceId) ids.push(deviceId);
+  if (builtinId && builtinId !== deviceId) ids.push(builtinId);
+
+  for (const id of ids) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: { ...MIC_CONSTRAINTS, deviceId: { exact: id } },
+        video: false,
+      });
+    } catch (e) {
+      const which = id === deviceId ? `deviceId=${id}` : `deviceId=${id} (fallback embutido)`;
+      console.warn(`[meet-whisper] mic capture failed for ${which}:`, e);
+    }
+  }
+
+  // Último recurso: sem deviceId. Só chega aqui se nem o escolhido nem o
+  // embutido abriram (ex.: permissão concedida sem device específico).
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS, video: false });
+  } catch (e) {
+    console.warn("[meet-whisper] mic capture failed (default do sistema):", e);
+    return null;
+  }
 }
 
 function pickMime() {
@@ -171,8 +228,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
     try {
       if (msg.type === "start") {
-        await startCapture(msg);
-        sendResponse({ ok: true });
+        const { micOk } = await startCapture(msg);
+        sendResponse({ ok: true, micOk });
       } else if (msg.type === "stop") {
         await stopCapture();
         sendResponse({ ok: true });

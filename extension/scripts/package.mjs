@@ -20,8 +20,11 @@ const filesToCopy = [
   "manifest.json",
   "popup.html",
   "offscreen.html",
+  "viewer.html",
+  "theme.css",
   "dist",
   "icons",
+  "fonts",
 ];
 
 for (const f of filesToCopy) {

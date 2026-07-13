@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Meet Whisper",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Grava reuniões do Google Meet e transcreve localmente com Whisper via WebGPU.",
   "permissions": [
     "tabCapture",
@@ -23,6 +23,14 @@
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  },
+  "commands": {
+    "toggle-recording": {
+      "suggested_key": {
+        "default": "Alt+Shift+R"
+      },
+      "description": "Iniciar/parar gravação da reunião"
+    }
   },
   "action": {
     "default_popup": "popup.html",

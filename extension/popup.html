@@ -1,229 +1,339 @@
 <!doctype html>
-<html>
+<html lang="pt-BR">
   <head>
     <meta charset="utf-8" />
+    <link rel="stylesheet" href="theme.css" />
     <style>
-      * { box-sizing: border-box; }
       body {
-        font-family: 'Google Sans', system-ui, sans-serif;
-        width: 380px; margin: 0; padding: 0;
-        background: #f8f9fa; color: #1f1f1f;
-        font-size: 14px;
+        width: 380px; margin: 0;
+        background: var(--bg); color: var(--text);
+        font-family: var(--font-sans); font-size: 14px;
+        -webkit-font-smoothing: antialiased;
       }
-      .container { padding: 16px; }
-      header {
-        display: flex; align-items: center; gap: 10px;
-        margin-bottom: 14px;
-      }
-      header .logo {
-        width: 36px; height: 36px; border-radius: 10px;
-        background: linear-gradient(135deg, #1a73e8 0%, #174ea6 100%);
-        display: flex; align-items: center; justify-content: center;
-        box-shadow: 0 2px 6px rgba(26, 115, 232, 0.25);
-      }
-      header .logo svg { display: block; }
-      header .logo .bar { animation: bar-pulse 1.4s ease-in-out infinite; transform-origin: center; }
-      header .logo .bar:nth-child(2) { animation-delay: 0.1s; }
-      header .logo .bar:nth-child(3) { animation-delay: 0.25s; }
-      header .logo .bar:nth-child(4) { animation-delay: 0.4s; }
-      @keyframes bar-pulse {
-        0%, 100% { transform: scaleY(0.8); }
-        50% { transform: scaleY(1.15); }
-      }
-      header h1 { font-size: 15px; margin: 0; font-weight: 600; }
-      header .sub { font-size: 11px; color: #5f6368; margin-top: 1px; }
+      .container { padding: 14px; }
 
-      /* === HERO CARD === */
+      /* === BRAND === */
+      .brand { display: flex; align-items: center; gap: 11px; padding: 4px 4px 14px; }
+      .brand .logo { width: 34px; height: 34px; }
+      .brand .logo .b1 { width: 3px; height: 8px; }
+      .brand .logo .b2 { width: 3px; height: 15px; }
+      .brand .logo .b3 { width: 3px; height: 21px; }
+      .brand .logo .b4 { width: 3px; height: 12px; }
+      .brand .logo .b5 { width: 3px; height: 6px; }
+      .brand-text { flex: 1; min-width: 0; }
+      .brand-name {
+        font-family: var(--font-display); font-weight: 600; font-size: 15px;
+        letter-spacing: -0.01em; color: var(--text);
+      }
+      .brand-sub {
+        font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.14em;
+        color: var(--text-3); margin-top: 2px;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .badge-cloud {
+        display: inline-flex; align-items: center; gap: 5px;
+        font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.06em;
+        color: var(--ok); background: var(--surface-2);
+        border: 1px solid var(--line); padding: 4px 8px; border-radius: 999px;
+      }
+
+      /* === HERO === */
       .hero {
-        background: #fff; border: 1px solid #dadce0;
-        border-radius: 14px; padding: 16px; margin-bottom: 12px;
-        transition: border-color 0.2s, background 0.2s;
+        background: var(--surface-2); border: 1px solid var(--line);
+        border-radius: 16px; padding: 15px;
+        transition: border-color 0.2s;
       }
-      .hero.recording {
-        border-color: #ea4335;
-        background: linear-gradient(180deg, #fff 0%, #fef7f6 100%);
-      }
-      .hero.idle .status-line { color: #137333; }
-      .hero.no-meet .status-line { color: #5f6368; }
+      .hero.recording { border-color: color-mix(in srgb, var(--rec) 45%, var(--line)); }
 
-      .status-line {
-        display: flex; align-items: center; gap: 8px;
-        font-size: 13px; font-weight: 600;
-      }
+      .status-line { display: flex; align-items: center; gap: 8px; }
       .status-line .dot {
-        width: 10px; height: 10px; border-radius: 50%;
-        background: currentColor; flex-shrink: 0;
+        width: 9px; height: 9px; border-radius: 50%;
+        background: var(--text-3); flex-shrink: 0;
       }
-      .hero.recording .status-line { color: #ea4335; }
-      .hero.recording .status-line .dot {
-        animation: pulse 1.5s infinite;
-        box-shadow: 0 0 0 0 rgba(234,67,53,0.6);
+      .status-line #status-text {
+        font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+        letter-spacing: 0.12em; color: var(--text-3);
+        text-transform: uppercase;
       }
-      @keyframes pulse {
-        0% { box-shadow: 0 0 0 0 rgba(234,67,53,0.6); }
-        70% { box-shadow: 0 0 0 6px rgba(234,67,53,0); }
-        100% { box-shadow: 0 0 0 0 rgba(234,67,53,0); }
+      .status-line .meet-code {
+        margin-left: auto; font-family: var(--font-mono);
+        font-size: 11px; color: var(--text-3);
       }
+      .hero.idle .status-line .dot { background: var(--ok); }
+      .hero.idle #status-text { color: var(--ok); }
+      .hero.recording .status-line .dot { background: var(--rec); animation: pulseRec 1.5s infinite; }
+      .hero.recording #status-text { color: var(--rec); }
 
-      .meeting-url {
-        font-size: 11px; color: #5f6368;
-        margin: 4px 0 12px 18px;
-        word-break: break-all;
+      .hero-desc {
+        font-size: 12.5px; color: var(--text-2); line-height: 1.45;
+        margin: 11px 0 2px;
       }
+      .hero.recording .hero-desc { display: none; }
 
+      .timer-row {
+        display: none; align-items: flex-end; justify-content: space-between;
+        gap: 14px; margin: 15px 0 2px;
+      }
+      .hero.recording .timer-row { display: flex; }
       .timer {
-        font-size: 32px; font-weight: 700; letter-spacing: -0.02em;
-        font-variant-numeric: tabular-nums; color: #1f1f1f;
-        margin: 8px 0;
-        display: none;
+        font-family: var(--font-display); font-weight: 700; font-size: 39px;
+        letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+        line-height: 1; color: var(--text);
       }
-      .hero.recording .timer { display: block; }
+      .eq { display: flex; align-items: flex-end; gap: 3px; height: 28px; padding-bottom: 5px; }
+      .eq span { width: 3px; border-radius: 2px; background: var(--accent); height: 100%; }
 
       button.primary {
-        width: 100%; padding: 12px; border-radius: 10px;
-        border: none; font-size: 14px; font-weight: 600;
-        cursor: pointer; color: #fff;
-        background: #1a73e8;
-        transition: background 0.15s;
-        margin-top: 8px;
+        width: 100%; padding: 12px; border-radius: 11px; border: none;
+        font-family: var(--font-sans); font-size: 14px; font-weight: 600;
+        cursor: pointer; color: var(--accent-ink); background: var(--accent);
+        margin-top: 13px; transition: filter 0.15s, background 0.15s;
       }
-      button.primary:hover { background: #1765c2; }
-      button.primary.stop { background: #ea4335; }
-      button.primary.stop:hover { background: #d33b2c; }
-      button.primary:disabled { background: #e8eaed; color: #9aa0a6; cursor: not-allowed; }
+      button.primary:hover { filter: brightness(1.08); }
+      button.primary.stop { background: var(--rec); color: #fff; }
+      button.primary:disabled {
+        background: transparent; color: var(--text-3);
+        border: 1px solid var(--line); cursor: not-allowed; filter: none;
+      }
 
-      .hint { font-size: 11px; color: #5f6368; text-align: center; margin: 6px 0 0; }
-      .hint a { color: #1a73e8; text-decoration: none; }
+      .hint {
+        text-align: center; font-family: var(--font-mono);
+        font-size: 9.5px; letter-spacing: 0.08em; color: var(--text-3);
+        margin-top: 9px; min-height: 11px; text-transform: uppercase;
+      }
+      .hint a { color: var(--accent); }
 
       /* === SPEAKERS LIVE === */
-      .speakers {
-        display: none; margin-top: 12px; padding-top: 12px;
-        border-top: 1px solid #f1f3f4;
-      }
+      .speakers { display: none; margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--line); }
       .hero.recording .speakers { display: block; }
       .speakers-label {
-        font-size: 11px; color: #5f6368; text-transform: uppercase;
-        letter-spacing: 0.05em; margin-bottom: 6px;
+        font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.14em;
+        color: var(--text-3); margin-bottom: 9px;
       }
+      .speakers-list { display: flex; flex-wrap: wrap; gap: 6px; }
       .speaker-pill {
         display: inline-flex; align-items: center; gap: 6px;
-        background: #f1f3f4; border-radius: 999px;
-        padding: 4px 10px; margin: 0 4px 4px 0;
-        font-size: 12px; transition: background 0.15s;
+        font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 999px;
+        border: 1px solid var(--line); background: transparent; color: var(--text-2);
       }
+      .speaker-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
       .speaker-pill.active {
-        background: #d2e3fc; color: #174ea6; font-weight: 600;
+        font-weight: 600; border-color: var(--accent);
+        background: var(--accent-weak); color: var(--accent);
       }
-      .speaker-pill .dot {
-        width: 6px; height: 6px; border-radius: 50%;
-        background: #9aa0a6;
-      }
-      .speaker-pill.active .dot {
-        background: #1a73e8; animation: pulse-blue 1s infinite;
-      }
-      @keyframes pulse-blue {
-        0%, 100% { opacity: 1; }
-        50% { opacity: 0.4; }
-      }
+      .speaker-pill.active .dot { background: var(--accent); animation: pulseDot 1s infinite; }
 
-      /* === INDICATORS === */
-      .indicators {
-        display: grid; grid-template-columns: 1fr auto; gap: 6px 12px;
-        font-size: 11px; color: #5f6368;
-        padding: 10px 14px;
-        background: #fff; border: 1px solid #dadce0;
-        border-radius: 10px; margin-bottom: 12px;
+      /* === MIC === */
+      .mic-option {
+        background: var(--surface-2); border: 1px solid var(--line);
+        border-radius: 14px; padding: 13px; margin-top: 11px;
       }
-      .indicators .v { color: #1f1f1f; font-weight: 500; }
-      .indicators .warn { color: #b06000; }
+      .mic-toggle-row { display: flex; align-items: center; gap: 11px; cursor: pointer; }
+      .mic-toggle-row input { position: absolute; opacity: 0; width: 0; height: 0; }
+      .switch {
+        width: 34px; height: 20px; border-radius: 999px; flex-shrink: 0;
+        position: relative; background: var(--line); transition: background 0.18s;
+      }
+      .switch .knob {
+        position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+        border-radius: 50%; background: #fff; transition: transform 0.18s;
+      }
+      .mic-toggle-row input:checked + .switch { background: var(--accent); }
+      .mic-toggle-row input:checked + .switch .knob { transform: translateX(14px); }
+      .mic-toggle-row input:focus-visible + .switch { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .mic-label { font-size: 13px; font-weight: 500; color: var(--text); }
+
+      .mic-body { margin-top: 11px; }
+      .mic-option.mic-off .mic-body { display: none; }
+      .mic-device-row select {
+        width: 100%; appearance: none; -webkit-appearance: none;
+        background: var(--bg); border: 1px solid var(--line); border-radius: 9px;
+        padding: 9px 30px 9px 11px; color: var(--text); font-size: 12.5px;
+        font-family: var(--font-sans); cursor: pointer;
+        background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' fill='none' stroke='%2367717f' stroke-width='1.5'/></svg>");
+        background-repeat: no-repeat; background-position: right 11px center;
+      }
+      .mic-device-row button {
+        width: 100%; padding: 9px 11px; border-radius: 9px;
+        border: 1px solid var(--accent); background: transparent; color: var(--accent);
+        font-size: 12.5px; font-family: var(--font-sans); cursor: pointer;
+      }
+      .mic-device-row button:hover { background: var(--accent-weak); }
+      .mic-hint {
+        display: block; font-size: 10.5px; color: var(--text-3);
+        margin-top: 7px; line-height: 1.45;
+      }
+      .mic-hint:empty { display: none; }
+      .mic-hint.warn { color: var(--warn); }
+      .mic-hint a { color: var(--accent); }
+
+      /* === STATS === */
+      .stats { display: flex; gap: 9px; margin-top: 11px; }
+      .stat-card {
+        flex: 1; min-width: 0; background: var(--surface-2); border: 1px solid var(--line);
+        border-radius: 12px; padding: 11px 12px;
+      }
+      .stat-label { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.12em; color: var(--text-3); }
+      .stat-bar { height: 4px; border-radius: 3px; background: var(--bg); overflow: hidden; margin: 9px 0 7px; }
+      .stat-bar span {
+        display: block; height: 100%; width: 0%; background: var(--accent);
+        border-radius: 3px; transition: width 0.3s;
+      }
+      .stat-model-row {
+        display: flex; align-items: center; gap: 8px;
+        font-family: var(--font-mono); font-size: 10.5px; color: var(--text-2);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .stat-chunk { margin-top: 9px; }
+      .stat-chunk .chunk-val { font-family: var(--font-display); font-weight: 600; font-size: 20px; color: var(--text); }
 
       /* === SESSIONS === */
       .sessions-head {
-        display: flex; justify-content: space-between; align-items: center;
-        margin: 14px 0 8px; padding: 0 4px;
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 0 2px; margin: 16px 0 9px; gap: 10px;
       }
-      .sessions-head .title {
-        font-size: 11px; color: #5f6368; text-transform: uppercase;
-        letter-spacing: 0.05em;
+      .sessions-head .title { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.14em; color: var(--text-3); }
+      .sessions-head .right { display: flex; align-items: center; gap: 10px; }
+      .sessions-head .count { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); }
+      .clear-all {
+        background: none; border: none; color: var(--text-3); cursor: pointer;
+        font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.04em; padding: 0;
       }
-      .sessions-head button.clear-all {
-        background: none; border: 1px solid #dadce0; color: #c5221f;
-        padding: 3px 9px; border-radius: 6px; font-size: 11px; cursor: pointer;
-      }
-      .sessions-head button.clear-all:hover { background: #fce8e6; border-color: #c5221f; }
-      .sessions-head button.clear-all:disabled { color: #9aa0a6; cursor: not-allowed; border-color: #f1f3f4; }
+      .clear-all:hover:not(:disabled) { color: var(--rec); }
+      .clear-all:disabled { opacity: 0.4; cursor: not-allowed; }
 
-      .storage-info { font-size: 11px; color: #9aa0a6; padding: 0 4px 6px; }
+      .storage { padding: 0 2px 12px; }
+      .storage:empty { display: none; }
+      .storage-bar { height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+      .storage-bar span { display: block; height: 100%; width: 0%; background: var(--accent); border-radius: 3px; }
+      .storage-info { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); margin-top: 6px; }
 
       .session {
-        background: #fff; border: 1px solid #dadce0; border-radius: 10px;
-        padding: 10px 12px; margin-bottom: 6px;
-        font-size: 12px;
+        background: var(--surface-2); border: 1px solid var(--line);
+        border-radius: 12px; padding: 11px 12px; margin-bottom: 7px;
       }
-      .session-head { display: flex; justify-content: space-between; align-items: baseline; }
-      .session-date { font-weight: 600; color: #1f1f1f; font-size: 13px; }
-      .session-meta { color: #5f6368; font-size: 11px; }
-      .session-status { margin-top: 2px; font-size: 11px; }
-      .status-done { color: #137333; }
-      .status-failed { color: #c5221f; }
-      .status-transcribing { color: #b95f00; }
-      .status-recording { color: #c5221f; font-weight: 600; }
-      .status-stopped { color: #5f6368; }
-      .session-actions { margin-top: 6px; display: flex; gap: 12px; }
-      .session-actions a {
-        color: #1a73e8; text-decoration: none; font-size: 12px; cursor: pointer;
+      .session-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+      .session-name {
+        font-family: var(--font-display); font-weight: 600; font-size: 13px; color: var(--text);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
-      .session-actions a.danger { color: #c5221f; }
-      .session-actions a:hover { text-decoration: underline; }
+      .session-metrics {
+        display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;
+        font-family: var(--font-mono); font-size: 10px; color: var(--text-3); white-space: nowrap;
+      }
+      .session-metrics .sep, .session-sub .sep { width: 1px; height: 9px; background: var(--line); }
+      .session-sub {
+        display: flex; align-items: center; gap: 8px;
+        font-family: var(--font-mono); font-size: 10px; color: var(--text-3); margin-top: 3px;
+      }
+      .session-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+      .badge {
+        display: inline-flex; align-items: center; gap: 5px;
+        font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.06em;
+        padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+      }
+      .badge-done { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+      .badge-transcribing, .badge-stopped { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+      .badge-recording, .badge-failed { color: var(--rec); background: color-mix(in srgb, var(--rec) 14%, transparent); }
+      .session-actions { display: flex; gap: 14px; flex-shrink: 0; }
+      .session-actions a { font-size: 12px; color: var(--text-2); cursor: pointer; text-decoration: none; }
+      .session-actions a.view { color: var(--accent); }
+      .session-actions a.danger { color: var(--text-3); }
+      .session-actions a:hover { color: var(--text); }
+      .session-actions a.danger:hover { color: var(--rec); }
+
       .empty-state {
-        font-size: 12px; color: #9aa0a6; padding: 12px 4px;
-        text-align: center; font-style: italic;
+        font-size: 12px; color: var(--text-3); padding: 14px 4px;
+        text-align: center; font-family: var(--font-mono); letter-spacing: 0.02em;
       }
     </style>
   </head>
   <body>
     <div class="container">
-      <header>
-        <span class="logo">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <rect class="bar" x="4" y="9" width="2.6" height="6" rx="1.3" fill="#fff"/>
-            <rect class="bar" x="8.6" y="5" width="2.6" height="14" rx="1.3" fill="#fff"/>
-            <rect class="bar" x="13.2" y="7.5" width="2.6" height="9" rx="1.3" fill="#fff"/>
-            <rect class="bar" x="17.8" y="10" width="2.6" height="4" rx="1.3" fill="#fff"/>
-          </svg>
+      <div class="brand">
+        <span class="logo eq-logo" aria-hidden="true">
+          <span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="b4"></span><span class="b5"></span>
         </span>
-        <div>
-          <h1>Meet Whisper</h1>
-          <div class="sub">Transcrição local com Whisper</div>
+        <div class="brand-text">
+          <div class="brand-name">Meet Whisper</div>
+          <div class="brand-sub">TRANSCRIÇÃO LOCAL</div>
         </div>
-      </header>
+        <span class="badge-cloud">● NO-CLOUD</span>
+        <button id="theme-btn" class="theme-btn" type="button"></button>
+      </div>
 
       <div class="hero no-meet" id="hero">
         <div class="status-line">
           <span class="dot"></span>
           <span id="status-text">Sem reunião ativa</span>
+          <span class="meet-code" id="meet-code">—</span>
         </div>
-        <div class="meeting-url" id="meeting-url"></div>
-        <div class="timer" id="timer">00:00</div>
+        <div class="hero-desc" id="meeting-url"></div>
+        <div class="timer-row">
+          <div class="timer" id="timer">00:00</div>
+          <div class="eq" aria-hidden="true">
+            <span style="animation:eq .9s ease-in-out 0s infinite alternate"></span>
+            <span style="animation:eq .9s ease-in-out -.32s infinite alternate"></span>
+            <span style="animation:eq .9s ease-in-out -.12s infinite alternate"></span>
+            <span style="animation:eq .9s ease-in-out -.44s infinite alternate"></span>
+            <span style="animation:eq .9s ease-in-out -.20s infinite alternate"></span>
+            <span style="animation:eq .9s ease-in-out -.52s infinite alternate"></span>
+            <span style="animation:eq .9s ease-in-out -.08s infinite alternate"></span>
+            <span style="animation:eq .9s ease-in-out -.36s infinite alternate"></span>
+            <span style="animation:eq .9s ease-in-out -.16s infinite alternate"></span>
+            <span style="animation:eq .9s ease-in-out -.48s infinite alternate"></span>
+            <span style="animation:eq .9s ease-in-out -.24s infinite alternate"></span>
+            <span style="animation:eq .9s ease-in-out -.40s infinite alternate"></span>
+            <span style="animation:eq .9s ease-in-out -.04s infinite alternate"></span>
+          </div>
+        </div>
         <button id="action-btn" class="primary" disabled>Iniciar gravação</button>
         <div class="hint" id="hint"></div>
 
         <div class="speakers" id="speakers-block">
-          <div class="speakers-label">Participantes detectados</div>
-          <div id="speakers-list"></div>
+          <div class="speakers-label">PARTICIPANTES DETECTADOS</div>
+          <div class="speakers-list" id="speakers-list"></div>
         </div>
       </div>
 
-      <div class="indicators" id="indicators">
-        <span>Último chunk salvo</span><span class="v" id="ack-text">—</span>
-        <span>Modelo Whisper</span><span class="v" id="model-text">não carregado</span>
+      <div class="mic-option" id="mic-option">
+        <label class="mic-toggle-row">
+          <input type="checkbox" id="mic-toggle" checked />
+          <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+          <span class="mic-label">Capturar meu microfone</span>
+        </label>
+        <div class="mic-body">
+          <div class="mic-device-row">
+            <select id="mic-select" hidden></select>
+            <button id="mic-allow" hidden>Permitir acesso ao microfone</button>
+          </div>
+          <span class="mic-hint" id="mic-hint"></span>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat-card">
+          <div class="stat-label">MODELO WHISPER</div>
+          <div class="stat-bar"><span id="model-bar"></span></div>
+          <div class="stat-model-row"><span id="model-text">não carregado</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">ÚLTIMO CHUNK</div>
+          <div class="stat-chunk"><span class="chunk-val" id="ack-text">—</span></div>
+        </div>
       </div>
 
       <div class="sessions-head">
-        <span class="title">Sessões anteriores</span>
-        <button id="clear-all" class="clear-all" disabled>Apagar tudo</button>
+        <span class="title">SESSÕES ANTERIORES</span>
+        <span class="right">
+          <span class="count" id="sessions-count"></span>
+          <button id="clear-all" class="clear-all" disabled>Apagar tudo</button>
+        </span>
       </div>
-      <div class="storage-info" id="storage-info"></div>
+      <div class="storage" id="storage-block">
+        <div class="storage-bar"><span id="storage-bar-fill"></span></div>
+        <div class="storage-info" id="storage-info"></div>
+      </div>
       <div id="sessions"></div>
     </div>
     <script type="module" src="dist/popup.js"></script>

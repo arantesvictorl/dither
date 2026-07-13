@@ -31,6 +31,7 @@ const entries = {
   offscreen: "src/offscreen.js",
   popup: "src/popup.js",
   content: "src/content.js",
+  viewer: "src/viewer.js",
 };
 
 const ctx = await esbuild.context({
