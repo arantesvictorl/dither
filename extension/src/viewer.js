@@ -1,5 +1,6 @@
-import { getSession, getChunkBlobs } from "./lib/db.js";
-import { formatTranscript, filenameFor, fmtClock, segmentSpeakers, speakerLabel } from "./lib/transcript.js";
+import { getSession, getTranscript, getChunkBlobs } from "./lib/db.js";
+import { formatTranscript, filenameFor, fmtClock, segmentSpeakers, speakerLabel, resolveSpeakers, TURN_GAP_SEC } from "./lib/transcript.js";
+import { downloadBlob } from "./lib/download.js";
 import { initThemeToggle } from "./lib/theme.js";
 
 const $ = (id) => document.getElementById(id);
@@ -21,12 +22,20 @@ async function main() {
     $("segments").innerHTML = `<div class="empty">Sessão não encontrada.</div>`;
     return;
   }
+  // O texto mora na store de transcripts desde a v2; tudo abaixo (segments,
+  // formatTranscript) continua lendo de session.transcript, então hidrata aqui.
+  if (!session.transcript) session.transcript = await getTranscript(sid);
 
   const title = session.meetName || "Transcrição";
   $("title").textContent = title;
   document.title = `Meet Whisper — ${title}`;
 
-  SEGS = session.transcript?.segments || [];
+  // Herda a voz nos trechos que o alinhamento deixou órfãos, para que uma fala
+  // contínua não apareça atribuída só no primeiro pedaço. Substituir `speakers`
+  // aqui faz a herança valer para tudo abaixo — cor, distribuição, rótulo.
+  const rawSegs = session.transcript?.segments || [];
+  const eff = resolveSpeakers(rawSegs);
+  SEGS = rawSegs.map((s, i) => ({ ...s, speakers: eff[i] }));
   TOTAL = durationOf(session, SEGS);
   colorOf = buildColorMap(SEGS);
 
@@ -44,9 +53,15 @@ async function main() {
   wireToolbarActions(session);
   await wireAudio(session);
 
+  // Debounce: cada render reconstrói todos os turnos, e numa reunião longa isso
+  // custa caro demais pra rodar a cada tecla.
+  let searchTimer = null;
   $("search").addEventListener("input", (e) => {
-    state.query = e.target.value;
-    renderSegments();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      state.query = e.target.value;
+      renderSegments();
+    }, 150);
   });
 }
 
@@ -235,6 +250,26 @@ function renderSummary() {
     .join("");
 }
 
+// Um turno de fala: trechos consecutivos do mesmo locutor, sem pausa longa entre
+// eles. Um silêncio maior que TURN_GAP_SEC (a pessoa voltou a falar depois de
+// parar) começa um turno novo — assim uma frase solta e um monólogo não viram o
+// mesmo balão. O gap é medido do fim de um trecho ao início do seguinte.
+function groupTurns(visible) {
+  const turns = [];
+  for (const item of visible) {
+    const label = speakerLabel(item.s);
+    const cur = turns[turns.length - 1];
+    const last = cur?.items[cur.items.length - 1]?.s;
+    const gap = last ? (item.s.start || 0) - (last.end ?? last.start ?? 0) : 0;
+    if (cur && cur.label === label && gap <= TURN_GAP_SEC) {
+      cur.items.push(item);
+    } else {
+      turns.push({ label, color: segmentColor(item.s), items: [item] });
+    }
+  }
+  return turns;
+}
+
 function renderSegments() {
   const container = $("segments");
   const q = state.query.trim().toLowerCase();
@@ -250,37 +285,56 @@ function renderSegments() {
   }
 
   container.innerHTML = "";
-  for (const { s, i } of visible) {
-    const color = segmentColor(s);
-    const label = speakerLabel(s);
+  // Cada turno é um parágrafo: o nome e o timestamp aparecem uma vez no topo, e os
+  // trechos do Whisper fluem como texto corrido em vez de virarem uma linha cada.
+  // Cada trecho continua sendo um <span> clicável — o seek e o destaque durante a
+  // reprodução acontecem por trecho, dentro do parágrafo.
+  for (const turn of groupTurns(visible)) {
+    const first = turn.items[0].s;
     const div = document.createElement("div");
-    div.className = "seg" + (i === state.activeIdx ? " active" : "");
-    div.dataset.idx = String(i);
-    div.style.borderLeftColor = i === state.activeIdx ? color : "transparent";
+    div.className = "seg";
 
     const ts = document.createElement("div");
     ts.className = "ts";
-    ts.textContent = fmtClock(s.start);
+    ts.textContent = fmtClock(first.start);
     ts.title = "Tocar a partir daqui";
-    ts.addEventListener("click", () => seekTo(s.start || 0));
+    ts.addEventListener("click", () => seekTo(first.start || 0));
 
     const bodyEl = document.createElement("div");
     bodyEl.style.minWidth = "0";
-    if (label) {
-      const sp = document.createElement("div");
+    // Todo turno ganha um cabeçalho: o nome real (colorido) ou, quando o Meet não
+    // detectou ninguém ali, um rótulo neutro. Melhor assumir "não sei" do que
+    // herdar o nome de outro turno e atribuir a fala à pessoa errada.
+    const sp = document.createElement("div");
+    if (turn.label) {
       sp.className = "speaker";
-      sp.style.color = color;
-      sp.textContent = label;
-      bodyEl.appendChild(sp);
+      sp.style.color = turn.color;
+      sp.textContent = turn.label;
+    } else {
+      sp.className = "speaker unknown";
+      sp.textContent = "Voz não identificada";
     }
+    bodyEl.appendChild(sp);
+
     const text = document.createElement("div");
     text.className = "text";
-    text.innerHTML = highlight(s.text || "", state.query);
+    turn.items.forEach(({ s, i }, k) => {
+      const span = document.createElement("span");
+      span.className = "chunk";
+      span.dataset.idx = String(i);
+      span.title = `Tocar a partir de ${fmtClock(s.start)}`;
+      span.innerHTML = highlight(s.text || "", state.query);
+      span.addEventListener("click", () => seekTo(s.start || 0));
+      text.appendChild(span);
+      if (k < turn.items.length - 1) text.appendChild(document.createTextNode(" "));
+    });
     bodyEl.appendChild(text);
 
     div.append(ts, bodyEl);
     container.appendChild(div);
   }
+
+  markActiveChunk(state.activeIdx);
 }
 
 // ---------- áudio / player custom ----------
@@ -293,7 +347,7 @@ function wireToolbarActions(session) {
   });
   $("download-txt").addEventListener("click", () => {
     const blob = new Blob([formatTranscript(session)], { type: "text/plain;charset=utf-8" });
-    chrome.downloads.download({ url: URL.createObjectURL(blob), filename: filenameFor(session, "txt"), saveAs: false });
+    downloadBlob(blob, filenameFor(session, "txt"));
   });
 }
 
@@ -355,21 +409,31 @@ function updateActive(currentTime) {
     else break;
   }
   if (idx === state.activeIdx) return;
+  markActiveChunk(idx);
+}
 
-  const prev = document.querySelector(`.seg[data-idx="${state.activeIdx}"]`);
-  if (prev) {
-    prev.classList.remove("active");
-    prev.style.borderLeftColor = "transparent";
-  }
+// Destaca o trecho que está tocando dentro do seu turno e marca o turno. O trecho
+// é um <span>, não mais um bloco — por isso o alvo é `.chunk`, e a borda colorida
+// vai no turno que o contém.
+function markActiveChunk(idx) {
+  document.querySelectorAll(".chunk.active").forEach((e) => e.classList.remove("active"));
+  document.querySelectorAll(".seg.active").forEach((e) => {
+    e.classList.remove("active");
+    e.style.borderLeftColor = "transparent";
+  });
 
   state.activeIdx = idx;
-  const el = document.querySelector(`.seg[data-idx="${idx}"]`);
-  if (el) {
-    const seg = SEGS[idx];
-    el.classList.add("active");
-    el.style.borderLeftColor = segmentSpeakers(seg).length ? segmentColor(seg) : "var(--accent)";
-    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  if (idx < 0) return;
+  const span = document.querySelector(`.chunk[data-idx="${idx}"]`);
+  if (!span) return;
+
+  span.classList.add("active");
+  const block = span.closest(".seg");
+  if (block) {
+    block.classList.add("active");
+    block.style.borderLeftColor = segmentColor(SEGS[idx]) || "var(--accent)";
   }
+  span.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
 // ---------- utils ----------

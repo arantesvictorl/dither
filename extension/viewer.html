@@ -86,22 +86,32 @@
       .chip .share { font-family: var(--font-mono); font-size: 10px; opacity: 0.65; }
 
       .segments { flex: 1; overflow-y: auto; padding: 10px 18px 18px; }
+      /* Cada .seg é um turno de fala (o nome + o timestamp no topo, o texto como
+         um parágrafo). Turnos respiram entre si. */
       .seg {
         display: grid; grid-template-columns: 68px 1fr; gap: 14px;
-        padding: 12px 13px; border-radius: 11px;
+        padding: 10px 13px; border-radius: 11px;
         border-left: 3px solid transparent; transition: background 0.15s;
       }
-      .seg.active { background: var(--accent-weak); }
+      .seg + .seg { margin-top: 8px; }
       .seg .ts {
         font-family: var(--font-mono); font-size: 11px; color: var(--text-3);
         padding-top: 3px; cursor: pointer; white-space: nowrap; transition: color 0.15s;
       }
       .seg .ts:hover, .seg.active .ts { color: var(--accent); }
       .seg .speaker {
-        font-family: var(--font-sans); font-weight: 600; font-size: 12px; margin-bottom: 3px;
+        font-family: var(--font-sans); font-weight: 600; font-size: 12px; margin-bottom: 4px;
       }
-      .seg .text { font-size: 14.5px; line-height: 1.62; color: var(--text); }
-      .seg .text mark { background: var(--accent-weak); color: inherit; border-radius: 3px; padding: 0 2px; }
+      /* Turno em que o Meet não detectou quem falava: rótulo neutro, sem cor de
+         participante, para não passar por um nome real. */
+      .seg .speaker.unknown { font-weight: 500; font-style: italic; color: var(--text-3); }
+      .seg .text { font-size: 14.5px; line-height: 1.68; color: var(--text); }
+      /* Cada trecho do Whisper é um <span> clicável dentro do parágrafo: hover
+         convida ao clique (seek) e o trecho que está tocando fica destacado. */
+      .seg .text .chunk { cursor: pointer; border-radius: 4px; transition: background 0.12s; }
+      .seg .text .chunk:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+      .seg .text .chunk.active { background: var(--accent-weak); }
+      .seg .text mark { background: var(--warn); color: #000; border-radius: 3px; padding: 0 2px; }
       .empty {
         padding: 48px 24px; text-align: center; color: var(--text-3);
         font-family: var(--font-mono); font-size: 13px; letter-spacing: 0.02em;

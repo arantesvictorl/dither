@@ -1,12 +1,16 @@
 // A decisão de microfone: qual device abrir, por quê, e o que avisar sobre ele.
 //
-// Gravar com o mic de um fone Bluetooth força o fone pro perfil HFP (mono,
-// qualidade de chamada) e derruba a ESCUTA da reunião inteira — a sua, não a
-// transcrição (o Whisper usa 16 kHz de qualquer jeito). Por isso a preferência é
-// pelo mic embutido, que mantém o fone em A2DP. Em ambiente barulhento, um mic
-// com fio perto da boca isola melhor E preserva a escuta HD.
+// A referência é o MEET: sem escolha explícita do usuário, grava-se do mesmo
+// device que o Meet transmite (identificado pelo LABEL — deviceId é escopado por
+// origem e não atravessa de meet.google.com pra extensão). Gravar do device do
+// Meet nunca piora o Bluetooth: se o Meet transmite do fone, o HFP já está ativo
+// de qualquer jeito — foi o Meet quem abriu o mic.
 //
-// Quem usa: popup.js (explica a escolha ao user) e offscreen.js (abre o stream).
+// O heurístico antigo (embutido > não-Bluetooth > qualquer um) vira o fallback,
+// pra quando o probe não viu o mic do Meet: abrir um fone Bluetooth que o Meet
+// NÃO usa forçaria HFP (mono, qualidade de chamada) e derrubaria a sua escuta.
+//
+// Quem usa: popup.js (lista os devices) e offscreen.js (abre o stream).
 
 const BUILTIN_RE = /built-?in|internal|interno|embutido|macbook|imac|mac (mini|studio|pro)/i;
 const BLUETOOTH_RE = /airpods|bluetooth|hands-?free|buds|headset|\bWH-|\bWF-/i;
@@ -39,33 +43,25 @@ export function chooseMic(devices, preferredId = null) {
   return (builtin || nonBluetooth || inputs[0])?.deviceId ?? null;
 }
 
-// Ordem de tentativa ao abrir o stream: o escolhido primeiro, o fallback seguro
-// depois. Nunca inclui o "default" do sistema — abrir ele é o que força HFP.
-export function micCandidates(devices, preferredId = null) {
-  const ids = [];
-  if (preferredId) ids.push(preferredId);
-  const fallback = chooseMic(devices, null);
-  if (fallback && fallback !== preferredId) ids.push(fallback);
-  return ids;
+// O device que o Meet transmite, achado pelo rótulo (a única identidade que
+// atravessa origens). Null quando o probe não viu nada ou o device sumiu.
+export function chooseMicByLabel(devices, label) {
+  if (!label) return null;
+  return realInputs(devices).find((d) => d.label === label)?.deviceId ?? null;
 }
 
-/** O aviso honesto sobre o custo de cada tipo de mic. `warn` só pro que degrada a escuta. */
-export function advice(kind) {
-  if (kind === "bluetooth") {
-    return {
-      warn: true,
-      text:
-        "Mic do fone Bluetooth: enquanto grava, o fone cai pra modo chamada (mono) e o áudio que VOCÊ ouve piora — a reunião inteira. A transcrição não piora (o Whisper usa 16 kHz). Em lugar barulhento, um mic com fio isola melhor e mantém sua escuta em HD.",
-    };
-  }
-  if (kind === "builtin") {
-    return {
-      warn: false,
-      text:
-        "Mic embutido: seu fone Bluetooth continua em alta qualidade (A2DP) pra você ouvir. Em ambiente barulhento, um mic com fio perto da boca transcreve melhor.",
-    };
-  }
-  return { warn: false, text: "" };
+// Ordem de tentativa ao abrir o stream: a escolha explícita do usuário, o mic
+// que o Meet usa, o fallback seguro. Nunca inclui o "default" do sistema —
+// abrir ele é o que força HFP num fone que o Meet não está usando.
+export function micCandidates(devices, preferredId = null, meetLabel = null) {
+  const ids = [];
+  const push = (id) => {
+    if (id && !ids.includes(id)) ids.push(id);
+  };
+  push(preferredId);
+  push(chooseMicByLabel(devices, meetLabel));
+  push(chooseMic(devices, null));
+  return ids;
 }
 
 // === Efeitos (tocam navigator.mediaDevices) ===
@@ -102,9 +98,9 @@ export async function listMics() {
 
 // Abre o mic escolhido; se ele sumiu (fone desconectado, device ocupado), tenta o
 // fallback seguro. Falha de mic não aborta a gravação — a aba ainda é capturada.
-export async function openMic(preferredId = null) {
+export async function openMic(preferredId = null, meetLabel = null) {
   const devices = await listMics();
-  for (const id of micCandidates(devices, preferredId)) {
+  for (const id of micCandidates(devices, preferredId, meetLabel)) {
     try {
       return await navigator.mediaDevices.getUserMedia({
         audio: { ...CONSTRAINTS, deviceId: { exact: id } },

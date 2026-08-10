@@ -12,9 +12,10 @@ export const BACKGROUND = "background";
 export const OFFSCREEN = "offscreen";
 export const CONTENT = "content";
 
-function alive() {
-  // Num content script, o contexto morre quando a extensão é recarregada: o
-  // objeto `chrome` continua lá, mas `runtime.id` some.
+// Num content script, o contexto morre quando a extensão é recarregada: o
+// objeto `chrome` continua lá, mas `runtime.id` some. Exportado pra quem precisa
+// se desligar quando vira órfão (o content script usa isso pra parar os timers).
+export function alive() {
   return typeof chrome !== "undefined" && Boolean(chrome.runtime?.id);
 }
 
@@ -60,6 +61,30 @@ export async function call(target, type, payload = {}) {
 /** Envia sem esperar resposta. Usado quando o remetente não depende do resultado. */
 export function post(target, type, payload = {}) {
   void call(target, type, payload);
+}
+
+export const HEARTBEAT_PORT = "heartbeat";
+
+/**
+ * Abre um Port com o background (chrome.runtime.connect). Pra tráfego frequente
+ * — o heartbeat de 1/s — um port reaproveita o canal em vez de criar um por
+ * mensagem, e o onDisconnect avisa na hora quando o outro lado morreu.
+ * Devolve o port, ou null se o seam já morreu.
+ */
+export function openPort(name, { onMessage, onDisconnect } = {}) {
+  if (!alive()) return null;
+  try {
+    const port = chrome.runtime.connect({ name });
+    if (onMessage) port.onMessage.addListener(onMessage);
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      onDisconnect?.();
+    });
+    return port;
+  } catch (err) {
+    seamFailed(name, "connect", err);
+    return null;
+  }
 }
 
 /** Envia pro content script de uma aba específica. Devolve null se a aba sumiu. */

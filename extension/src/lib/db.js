@@ -1,5 +1,5 @@
 const DB_NAME = "meet-whisper";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise = null;
 
@@ -7,7 +7,7 @@ export function openDB() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = (e) => {
       const db = req.result;
       if (!db.objectStoreNames.contains("sessions")) {
         db.createObjectStore("sessions", { keyPath: "id" });
@@ -19,6 +19,30 @@ export function openDB() {
       if (!db.objectStoreNames.contains("speakers")) {
         const store = db.createObjectStore("speakers", { keyPath: "id", autoIncrement: true });
         store.createIndex("by_session", "sessionId", { unique: false });
+      }
+      if (!db.objectStoreNames.contains("transcripts")) {
+        db.createObjectStore("transcripts", { keyPath: "sessionId" });
+      }
+
+      // v1 → v2: o transcript morava DENTRO do registro da sessão, então o
+      // getAll() do popup (que roda a cada refresh) carregava todas as
+      // transcrições inteiras na memória. Move cada uma pra store própria e
+      // deixa na sessão só o segmentCount, que é o que a lista mostra.
+      if (e.oldVersion > 0 && e.oldVersion < 2) {
+        const sessions = req.transaction.objectStore("sessions");
+        const transcripts = req.transaction.objectStore("transcripts");
+        sessions.openCursor().onsuccess = (ev) => {
+          const cursor = ev.target.result;
+          if (!cursor) return;
+          const s = cursor.value;
+          if (s.transcript) {
+            transcripts.put({ sessionId: s.id, transcript: s.transcript });
+            s.segmentCount = s.transcript.segments?.length ?? 0;
+            delete s.transcript;
+            cursor.update(s);
+          }
+          cursor.continue();
+        };
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -68,10 +92,11 @@ export async function listSessions() {
 
 export async function deleteAllSessions() {
   const db = await openDB();
-  const t = tx(db, ["sessions", "chunks", "speakers"], "readwrite");
+  const t = tx(db, ["sessions", "chunks", "speakers", "transcripts"], "readwrite");
   await asPromise(t.objectStore("sessions").clear());
   await asPromise(t.objectStore("chunks").clear());
   await asPromise(t.objectStore("speakers").clear());
+  await asPromise(t.objectStore("transcripts").clear());
 }
 
 export async function getStorageUsage() {
@@ -82,8 +107,9 @@ export async function getStorageUsage() {
 
 export async function deleteSession(id) {
   const db = await openDB();
-  const t = tx(db, ["sessions", "chunks", "speakers"], "readwrite");
+  const t = tx(db, ["sessions", "chunks", "speakers", "transcripts"], "readwrite");
   await asPromise(t.objectStore("sessions").delete(id));
+  await asPromise(t.objectStore("transcripts").delete(id));
   const chunks = t.objectStore("chunks");
   const range = IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]);
   await asPromise(chunks.delete(range));
@@ -151,4 +177,21 @@ export async function getSpeakers(sessionId) {
   const db = await openDB();
   const idx = tx(db, ["speakers"]).objectStore("speakers").index("by_session");
   return asPromise(idx.getAll(IDBKeyRange.only(sessionId)));
+}
+
+// A transcrição mora em store própria (desde a v2) pra que listar sessões seja
+// barato. Quem precisa do texto (viewer, download) busca pelo id, uma por vez.
+export async function saveTranscript(sessionId, transcript) {
+  const db = await openDB();
+  await asPromise(
+    tx(db, ["transcripts"], "readwrite").objectStore("transcripts").put({ sessionId, transcript })
+  );
+}
+
+export async function getTranscript(sessionId) {
+  const db = await openDB();
+  const row = await asPromise(tx(db, ["transcripts"]).objectStore("transcripts").get(sessionId));
+  if (row) return row.transcript;
+  // Sessão v1 que escapou da migração: o transcript ainda pode estar embutido.
+  return (await getSession(sessionId))?.transcript ?? null;
 }

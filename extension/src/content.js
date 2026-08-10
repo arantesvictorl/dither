@@ -2,8 +2,8 @@
 // e repassa as falas. Quem sabe ler o DOM do Meet é lib/meet.js — aqui não há um
 // seletor sequer.
 
-import { isMeetingUrl, isInActiveCall, isOnEndScreen, meetingName, observeSpeakers } from "./lib/meet.js";
-import { serve, call, post, BACKGROUND, CONTENT } from "./lib/bus.js";
+import { isMeetingUrl, isInActiveCall, isOnEndScreen, meetingName, observeSpeakers, observeCaptions, turnOnCaptions, turnOffCaptions } from "./lib/meet.js";
+import { serve, call, post, alive, openPort, BACKGROUND, CONTENT, HEARTBEAT_PORT } from "./lib/bus.js";
 
 if (!window.__meetWhisperInjected) {
   window.__meetWhisperInjected = true;
@@ -18,21 +18,87 @@ function start() {
 
   let recording = false;
   let wasInMeeting = false;
+  let inCallNow = false;
   let leftCallAt = null;
   let shortcut = "";
   let speakerBuffer = [];
-  let stopObserving = null;
+  let stopCaptions = null;
+  let stopMic = null;
   let flushTimer = null;
+  let heartbeatTimer = null;
+  let hbPort = null;
+
+  // O mic que o MEET transmite — device e mudo — vem do probe no MAIN world
+  // (mic-probe.js), lendo a track de envio do RTCPeerConnection. É a verdade do
+  // "o que os participantes ouvem": gravar desse device e silenciar junto com o
+  // mudo da reunião. Mudança de mudo durante a gravação vai na hora pro
+  // background; o resto pega carona no heartbeat.
+  let meetMic = null; // { label, muted } | null = o probe nunca viu track de envio
+  window.addEventListener("message", (e) => {
+    if (e.source !== window || e.data?.__meetWhisper !== "micState") return;
+    const next = { label: String(e.data.label || ""), muted: Boolean(e.data.muted) };
+    const mutedChanged = meetMic?.muted !== next.muted;
+    meetMic = next;
+    if (recording && mutedChanged) post(BACKGROUND, "meetMicMuted", { muted: next.muted });
+  });
+
+  // "Quem falou" vem das LEGENDAS do Meet: elas trazem o nome certo (o Google sabe
+  // qual voz é de quem) e o DOM delas atualiza mesmo com a aba em segundo plano.
+  // O indicador de microfone (observeSpeakers) fica como reserva — contribui só
+  // enquanto as legendas não produziram nada e é DESLIGADO quando elas engatam,
+  // porque a partir daí os eventos dele seriam descartados de qualquer jeito.
+  let captionsActive = false;
+  let turnedCaptionsOn = false;
+  const pushSpeech = (ev) => speakerBuffer.push(ev);
+
+  function dropMicObserver() {
+    stopMic?.();
+    stopMic = null;
+  }
+
+  // Se fomos NÓS que ligamos as legendas, devolvemos o Meet como estava. Legenda
+  // que o usuário já tinha antes da gravação não é nossa pra desligar.
+  function restoreCaptions() {
+    if (!turnedCaptionsOn) return;
+    turnedCaptionsOn = false;
+    turnOffCaptions();
+  }
 
   function setRecording(next) {
     if (next === recording) return;
     recording = next;
     if (recording) {
-      stopObserving = observeSpeakers({ onEvent: (ev) => speakerBuffer.push(ev) });
+      captionsActive = false;
+      // O observer entra ANTES do clique: ele injeta o estilo que esconde o
+      // painel, então as legendas já nascem invisíveis — sem flash na tela.
+      stopCaptions = observeCaptions({
+        onEvent: (ev) => {
+          if (!captionsActive) {
+            captionsActive = true;
+            dropMicObserver();
+          }
+          pushSpeech(ev);
+        },
+      });
+      turnedCaptionsOn = turnOnCaptions(); // liga as legendas — a fonte precisa existir no DOM
+      stopMic = observeSpeakers({
+        onEvent: (ev) => {
+          // Starts só até as legendas engatarem; stops passam SEMPRE. O próprio
+          // dropMicObserver() emite os stops das falas abertas — engoli-los
+          // deixaria um intervalo aberto até o fim da gravação, e essa voz
+          // "fantasma" seria atribuída a todos os trechos da reunião.
+          if (!captionsActive || ev.type === "stop") pushSpeech(ev);
+        },
+      });
+      // As legendas podem ter emitido já no attach síncrono acima, antes de o
+      // observer de mic existir — nesse caso ele já nasce dispensado.
+      if (captionsActive) dropMicObserver();
       flushTimer = setInterval(flushSpeakers, SPEAKER_FLUSH_MS);
     } else {
-      stopObserving?.(); // fecha as falas abertas — os eventos caem no buffer
-      stopObserving = null;
+      stopCaptions?.();
+      stopCaptions = null;
+      restoreCaptions();
+      dropMicObserver();
       clearInterval(flushTimer);
       flushTimer = null;
       flushSpeakers();
@@ -46,13 +112,54 @@ function start() {
     if (!res) speakerBuffer.unshift(...events); // o seam falhou: tenta de novo no próximo flush
   }
 
+  // === Órfão ===
+  // A extensão foi recarregada: este content script perdeu o chrome.runtime, mas
+  // os timers e observers continuariam rodando até a navegação — e uma aba de
+  // Meet vive horas. Desliga tudo, direto (sem flush: o seam já morreu).
+  function die() {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+    stopCaptions?.();
+    stopCaptions = null;
+    restoreCaptions(); // clique no DOM, funciona mesmo com o chrome.runtime morto
+    dropMicObserver();
+    clearInterval(flushTimer);
+    flushTimer = null;
+    speakerBuffer = [];
+    recording = false;
+    hideNudge();
+  }
+
   // === Sinal de vida ===
   // A cada 1s informa o background se a call está ativa. É o que alimenta o
   // watchdog de auto-stop: a decisão fica do lado do background, então sobrevive
   // a reload e navegação desta página.
-  async function heartbeat() {
+  //
+  // Vai por PORT, não sendMessage: 1 msg/s criaria um canal novo por tick, e o
+  // port ainda dá ao background o onDisconnect — detecção imediata de que esta
+  // aba morreu (fechou, travou, navegou), sem esperar o watchdog.
+  function heartbeatPort() {
+    if (hbPort) return hbPort;
+    hbPort = openPort(HEARTBEAT_PORT, {
+      onMessage: (status) => {
+        shortcut = status.shortcut || "";
+        setRecording(Boolean(status.recording));
+        if (inCallNow && !status.anyRecording) maybeShowNudge();
+      },
+      // O service worker dormiu (ou a extensão recarregou): solta o port e deixa
+      // o próximo tick reconectar — se o contexto morreu de vez, o tick se mata.
+      onDisconnect: () => {
+        hbPort = null;
+      },
+    });
+    return hbPort;
+  }
+
+  function heartbeat() {
+    if (!alive()) return die();
     if (!isMeetingUrl(location.href)) return;
     const inCall = isInActiveCall();
+    inCallNow = inCall;
 
     if (inCall) {
       wasInMeeting = true;
@@ -70,17 +177,22 @@ function start() {
       }
     }
 
-    const status = await call(BACKGROUND, "heartbeat", { inCall, meetingName: meetingName() });
-    if (!status) return;
-    shortcut = status.shortcut || "";
-    setRecording(Boolean(status.recording));
-    if (inCall && !status.anyRecording) maybeShowNudge();
+    const port = heartbeatPort();
+    if (!port) return;
+    try {
+      port.postMessage({ inCall, meetingName: meetingName(), meetMic });
+    } catch {
+      hbPort = null; // o port morreu entre o tick e o envio: reconecta no próximo
+    }
   }
 
   serve(CONTENT, {
     recordingStarted: () => {
       setRecording(true);
       hideNudge();
+      // O start pode ter corrido antes de o background conhecer o estado do mic
+      // (SW recém-acordado): reafirma o mudo atual pra captura já nascer certa.
+      if (meetMic) post(BACKGROUND, "meetMicMuted", { muted: meetMic.muted });
     },
     recordingStopped: () => setRecording(false),
   });
@@ -132,6 +244,6 @@ function start() {
     setTimeout(() => el.remove(), 350);
   }
 
-  setInterval(heartbeat, HEARTBEAT_MS);
+  heartbeatTimer = setInterval(heartbeat, HEARTBEAT_MS);
   heartbeat();
 }

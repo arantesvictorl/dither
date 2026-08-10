@@ -8,6 +8,8 @@
 // Toda função recebe o documento (`doc`) em vez de assumir o global: em produção
 // é o DOM da aba do Meet; num teste, um fixture de HTML.
 
+import { createCaptionTracker } from "./captions.js";
+
 export const MEETING_URL_RE = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}(\?|$|\/)/i;
 
 export function isMeetingUrl(url) {
@@ -113,14 +115,32 @@ export function extractName(tile, doc = document) {
     if (selfName && !isLikelyButtonLabel(selfName)) return selfName;
   }
 
-  // 6. Fallback global: o avatar do canto superior direito carrega o nome do
-  //    user logado no alt.
-  const avatar = doc.querySelector("header img[alt], [data-self-name]");
-  if (avatar) {
-    const name = avatar.getAttribute("data-self-name") || avatar.getAttribute("alt");
-    if (name && !isLikelyButtonLabel(name)) return name;
-  }
+  // 6. Fallback global: o nome do próprio usuário.
+  const self = selfName(doc);
+  if (self) return self;
   return null;
+}
+
+// O nome do PRÓPRIO usuário: data-self-name (o display name que o Meet usa nos
+// tiles) ou o alt do avatar do header. É o que resolve o rótulo "Você" das
+// legendas para um nome de verdade.
+export function selfName(doc = document) {
+  const el = doc.querySelector("header img[alt], [data-self-name]");
+  if (!el) return null;
+  const name = el.getAttribute("data-self-name") || el.getAttribute("alt");
+  return name && !isLikelyButtonLabel(name) ? name : null;
+}
+
+// Como as legendas do Meet chamam o falante local, por idioma da UI. A legenda
+// nunca escreve seu nome — escreve "Você"/"You" — e sem esta tradução a mesma
+// pessoa vira DUAS vozes na transcrição: "Victor" (indicador de mic) + "Você"
+// (legendas).
+const SELF_CAPTION_LABELS = new Set(["você", "you", "tú", "usted", "vous", "tu", "du", "sie", "voi"]);
+
+export function resolveCaptionSpeaker(speaker, self) {
+  const s = (speaker || "").trim();
+  if (SELF_CAPTION_LABELS.has(s.toLowerCase())) return self || s;
+  return s;
 }
 
 // === Falas ===
@@ -130,9 +150,10 @@ export function extractName(tile, doc = document) {
  * cada mudança do indicador de mic. Devolve `stop()`, que desliga os observers e
  * fecha as falas que ficaram abertas.
  */
-export function observeSpeakers({ onEvent, doc = document, now = () => Date.now(), reconcileMs = 3000 } = {}) {
+export function observeSpeakers({ onEvent, doc = document, now = () => Date.now(), reconcileMs = 3000, debounceMs = 300 } = {}) {
   const participants = new Map(); // id → { name, micEl, micObs, speaking }
   let warnedNoMicIndicator = false;
+  const noMicWarned = new Set(); // ids já avisados por não terem indicador de mic
 
   function emit(speaker, type) {
     if (speaker) onEvent({ ts_ms: now(), speaker, type });
@@ -165,13 +186,17 @@ export function observeSpeakers({ onEvent, doc = document, now = () => Date.now(
   function reconcile() {
     const tiles = doc.querySelectorAll(TILE_SELECTOR);
     const seen = new Set();
+    const missingMic = []; // tiles sem indicador — candidatos a fala órfã
     let tilesWithMic = 0;
 
     tiles.forEach((tile) => {
       const id = tile.getAttribute("data-participant-id");
       if (!id) return;
       const micEl = tile.querySelector(MIC_INDICATOR_SELECTOR);
-      if (!micEl) return;
+      if (!micEl) {
+        missingMic.push(tile);
+        return;
+      }
       tilesWithMic++;
       seen.add(id);
 
@@ -194,6 +219,21 @@ export function observeSpeakers({ onEvent, doc = document, now = () => Date.now(
       if (!seen.has(id)) drop(id, entry);
     }
 
+    // Um participante cujo indicador de mic não está no DOM nunca gera evento de
+    // fala — a fala dele fica órfã ("voz não identificada" na transcrição). Avisa
+    // uma vez por participante para revelar quem escapa da captura: em layout de
+    // apresentação os tiles viram thumbnails sem indicador, tiles fora da tela são
+    // virtualizados, e a classe ofuscada pode mudar só em parte deles.
+    for (const tile of missingMic) {
+      const id = tile.getAttribute("data-participant-id");
+      if (seen.has(id) || noMicWarned.has(id)) continue; // tem indicador em outro tile, ou já avisado
+      noMicWarned.add(id);
+      const nm = extractName(tile, doc);
+      console.warn(
+        `[meet-whisper] "${nm || id.slice(-6)}" sem indicador de mic observável — a fala dele não será atribuída.`
+      );
+    }
+
     if (tiles.length > 0 && tilesWithMic === 0 && !warnedNoMicIndicator) {
       warnedNoMicIndicator = true;
       console.warn(
@@ -203,13 +243,200 @@ export function observeSpeakers({ onEvent, doc = document, now = () => Date.now(
   }
 
   reconcile();
-  const domObserver = new MutationObserver(() => reconcile());
+  // O body do Meet muta o tempo todo (medidor de volume, relógio, animações) e
+  // cada reconcile custa vários querySelectorAll. O debounce agrupa as rajadas;
+  // o setInterval de reconcileMs segue como rede de segurança pro que escapar.
+  let debounce = null;
+  const domObserver = new MutationObserver(() => {
+    if (debounce) return;
+    debounce = setTimeout(() => {
+      debounce = null;
+      reconcile();
+    }, debounceMs);
+  });
   domObserver.observe(doc.body, { childList: true, subtree: true });
   const timer = setInterval(reconcile, reconcileMs);
 
   return function stop() {
     domObserver.disconnect();
+    clearTimeout(debounce);
     clearInterval(timer);
     for (const [id, entry] of [...participants]) drop(id, entry);
+  };
+}
+
+// === Legendas ===
+//
+// A fonte primária de "quem falou". As legendas do Meet vêm dos servidores do
+// Google (que sabem qual voz é de quem), então trazem o nome CERTO — e chegam pela
+// rede, atualizando o DOM mesmo com a aba em segundo plano, ao contrário do
+// indicador de mic. Ligamos as legendas ao gravar e lemos o texto que aparece;
+// usamos só o nome + o tempo (o texto da transcrição é do Whisper).
+//
+// Seletores retirados do TranscripTonic (extensão de transcrição de Meet que usa
+// essa mesma fonte): a região persiste no DOM independente de ligado/desligado, e o
+// botão é um material symbol.
+
+// A região de legendas. Existe mesmo com as legendas desligadas.
+const CAPTIONS_REGION_SELECTOR = 'div[role="region"][tabindex="0"]';
+// O ícone do botão de legendas quando estão DESLIGADAS (material symbol). Ligado,
+// o ícone vira "closed_caption", então este seletor deixa de casar — e não
+// clicamos de novo.
+const CAPTIONS_OFF_ICON = "closed_caption_off";
+const CAPTIONS_ON_ICON = "closed_caption";
+
+function clickCaptionsButton(doc, icon) {
+  for (const el of doc.querySelectorAll(".google-symbols")) {
+    if ((el.textContent || "").trim() === icon) {
+      (el.closest("button") || el).click();
+      return true;
+    }
+  }
+  return false;
+}
+
+// Duas versões conhecidas da estrutura de legendas do Meet, cada uma de um
+// transcritor em produção. As classes ofuscadas mudam sem aviso — e estes dois
+// projetos já usam seletores DIFERENTES, prova de que muda —, então tentamos as
+// duas em ordem: se o Google estiver numa, a outra não acha nada e é ignorada.
+// Sem `block`, o texto é procurado direto e o nome é o irmão anterior (o jeito do
+// TranscripTonic, que não tem um wrapper de bloco estável).
+const CAPTION_LAYOUTS = [
+  { block: ".nMcdL", name: ".NWpY1d", text: ".ygicle" }, // Recall.ai
+  { block: null, name: ".KcIKyf.jxFHg", text: ".bh44bd.VbkSUe" }, // TranscripTonic
+];
+
+/** Liga as legendas clicando no botão, se estiverem desligadas. Devolve se clicou. */
+export function turnOnCaptions(doc = document) {
+  return clickCaptionsButton(doc, CAPTIONS_OFF_ICON);
+  // false = botão não está no estado "desligado" (já ligado, ou seletor mudou)
+}
+
+/** Desliga as legendas. Chamado ao parar a gravação QUANDO fomos nós que ligamos —
+ *  legenda que o usuário já tinha antes não é nossa pra desligar. */
+export function turnOffCaptions(doc = document) {
+  return clickCaptionsButton(doc, CAPTIONS_ON_ICON);
+}
+
+function readLayout(region, { block, name, text }) {
+  const out = [];
+  if (block) {
+    for (const b of region.querySelectorAll(block)) {
+      const t = (b.querySelector(text)?.textContent || "").trim();
+      if (!t) continue;
+      out.push({ speaker: (b.querySelector(name)?.textContent || "").trim(), text: t });
+    }
+  } else {
+    for (const textEl of region.querySelectorAll(text)) {
+      const t = (textEl.textContent || "").trim();
+      if (!t) continue;
+      const parent = textEl.parentElement;
+      const nameEl =
+        parent?.querySelector(name) ||
+        parent?.parentElement?.querySelector(name) ||
+        textEl.previousElementSibling;
+      out.push({ speaker: (nameEl?.textContent || "").trim(), text: t });
+    }
+  }
+  return out;
+}
+
+/** Os blocos de legenda visíveis agora: [{ speaker, text }]. Tenta cada layout até
+ *  um deles achar blocos — nenhum achou = legendas desligadas ou seletores mudaram. */
+export function parseCaptions(doc = document) {
+  const region = doc.querySelector(CAPTIONS_REGION_SELECTOR);
+  if (!region) return [];
+  for (const layout of CAPTION_LAYOUTS) {
+    const blocks = readLayout(region, layout);
+    if (blocks.length) return blocks;
+  }
+  return [];
+}
+
+/**
+ * Observa as legendas e emite eventos de fala `{ ts_ms, speaker, type }` — o mesmo
+ * formato do `observeSpeakers`. Devolve `stop()`, que fecha as falas abertas.
+ */
+export function observeCaptions({ onEvent, doc = document, now = () => Date.now(), silenceMs = 2500, tickMs = 1000, hide = true } = {}) {
+  const tracker = createCaptionTracker({ silenceMs });
+  let observer = null;
+  let timer = null;
+  let attachedRegion = null;
+  let loggedFound = false;
+  // O nome que substitui o rótulo "Você" das legendas. Procurado a cada pump até
+  // achar (o DOM pode demorar a ter o avatar); não muda no meio da call.
+  let cachedSelf = null;
+
+  // Esconde a FAIXA de legendas sem tirá-la do DOM nem do render. Dois alvos:
+  //
+  //  1. O pai direto da região (via :has) — é a faixa inteira: o texto, o seletor
+  //     de idioma e os controles de aparência. `visibility` + altura/flex zerados,
+  //     e NÃO `display:none`: com display none o subtree deixa de ser renderizado,
+  //     e o que queremos é só sumir da tela E devolver o espaço pro vídeo —
+  //     `opacity` sozinho escondia os pixels mas o Meet continuava reservando a
+  //     faixa e encolhendo o vídeo.
+  //  2. A região sozinha, por opacity — fallback caso o Meet mude a estrutura e o
+  //     :has do pai não case mais.
+  //
+  // É uma <style> global, não estilo inline no elemento: vale ANTES de a região
+  // existir (zero flash ao ligar) e sobrevive ao Meet recriar a região.
+  const HIDE_STYLE_ID = "mw-captions-hide";
+  function injectHide() {
+    if (!hide || doc.getElementById(HIDE_STYLE_ID)) return;
+    const style = doc.createElement("style");
+    style.id = HIDE_STYLE_ID;
+    style.textContent = `
+      div:has(> ${CAPTIONS_REGION_SELECTOR}) {
+        visibility: hidden !important;
+        height: 0 !important;
+        min-height: 0 !important;
+        flex: 0 0 0px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        pointer-events: none !important;
+      }
+      ${CAPTIONS_REGION_SELECTOR} { opacity: 0 !important; pointer-events: none !important; }
+    `;
+    (doc.head || doc.documentElement).appendChild(style);
+  }
+  function removeHide() {
+    doc.getElementById(HIDE_STYLE_ID)?.remove();
+  }
+
+  function pump() {
+    if (!cachedSelf) cachedSelf = selfName(doc);
+    const blocks = parseCaptions(doc).map((b) => ({ ...b, speaker: resolveCaptionSpeaker(b.speaker, cachedSelf) }));
+    if (!loggedFound && blocks.length > 0) {
+      loggedFound = true;
+      console.log(`[meet-whisper] legendas sendo lidas (${blocks.length} bloco(s)) — fonte de "quem falou".`);
+    }
+    tracker.update(blocks, now(), onEvent);
+  }
+
+  function attach() {
+    const region = doc.querySelector(CAPTIONS_REGION_SELECTOR);
+    if (!region || region === attachedRegion) return;
+    observer?.disconnect();
+    observer = new MutationObserver(pump);
+    observer.observe(region, { childList: true, subtree: true, characterData: true });
+    attachedRegion = region;
+    pump();
+  }
+
+  injectHide();
+  attach();
+  // O Meet recria a região ao mudar de layout → re-attach. O tick também fecha as
+  // falas cujo texto parou de crescer (o `update` só roda quando há mutação).
+  timer = setInterval(() => {
+    attach();
+    tracker.tick(now(), onEvent);
+  }, tickMs);
+
+  return function stop() {
+    observer?.disconnect();
+    clearInterval(timer);
+    removeHide(); // devolve as legendas ao estado normal
+    tracker.flush(now(), onEvent);
   };
 }

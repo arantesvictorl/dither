@@ -5,10 +5,13 @@
 // O que sobra é efeito — tabCapture, documento offscreen, notificação, ícone.
 
 import { beginRecord, markStopped, markFailed, createRecordingState } from "./lib/session.js";
-import { serve, call, post, callTab, BACKGROUND, OFFSCREEN } from "./lib/bus.js";
+import { serve, call, post, callTab, BACKGROUND, OFFSCREEN, HEARTBEAT_PORT } from "./lib/bus.js";
 import { isMeetingUrl } from "./lib/meet.js";
 
 const OFFSCREEN_URL = "offscreen.html";
+// Backup do watchdog da Sessão: o setInterval dela morre com o service worker e
+// os heartbeats morrem com o content script. O alarm sobrevive aos dois.
+const WATCHDOG_ALARM = "meeting-watchdog";
 
 const rec = createRecordingState({
   onMeetingEnded: () => autoStop("Reunião terminou"),
@@ -19,6 +22,11 @@ let modelProgress = null;
 let shortcut = "";
 let warmRequested = false;
 
+// O mic que o Meet transmite em cada aba ({ label, muted }), reportado pelo
+// probe via content script. Volátil de propósito: o heartbeat repõe em 1s
+// após restart do SW, e no pior caso a captura cai no fallback de sempre.
+const meetMicByTab = new Map();
+
 // Reidrata a Sessão após restart do service worker. Toda entrada espera isso
 // antes de decidir se está gravando.
 let restorePromise = null;
@@ -26,7 +34,19 @@ function restored() {
   if (!restorePromise) {
     restorePromise = (async () => {
       await rec.restore();
-      if (rec.isRecording()) startBadgeLoop();
+      if (rec.isRecording()) {
+        startBadgeLoop();
+        chrome.alarms.create(WATCHDOG_ALARM, { periodInMinutes: 1 });
+      } else {
+        // O texto do badge sobrevive ao restart do SW; os timers que o limpariam,
+        // não. Sem isto, o "●" do aviso "pronto pra gravar" pode ficar preso.
+        chrome.action.setBadgeText({ text: "" });
+        chrome.action.setTitle({ title: "Meet Whisper" });
+      }
+      try {
+        const { modelProgress: savedProgress } = await chrome.storage.session.get("modelProgress");
+        if (savedProgress) modelProgress = savedProgress;
+      } catch {}
       try {
         const commands = await chrome.commands.getAll();
         shortcut = commands.find((c) => c.name === "toggle-recording")?.shortcut || "";
@@ -72,12 +92,7 @@ async function startRecording(tabId, meetUrl, captureMic = true, micDeviceId = n
     }
   } catch {}
 
-  const streamId = await new Promise((resolve, reject) => {
-    chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, (sid) => {
-      if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
-      else resolve(sid);
-    });
-  });
+  const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const startedAt = Date.now();
@@ -85,7 +100,15 @@ async function startRecording(tabId, meetUrl, captureMic = true, micDeviceId = n
   rec.begin({ sessionId: id, tabId, startedAt });
 
   await ensureOffscreen();
-  const res = await call(OFFSCREEN, "start", { streamId, sessionId: id, captureMic, micDeviceId });
+  const meetMic = meetMicByTab.get(tabId) || null;
+  const res = await call(OFFSCREEN, "start", {
+    streamId,
+    sessionId: id,
+    captureMic,
+    micDeviceId,
+    meetMicLabel: meetMic?.label ?? null,
+    meetMicMuted: meetMic?.muted ?? false,
+  });
   if (!res?.ok) {
     rec.abandon();
     const error = res?.error || "falha ao iniciar captura";
@@ -100,6 +123,7 @@ async function startRecording(tabId, meetUrl, captureMic = true, micDeviceId = n
     : "A reunião está sendo gravada localmente.";
   notify("Gravação iniciada", micNote);
   startBadgeLoop();
+  chrome.alarms.create(WATCHDOG_ALARM, { periodInMinutes: 1 });
   return { ok: true, sessionId: id };
 }
 
@@ -109,6 +133,7 @@ async function stopRecording(reason = null) {
   const sid = rec.end();
 
   stopBadgeLoop();
+  chrome.alarms.clear(WATCHDOG_ALARM);
   await call(OFFSCREEN, "stop");
   await markStopped(sid, reason);
   callTab(tabId, "recordingStopped");
@@ -227,21 +252,32 @@ serve(BACKGROUND, {
     return { ...rec.snapshot(), modelProgress };
   },
 
-  // O sinal de vida do content script: alimenta o watchdog da Sessão e o aviso
-  // de "pronto pra gravar".
-  heartbeat: async (msg, sender) => {
-    await restored();
-    const hb = rec.heartbeat({ tabId: sender.tab?.id, inCall: msg.inCall, meetingName: msg.meetingName });
-    if (hb.firstInCall) {
-      warmUp();
-      startReadyBadge();
-    }
-    return { recording: hb.recording, anyRecording: hb.anyRecording, startedAt: hb.startedAt, shortcut };
-  },
-
   meetingEnded: async (msg, sender) => {
     await restored();
     if (rec.isRecordingTab(sender.tab?.id)) await autoStop("Reunião terminou");
+  },
+
+  // O offscreen viu a captura morrer por baixo (aba travou, MediaRecorder
+  // errou): não adianta continuar "gravando" silêncio.
+  captureLost: async () => {
+    await restored();
+    if (rec.isRecording()) await autoStop("Captura interrompida");
+  },
+
+  micLost: async () => {
+    await restored();
+    if (rec.isRecording()) notify("Microfone desconectado", "A gravação continua só com o áudio da aba.");
+  },
+
+  // O usuário (des)mutou na reunião: a gravação acompanha, silenciando ou
+  // reativando o ramo do mic — o que os participantes ouvem é a referência.
+  meetMicMuted: async (msg, sender) => {
+    await restored();
+    const tabId = sender.tab?.id;
+    if (tabId != null) {
+      meetMicByTab.set(tabId, { ...(meetMicByTab.get(tabId) || { label: "" }), muted: msg.muted });
+    }
+    if (rec.isRecordingTab(tabId)) return call(OFFSCREEN, "setMicMuted", { muted: msg.muted });
   },
 
   speakers: async (msg) => {
@@ -258,14 +294,49 @@ serve(BACKGROUND, {
     rec.ackChunk();
   },
 
+  // Espelhado em storage.session: a variável morre com o SW, e sem ela o popup
+  // voltaria a dizer "não carregado" com o modelo já pronto na GPU do offscreen.
   modelProgress: (msg) => {
     modelProgress = msg.progress;
+    chrome.storage.session.set({ modelProgress: msg.progress }).catch(() => {});
   },
 
   transcriptionDone: () => notify("Transcrição pronta", "Abra o popup para ver o resultado."),
   transcriptionFailed: (msg) => notify("Transcrição falhou", msg.error || "Erro desconhecido."),
 
   findMeetTab: () => findMeetTab(),
+});
+
+// === Heartbeat (port) ===
+// O sinal de vida do content script chega por um port de longa duração: 1 msg/s
+// por sendMessage criaria um canal novo a cada tick. Alimenta o watchdog da
+// Sessão e o aviso de "pronto pra gravar"; a resposta volta pelo mesmo port.
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== HEARTBEAT_PORT) return;
+  const tabId = port.sender?.tab?.id;
+
+  port.onMessage.addListener(async (msg) => {
+    await restored();
+    if (msg.meetMic) meetMicByTab.set(tabId, msg.meetMic);
+    const hb = rec.heartbeat({ tabId, inCall: msg.inCall, meetingName: msg.meetingName });
+    if (hb.firstInCall) {
+      warmUp();
+      startReadyBadge();
+    }
+    try {
+      port.postMessage({ recording: hb.recording, anyRecording: hb.anyRecording, shortcut });
+    } catch {} // a aba fechou entre a mensagem e a resposta
+  });
+
+  // Só o content script morrendo derruba o port deste lado (o SW que morre leva
+  // este listener junto e nunca chega aqui). Cobre o que tabs.onRemoved não
+  // cobre: renderer crash e descarte da aba.
+  port.onDisconnect.addListener(async () => {
+    void chrome.runtime.lastError;
+    await restored();
+    if (rec.isRecordingTab(tabId)) await autoStop("Conexão com a aba perdida");
+  });
 });
 
 // === Eventos do Chrome ===
@@ -294,6 +365,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   await restored();
   const wasRecording = rec.isRecordingTab(tabId);
   rec.forgetTab(tabId);
+  meetMicByTab.delete(tabId);
   if (wasRecording) await autoStop("Aba do Meet fechada");
 });
 
@@ -305,6 +377,18 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   const leftMeeting = rec.isRecordingTab(tabId) && !isMeetingUrl(changeInfo.url);
   rec.forgetTab(tabId);
   if (leftMeeting) await autoStop("Saiu da reunião");
+});
+
+// O tick do watchdog que sobrevive ao SW dormir: acorda, reidrata e checa se os
+// heartbeats "em call" sumiram há tempo demais.
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== WATCHDOG_ALARM) return;
+  await restored();
+  if (!rec.isRecording()) {
+    chrome.alarms.clear(WATCHDOG_ALARM);
+    return;
+  }
+  rec.checkMeetingEnd();
 });
 
 chrome.runtime.onInstalled.addListener(() => {

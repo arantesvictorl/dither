@@ -9,8 +9,8 @@ const version = manifest.version;
 const stagingDir = join(root, ".pkg-staging");
 const zipPath = join(root, `meet-whisper-v${version}.zip`);
 
-console.log(`==> Building dist/`);
-execSync("node build.mjs", { stdio: "inherit", cwd: root });
+console.log(`==> Building dist/ (minified)`);
+execSync("node build.mjs --minify", { stdio: "inherit", cwd: root });
 
 console.log(`==> Staging files`);
 if (existsSync(stagingDir)) rmSync(stagingDir, { recursive: true });
@@ -21,6 +21,7 @@ const filesToCopy = [
   "popup.html",
   "offscreen.html",
   "viewer.html",
+  "options.html",
   "theme.css",
   "dist",
   "icons",

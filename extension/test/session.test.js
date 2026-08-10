@@ -106,6 +106,20 @@ test("firstInCall só é verdadeiro uma vez por aba — é o gatilho do pré-aqu
   assert.equal(h.rec.heartbeat({ tabId: 7, inCall: true }).firstInCall, true);
 });
 
+test("checkMeetingEnd aplica a regra do watchdog quando o alarm de backup chama", () => {
+  const h = harness();
+  h.rec.begin({ sessionId: "s1", tabId: 7 });
+  h.rec.heartbeat({ tabId: 7, inCall: true });
+
+  h.advance(MEETING_END_WATCHDOG_MS - 1000);
+  assert.equal(h.rec.checkMeetingEnd(), false, "ainda dentro da janela de tolerância");
+  assert.deepEqual(h.ended, []);
+
+  h.advance(2000);
+  assert.equal(h.rec.checkMeetingEnd(), true, "passou da janela: encerra");
+  assert.equal(h.ended.length, 1);
+});
+
 test("isStalled acusa quando o último chunk salvo ficou pra trás", () => {
   const h = harness();
   h.rec.begin({ sessionId: "s1", tabId: 7 });

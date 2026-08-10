@@ -9,7 +9,7 @@
 //     falas ativas, watchdog de fim de reunião). Roda no background, mas não
 //     depende dele: recebe relógio, storage e timer, então dá pra rodar num teste.
 
-import { createSession, updateSession } from "./db.js";
+import { createSession, updateSession, saveTranscript } from "./db.js";
 
 export const STATUS = {
   RECORDING: "recording",
@@ -52,8 +52,16 @@ export function markTranscribing(id) {
   return updateSession(id, { status: STATUS.TRANSCRIBING, error: null });
 }
 
-export function markTranscribed(id, transcript) {
-  return updateSession(id, { status: STATUS.DONE, transcript, finishedAt: Date.now() });
+// O texto vai pra store de transcripts (não pro registro da sessão): a lista do
+// popup lê todas as sessões a cada refresh, e não pode pagar o peso do texto.
+// No registro fica só o segmentCount, que é o que a lista mostra.
+export async function markTranscribed(id, transcript) {
+  await saveTranscript(id, transcript);
+  return updateSession(id, {
+    status: STATUS.DONE,
+    finishedAt: Date.now(),
+    segmentCount: transcript?.segments?.length ?? 0,
+  });
 }
 
 export function markFailed(id, error) {
@@ -104,12 +112,18 @@ export function createRecordingState({
     Promise.resolve(storage.set({ recState: snap })).catch(() => {});
   }
 
+  function checkMeetingEnd() {
+    if (!s.recording || !s.sawInCall) return false;
+    if (now() - s.lastInCallAt > MEETING_END_WATCHDOG_MS) {
+      onMeetingEnded();
+      return true;
+    }
+    return false;
+  }
+
   function startWatchdog() {
     if (watchdog) return;
-    watchdog = setTimer(() => {
-      if (!s.recording || !s.sawInCall) return;
-      if (now() - s.lastInCallAt > MEETING_END_WATCHDOG_MS) onMeetingEnded();
-    }, WATCHDOG_TICK_MS);
+    watchdog = setTimer(checkMeetingEnd, WATCHDOG_TICK_MS);
   }
 
   function stopWatchdog() {
@@ -205,6 +219,12 @@ export function createRecordingState({
     forgetTab(tabId) {
       seenInCall.delete(tabId);
     },
+
+    // A mesma checagem do timer interno, exposta pro alarm de backup do
+    // background: o setInterval morre com o service worker, mas o chrome.alarms
+    // sobrevive — se a aba travar e os heartbeats sumirem junto, é o alarm que
+    // acorda o SW e encerra a sessão órfã.
+    checkMeetingEnd,
 
     applySpeakerEvents(events) {
       for (const ev of events) {

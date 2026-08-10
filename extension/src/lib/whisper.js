@@ -1,4 +1,5 @@
 import { pipeline, env } from "@huggingface/transformers";
+import { getSettings, dtypeFor } from "./settings.js";
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
@@ -10,9 +11,10 @@ if (typeof chrome !== "undefined" && chrome.runtime?.getURL) {
   env.backends.onnx.wasm.numThreads = 1;
 }
 
-const MODEL_ID = "onnx-community/whisper-large-v3-turbo";
-
-let pipelinePromise = null;
+// O modelo e a precisão vêm das Configurações — o usuário troca, e o pipeline
+// carregado tem que ser descartado. Sem a chave, trocar de modelo não faria nada:
+// o `if (pipelinePromise) return` devolveria o modelo antigo pra sempre.
+let loaded = null; // { key, promise }
 let lastProgress = null;
 const progressListeners = new Set();
 
@@ -29,17 +31,32 @@ export function onProgress(cb) {
   return () => progressListeners.delete(cb);
 }
 
-export async function ensureModel() {
-  if (pipelinePromise) return pipelinePromise;
-  pipelinePromise = pipeline("automatic-speech-recognition", MODEL_ID, {
-    dtype: {
-      encoder_model: "fp16",
-      decoder_model_merged: "q4",
-    },
+export async function ensureModel(local = null) {
+  const cfg = local || (await getSettings()).local;
+  const key = `${cfg.model}|${cfg.precision}`;
+  if (loaded?.key === key) return loaded.promise;
+
+  // Modelo grande ocupa VRAM. Trocar sem soltar o anterior vaza uma sessão de GPU
+  // por troca — e o offscreen vive enquanto o browser viver.
+  if (loaded) {
+    const stale = loaded.promise;
+    stale.then((p) => p?.dispose?.()).catch(() => {});
+  }
+  lastProgress = null;
+
+  const promise = pipeline("automatic-speech-recognition", cfg.model, {
+    dtype: dtypeFor(cfg.precision),
     device: "webgpu",
     progress_callback: broadcast,
+  }).catch((err) => {
+    // Um pipeline que falhou (repo inexistente, dtype que o repo não publica) não
+    // pode ficar em cache: a próxima tentativa devolveria a mesma Promise rejeitada,
+    // e nem corrigir a configuração salvaria a sessão.
+    if (loaded?.key === key) loaded = null;
+    throw err;
   });
-  return pipelinePromise;
+  loaded = { key, promise };
+  return promise;
 }
 
 // NÃO temos proteção contra alucinação em trechos de silêncio.
@@ -52,8 +69,8 @@ export async function ensureModel() {
 //
 // O que a lib de fato suporta e agiria aqui: `num_beams` (busca em feixe) e um VAD
 // antes do Whisper. Nenhum dos dois está ligado ainda — decisão consciente.
-export async function transcribe(audio, { language = "portuguese" } = {}) {
-  const pipe = await ensureModel();
+export async function transcribe(audio, { language = "portuguese", local = null } = {}) {
+  const pipe = await ensureModel(local);
   return pipe(audio, {
     chunk_length_s: 30,
     stride_length_s: 5,

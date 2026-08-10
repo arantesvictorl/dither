@@ -1,0 +1,128 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  LOCAL, API, DEFAULT_MODEL,
+  normalize, resolveApi, endpointOf, authHeadersFor, isoLanguage, problemsWith, isUsable, dtypeFor,
+} from "../src/lib/settings.js";
+
+test("normalize devolve os defaults quando não há nada salvo", () => {
+  const s = normalize();
+  assert.equal(s.engine, LOCAL);
+  assert.equal(s.local.model, DEFAULT_MODEL);
+  assert.equal(s.local.precision, "auto");
+  assert.equal(s.language, "portuguese");
+});
+
+// O storage pode ter sido escrito por uma versão antiga, ou por alguém curioso no
+// DevTools. Nada disso pode derrubar a extensão.
+test("normalize sobrevive a lixo no storage", () => {
+  const s = normalize({
+    engine: "quantum",
+    local: { precision: "fp64" },
+    api: { provider: "inexistente", uploadLimitMb: 9999 },
+  });
+  assert.equal(s.engine, LOCAL);
+  assert.equal(s.local.precision, "auto");
+  assert.equal(s.api.provider, "custom"); // provedor desconhecido cai no custom
+  assert.equal(s.api.uploadLimitMb, 500); // clampado no teto
+});
+
+test("normalize clampa o limite de envio pra baixo também", () => {
+  assert.equal(normalize({ api: { uploadLimitMb: 0 } }).api.uploadLimitMb, 1);
+  assert.equal(normalize({ api: { uploadLimitMb: "abc" } }).api.uploadLimitMb, 24);
+});
+
+// Guardar a URL do preset no storage congelaria a escolha: trocar de provedor
+// depois não mudaria nada, porque o campo já estaria preenchido.
+test("resolveApi cai no preset quando o usuário não digitou nada", () => {
+  const api = resolveApi({ engine: API, api: { provider: "groq", apiKey: "k" } });
+  assert.equal(api.baseUrl, "https://api.groq.com/openai/v1");
+  assert.equal(api.model, "whisper-large-v3-turbo");
+});
+
+test("resolveApi respeita o que o usuário digitou", () => {
+  const api = resolveApi({
+    engine: API,
+    api: { provider: "groq", baseUrl: "http://localhost:8000/v1", model: "meu-whisper" },
+  });
+  assert.equal(api.baseUrl, "http://localhost:8000/v1");
+  assert.equal(api.model, "meu-whisper");
+});
+
+test("endpointOf monta a rota a partir da base", () => {
+  assert.equal(endpointOf("https://api.openai.com/v1"), "https://api.openai.com/v1/audio/transcriptions");
+  assert.equal(endpointOf("https://api.openai.com/v1/"), "https://api.openai.com/v1/audio/transcriptions");
+});
+
+// O erro mais fácil de cometer: colar a rota inteira e receber
+// /audio/transcriptions/audio/transcriptions, que dá 404 sem explicar por quê.
+test("endpointOf não duplica a rota quando ela já veio colada", () => {
+  assert.equal(
+    endpointOf("https://api.openai.com/v1/audio/transcriptions"),
+    "https://api.openai.com/v1/audio/transcriptions"
+  );
+});
+
+// O Azure exige ?api-version= — cortar a query junto com a barra final mataria a
+// chamada com um erro que não fala de URL nenhuma.
+test("endpointOf preserva a query string (Azure)", () => {
+  assert.equal(
+    endpointOf("https://r.openai.azure.com/openai/v1?api-version=preview"),
+    "https://r.openai.azure.com/openai/v1/audio/transcriptions?api-version=preview"
+  );
+});
+
+test("endpointOf devolve vazio quando não há base", () => {
+  assert.equal(endpointOf(""), "");
+  assert.equal(endpointOf(null), "");
+});
+
+// A API quer ISO-639-1; o transformers.js quer o nome por extenso. Mandar
+// "portuguese" pra OpenAI responde 400.
+test("isoLanguage traduz o nome do idioma pro código da API", () => {
+  assert.equal(isoLanguage("portuguese"), "pt");
+  assert.equal(isoLanguage("english"), "en");
+  assert.equal(isoLanguage("pt"), "pt");
+  assert.equal(isoLanguage("pt-BR"), "pt");
+  assert.equal(isoLanguage("klingon"), "");
+});
+
+test("authHeadersFor usa Bearer, e api-key no Azure", () => {
+  assert.deepEqual(authHeadersFor({ apiKey: "k", authHeader: "bearer" }), { Authorization: "Bearer k" });
+  assert.deepEqual(authHeadersFor({ apiKey: "k", authHeader: "api-key" }), { "api-key": "k" });
+  assert.deepEqual(authHeadersFor({ apiKey: "", authHeader: "bearer" }), {});
+});
+
+test("problemsWith aprova o padrão de fábrica", () => {
+  assert.deepEqual(problemsWith(normalize()), []);
+  assert.ok(isUsable(normalize()));
+});
+
+test("problemsWith recusa um modelo local que não é organização/modelo", () => {
+  const problems = problemsWith({ engine: LOCAL, local: { model: "whisper-base" } });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /organização\/modelo/);
+});
+
+test("problemsWith cobra URL, key e modelo quando o motor é a API", () => {
+  const problems = problemsWith({ engine: API, api: { provider: "custom" } });
+  assert.equal(problems.length, 3);
+});
+
+test("problemsWith aceita a API completa", () => {
+  const settings = { engine: API, api: { provider: "openai", apiKey: "sk-teste" } };
+  assert.deepEqual(problemsWith(settings), []); // URL e modelo vêm do preset
+});
+
+test("problemsWith recusa uma URL sem esquema", () => {
+  const problems = problemsWith({
+    engine: API,
+    api: { provider: "custom", baseUrl: "localhost:8000/v1", apiKey: "k", model: "m" },
+  });
+  assert.match(problems[0], /https:\/\//);
+});
+
+test("dtypeFor mantém fp16 + q4 como o padrão de sempre", () => {
+  assert.deepEqual(dtypeFor("auto"), { encoder_model: "fp16", decoder_model_merged: "q4" });
+  assert.deepEqual(dtypeFor("fp32"), { encoder_model: "fp32", decoder_model_merged: "fp32" });
+});

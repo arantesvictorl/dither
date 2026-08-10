@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isMeetingUrl, isInActiveCall, isOnEndScreen, meetingName, extractName } from "../src/lib/meet.js";
+import { isMeetingUrl, isInActiveCall, isOnEndScreen, meetingName, extractName, selfName, resolveCaptionSpeaker } from "../src/lib/meet.js";
 
 // As funções do adapter recebem o documento, então um fixture mínimo basta —
 // nada de browser. Quando o Meet mudar o DOM, é aqui que se reproduz a quebra.
@@ -83,6 +83,21 @@ test("extractName usa data-self-name antes de desistir", () => {
 test("extractName cai no avatar do header como último recurso", () => {
   const doc = fakeDoc({ selfName: "Victor Arantes" });
   assert.equal(extractName(fakeTile({ text: "" }), doc), "Victor Arantes");
+});
+
+test("selfName acha o nome do usuário no header e devolve null sem pista", () => {
+  assert.equal(selfName(fakeDoc({ selfName: "Victor Arantes" })), "Victor Arantes");
+  assert.equal(selfName(fakeDoc({})), null);
+});
+
+// A legenda nunca escreve o SEU nome — escreve "Você"/"You". Sem a tradução, a
+// mesma pessoa vira duas vozes: "Victor" (indicador de mic) + "Você" (legenda).
+test("resolveCaptionSpeaker troca o rótulo de self pelo nome real", () => {
+  assert.equal(resolveCaptionSpeaker("Você", "Victor"), "Victor");
+  assert.equal(resolveCaptionSpeaker("you", "Victor"), "Victor");
+  assert.equal(resolveCaptionSpeaker("Ana Souza", "Victor"), "Ana Souza");
+  assert.equal(resolveCaptionSpeaker("Você", null), "Você", "sem nome conhecido, mantém o rótulo");
+  assert.equal(resolveCaptionSpeaker("", "Victor"), "");
 });
 
 test("extractName devolve null quando nenhuma pista sobra", () => {

@@ -1,0 +1,296 @@
+// As Configurações: o que o usuário escolhe e o resto do sistema obedece.
+//
+// A escolha que importa é o **motor de transcrição**: quem transforma áudio em
+// texto. São dois, e a diferença não é de implementação, é de contrato:
+//
+//   local — Whisper em WebGPU, dentro do browser. O áudio não sai da máquina.
+//           Custa RAM, GPU e o download do modelo (uma vez).
+//   api   — um serviço remoto no formato OpenAI (`POST /audio/transcriptions`).
+//           Custa dinheiro e **manda o áudio da reunião pra fora**. É rápido e
+//           roda em máquina fraca.
+//
+// Escolher `api` desmente o "NO-CLOUD" estampado no popup. Por isso o default é
+// `local` e a UI diz isso com todas as letras — a troca é do usuário, consciente.
+//
+// Nada aqui fala com a rede nem com o DOM: é regra. Quem chama a API é
+// `lib/stt-api.js`, quem roda o modelo local é `lib/whisper.js`.
+
+export const LOCAL = "local";
+export const API = "api";
+
+const KEY = "settings";
+
+// === Motor local ===
+
+export const DEFAULT_MODEL = "onnx-community/whisper-large-v3-turbo";
+
+// Os que sabemos que existem no Hub e funcionam com transformers.js v3 em WebGPU.
+// O campo é livre — isto é atalho, não cerca.
+export const LOCAL_MODELS = [
+  {
+    id: "onnx-community/whisper-large-v3-turbo",
+    label: "Whisper large-v3-turbo",
+    note: "A melhor qualidade. Ocupa cerca de 800 MB e exige uma GPU boa.",
+  },
+  {
+    id: "onnx-community/whisper-small",
+    label: "Whisper small",
+    note: "Bom equilíbrio entre qualidade e peso. Ocupa cerca de 250 MB.",
+  },
+  {
+    id: "onnx-community/whisper-base",
+    label: "Whisper base",
+    note: "Rápido e leve, mas erra mais. Ocupa cerca de 80 MB.",
+  },
+  {
+    id: "onnx-community/whisper-tiny",
+    label: "Whisper tiny",
+    note: "O mais leve de todos. Serve para testar a extensão.",
+  },
+];
+
+// Como o modelo é carregado na GPU. `auto` = o que o projeto usa desde sempre
+// (encoder em fp16, decoder quantizado em q4): o equilíbrio que faz o large-v3-turbo
+// caber. Precisão maior = mais VRAM e mais lento, e nem todo repo publica todos os
+// arquivos — por isso `auto` é o default e o resto é corda pra quem quer.
+export const PRECISIONS = [
+  { id: "auto", label: "Automática", note: "Recomendada." },
+  { id: "q4", label: "q4", note: "Usa menos memória, com um pouco mais de erro." },
+  { id: "q8", label: "q8", note: "Meio-termo entre q4 e fp16." },
+  { id: "fp16", label: "fp16", note: "Mais precisa e mais pesada." },
+  { id: "fp32", label: "fp32", note: "Precisão máxima. Exige bastante memória de vídeo." },
+];
+
+// O dtype que o transformers.js espera, por precisão escolhida.
+export function dtypeFor(precision) {
+  if (precision === "fp32") return { encoder_model: "fp32", decoder_model_merged: "fp32" };
+  if (precision === "fp16") return { encoder_model: "fp16", decoder_model_merged: "fp16" };
+  if (precision === "q8") return { encoder_model: "fp16", decoder_model_merged: "q8" };
+  if (precision === "q4") return { encoder_model: "fp16", decoder_model_merged: "q4" };
+  return { encoder_model: "fp16", decoder_model_merged: "q4" }; // auto
+}
+
+// === Motor remoto ===
+
+// Todos falam o mesmo dialeto: `POST {baseUrl}/audio/transcriptions`, multipart
+// com o arquivo, `Authorization: Bearer <key>`. É o formato que a OpenAI definiu
+// e que virou de facto o padrão — Groq, Fireworks, LM Studio, whisper.cpp e
+// vLLM expõem exatamente isso. Trocar de provedor é trocar três strings.
+//
+// Azure é o ponto fora da curva: a chave vai no header `api-key` e o modelo faz
+// parte da URL (deployment). Por isso `authHeader` existe em vez de estar
+// chumbado.
+export const PROVIDERS = [
+  {
+    id: "openai",
+    label: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    model: "whisper-1",
+    authHeader: "bearer",
+    models: ["whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"],
+    note: "Cerca de US$ 0,36 por hora de reunião. Aceita envios de até 25 MB.",
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    baseUrl: "https://api.groq.com/openai/v1",
+    model: "whisper-large-v3-turbo",
+    authHeader: "bearer",
+    models: ["whisper-large-v3-turbo", "whisper-large-v3", "distil-whisper-large-v3-en"],
+    note: "O mais barato, cerca de US$ 0,04 por hora. Roda o mesmo modelo da opção local.",
+  },
+  {
+    id: "together",
+    label: "Together AI",
+    baseUrl: "https://api.together.ai/v1",
+    model: "openai/whisper-large-v3",
+    authHeader: "bearer",
+    models: ["openai/whisper-large-v3", "nvidia/parakeet-tdt-0.6b-v3", "deepgram/nova-3-multi"],
+    note: "Cerca de US$ 0,09 por hora. Aceita envios de até 500 MB.",
+  },
+  {
+    id: "azure",
+    label: "Azure OpenAI",
+    baseUrl: "",
+    model: "whisper-1",
+    authHeader: "api-key",
+    models: ["whisper-1"],
+    // O único da lista que não é drop-in: a chave vai em `api-key` e a URL exige
+    // `?api-version=` — que `endpointOf` preserva justamente por causa dele.
+    note: "Inclua a api-version na URL. O modelo é o nome do seu deployment.",
+  },
+  {
+    id: "custom",
+    label: "Outro (URL própria)",
+    baseUrl: "",
+    model: "",
+    authHeader: "bearer",
+    models: [],
+    note: "Speaches, LM Studio, vLLM, whisper.cpp ou um servidor da sua empresa.",
+  },
+];
+
+export function providerById(id) {
+  return PROVIDERS.find((p) => p.id === id) || PROVIDERS[PROVIDERS.length - 1];
+}
+
+export const DEFAULTS = {
+  engine: LOCAL,
+  language: "portuguese",
+  local: { model: DEFAULT_MODEL, precision: "auto" },
+  api: { provider: "openai", baseUrl: "", model: "", apiKey: "", uploadLimitMb: 24 },
+};
+
+// Um serviço pode aceitar mais (Groq no tier pago vai a 100 MB) ou muito menos
+// (um whisper.cpp atrás de um nginx com `client_max_body_size` de fábrica). Por
+// isso é campo, não constante — e é em MB porque é assim que os provedores
+// documentam o limite deles.
+const MIN_UPLOAD_MB = 1;
+const MAX_UPLOAD_MB = 500;
+
+// Preenche o que falta sem sobrescrever o que veio. Um storage escrito por uma
+// versão antiga (ou por um usuário curioso no DevTools) não pode derrubar a
+// extensão — daí a normalização em vez de um spread cru.
+export function normalize(raw = {}) {
+  const provider = providerById(raw?.api?.provider);
+  const engine = raw?.engine === API ? API : LOCAL;
+  const uploadMb = Number(raw?.api?.uploadLimitMb);
+  return {
+    engine,
+    language: String(raw?.language || DEFAULTS.language).trim() || DEFAULTS.language,
+    local: {
+      model: String(raw?.local?.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL,
+      precision: PRECISIONS.some((p) => p.id === raw?.local?.precision) ? raw.local.precision : "auto",
+    },
+    api: {
+      provider: provider.id,
+      // Vazio = usa o do preset. Guardar o do preset resolvido aqui congelaria a
+      // URL da OpenAI no storage — e aí mudar o preset não mudaria nada.
+      baseUrl: String(raw?.api?.baseUrl ?? "").trim(),
+      model: String(raw?.api?.model ?? "").trim(),
+      apiKey: String(raw?.api?.apiKey ?? "").trim(),
+      uploadLimitMb: Number.isFinite(uploadMb)
+        ? Math.min(MAX_UPLOAD_MB, Math.max(MIN_UPLOAD_MB, Math.round(uploadMb)))
+        : DEFAULTS.api.uploadLimitMb,
+    },
+  };
+}
+
+// O que de fato vai ser usado na chamada: o que o usuário digitou, ou o preset.
+export function resolveApi(settings) {
+  const s = normalize(settings);
+  const preset = providerById(s.api.provider);
+  return {
+    provider: preset.id,
+    baseUrl: s.api.baseUrl || preset.baseUrl,
+    model: s.api.model || preset.model,
+    apiKey: s.api.apiKey,
+    authHeader: preset.authHeader,
+    uploadLimitMb: s.api.uploadLimitMb,
+    language: s.language,
+  };
+}
+
+// A URL final. Aceita as formas em que as pessoas de fato colam uma base:
+//   https://api.openai.com/v1
+//   https://api.openai.com/v1/                       (barra sobrando)
+//   https://api.openai.com/v1/audio/transcriptions   (a rota inteira)
+//   https://x.openai.azure.com/openai/v1?api-version=preview   (com query)
+//
+// Colar a rota inteira e receber `.../audio/transcriptions/audio/transcriptions`
+// é o erro mais fácil de cometer aqui e o mais chato de diagnosticar: o servidor
+// responde 404 e não diz por quê.
+//
+// A query sobrevive porque o Azure exige `?api-version=` — se ela fosse cortada
+// junto com a barra final, a chamada morreria com um erro que não fala de URL.
+export function endpointOf(baseUrl) {
+  const raw = String(baseUrl || "").trim();
+  if (!raw) return "";
+  const cut = raw.indexOf("?");
+  const query = cut >= 0 ? raw.slice(cut) : "";
+  const base = (cut >= 0 ? raw.slice(0, cut) : raw).replace(/\/+$/, "");
+  if (!base) return "";
+  const path = /\/audio\/transcriptions$/.test(base) ? base : `${base}/audio/transcriptions`;
+  return path + query;
+}
+
+// O idioma no vocabulário de cada motor. O transformers.js quer o nome por
+// extenso ("portuguese"); a API quer ISO-639-1 ("pt") e responde 400 se receber o
+// nome. Mesmo campo nas Configurações, duas traduções.
+const ISO_BY_LANGUAGE = {
+  portuguese: "pt",
+  english: "en",
+  spanish: "es",
+  french: "fr",
+  german: "de",
+  italian: "it",
+};
+
+export function isoLanguage(language) {
+  const key = String(language || "").trim().toLowerCase();
+  if (ISO_BY_LANGUAGE[key]) return ISO_BY_LANGUAGE[key];
+  // Já veio como ISO ("pt", "pt-BR"): passa adiante em vez de engolir.
+  if (/^[a-z]{2}(-[a-z]{2})?$/i.test(key)) return key.slice(0, 2).toLowerCase();
+  return "";
+}
+
+export function authHeadersFor({ apiKey, authHeader }) {
+  if (!apiKey) return {};
+  // Azure OpenAI não usa Bearer: a chave vai crua no header `api-key`.
+  if (authHeader === "api-key") return { "api-key": apiKey };
+  return { Authorization: `Bearer ${apiKey}` };
+}
+
+/**
+ * O que impede essas configurações de funcionarem. Lista vazia = pode gravar.
+ * Devolve problemas em português, prontos pra tela — a UI não recalcula regra.
+ */
+export function problemsWith(settings) {
+  const s = normalize(settings);
+  const out = [];
+  if (s.engine === LOCAL) {
+    if (!s.local.model) out.push("Escolha um modelo do Hugging Face.");
+    else if (!/^[\w.-]+\/[\w.-]+$/.test(s.local.model)) {
+      out.push('O modelo precisa ter o formato "organização/modelo" — ex.: onnx-community/whisper-base.');
+    }
+    return out;
+  }
+  const api = resolveApi(s);
+  if (!api.baseUrl) out.push("Falta a URL da API.");
+  else if (!/^https?:\/\//i.test(api.baseUrl)) out.push("A URL da API precisa começar com https:// (ou http:// se for local).");
+  if (!api.apiKey) out.push("Falta a API key.");
+  if (!api.model) out.push("Falta o nome do modelo no serviço (ex.: whisper-1).");
+  return out;
+}
+
+export function isUsable(settings) {
+  return problemsWith(settings).length === 0;
+}
+
+// === Persistência ===
+// chrome.storage.local, nunca `sync`: a API key sincronizada subiria pra conta
+// Google do usuário e desceria em toda máquina onde ele logar no Chrome.
+
+export async function getSettings() {
+  try {
+    const stored = await chrome.storage.local.get(KEY);
+    return normalize(stored?.[KEY]);
+  } catch {
+    return normalize({});
+  }
+}
+
+export async function saveSettings(settings) {
+  const clean = normalize(settings);
+  await chrome.storage.local.set({ [KEY]: clean });
+  return clean;
+}
+
+export function onSettingsChanged(cb) {
+  const listener = (changes, area) => {
+    if (area !== "local" || !changes[KEY]) return;
+    cb(normalize(changes[KEY].newValue));
+  };
+  chrome.storage.onChanged.addListener(listener);
+  return () => chrome.storage.onChanged.removeListener(listener);
+}

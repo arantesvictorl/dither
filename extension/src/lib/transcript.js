@@ -23,14 +23,65 @@ export function speakerLabel(seg) {
   return segmentSpeakers(seg).join(" + ");
 }
 
+// Um silêncio maior que isto separa dois turnos de fala. Compartilhado entre a
+// herança de voz (aqui) e o agrupamento visual (viewer), para que a mesma unidade
+// de "fala contínua" valha nos dois.
+export const TURN_GAP_SEC = 3;
+
+// A voz de cada trecho, preenchendo os órfãos DENTRO de um turno com a voz que o
+// Meet chegou a detectar ali. O indicador de fala do Meet é intermitente — pisca
+// a cada pausa —, então uma fala contínua costuma ter voz atribuída só em alguns
+// pedaços; herdar da âncora real mais próxima do mesmo turno recompõe o resto.
+//
+// O que NÃO se faz: herdar através do silêncio entre turnos. Se um turno inteiro
+// não teve nenhuma detecção (a pessoa falou e o indicador dela nunca acendeu), não
+// há de quem herdar — e chutar a voz do turno vizinho atribui a fala à pessoa
+// errada, o que é pior do que admitir que não se sabe. Esses trechos ficam vazios,
+// e quem lê vê "voz não identificada" em vez de um nome inventado.
+export function resolveSpeakers(segments) {
+  const segs = segments || [];
+  const own = segs.map(segmentSpeakers);
+  const out = own.map((s) => s.slice());
+
+  // Preenche os órfãos de um turno [from, to) com a âncora mais próxima no tempo.
+  // Turno sem âncora nenhuma: não mexe (fica vazio).
+  const fill = (from, to) => {
+    const anchors = [];
+    for (let i = from; i < to; i++) if (own[i].length) anchors.push(i);
+    if (!anchors.length) return;
+    const at = (i) => segs[i].start || 0;
+    for (let i = from; i < to; i++) {
+      if (own[i].length) continue;
+      let best = anchors[0];
+      for (const a of anchors) {
+        if (Math.abs(at(a) - at(i)) < Math.abs(at(best) - at(i))) best = a;
+      }
+      out[i] = own[best].slice();
+    }
+  };
+
+  let start = 0;
+  for (let i = 1; i < segs.length; i++) {
+    const gap = (segs[i].start || 0) - (segs[i - 1].end ?? segs[i - 1].start ?? 0);
+    if (gap > TURN_GAP_SEC) {
+      fill(start, i);
+      start = i;
+    }
+  }
+  fill(start, segs.length);
+  return out;
+}
+
 export function formatTranscript(session) {
   const t = session.transcript;
+  const segments = t.segments || [];
   const header =
     `Reunião: ${session.meetName || session.meetUrl || "?"}\n` +
     `Início: ${new Date(session.startedAt).toLocaleString("pt-BR")}\n` +
     `Duração: ${Math.round((session.audioDurationSec || 0) / 60)}m\n\n`;
-  const lines = (t.segments || []).map((s) => {
-    const speaker = speakerLabel(s) || "?";
+  const speakers = resolveSpeakers(segments);
+  const lines = segments.map((s, i) => {
+    const speaker = speakers[i].join(" + ") || "?";
     return `[${fmtClock(s.start)}–${fmtClock(s.end)}] ${speaker}: ${s.text}`;
   });
   return header + lines.join("\n");

@@ -46,12 +46,31 @@ de parede. É contra o `audioStartedAt` que os dois se cruzam.
 
 ## Fala
 
-Um intervalo em que uma pessoa está falando. Vem do indicador de microfone no
-DOM do Meet, não do áudio: são **eventos de fala** (`{ ts_ms, speaker, type }`)
-que o content script observa e repassa.
+Um intervalo em que uma pessoa está falando: **eventos de fala**
+(`{ ts_ms, speaker, type }`) que o content script produz e repassa. O texto da
+transcrição é do Whisper; a Fala diz só **quem** falou **quando**, e o `align.js`
+cruza os dois.
 
-Falas são a única fonte de "quem falou" — se a pessoa fica mutada na reunião
-inteira, o Meet não emite indicador e ela não aparece na transcrição.
+A fonte primária são as **legendas** do Meet (`observeCaptions` + `lib/captions.js`).
+Elas vêm dos servidores do Google, que sabem qual voz é de quem, então trazem o
+**nome certo** — e o DOM delas atualiza pela rede, **mesmo com a aba em segundo
+plano** (é por isso que transcritores como o Tactiq continuam quando você sai da
+aba). Ligamos as legendas ao gravar (`turnOnCaptions`, clica no botão por você) e
+escondemos o painel com `opacity:0` (o "Hidden Captions" do Tactiq: o DOM segue
+vivo e legível, mas a tela fica limpa). Lemos os blocos que aparecem; um falante
+"fala" enquanto o texto da legenda dele cresce. `parseCaptions` tenta dois layouts
+de seletor (Recall.ai e TranscripTonic) porque as classes ofuscadas mudam.
+
+O **indicador de microfone** (`observeSpeakers`) fica como reserva: só contribui
+enquanto as legendas ainda não produziram nada (desligadas, ou seletor mudou). Ele é
+mais frágil — congela em segundo plano e erra o nome com eco.
+
+Quem está mutado (sem falar) não gera legenda nem indicador, então não aparece.
+
+O caminho por **áudio WebRTC** (`src/meet-probe.js` + `lib/diarize.js`) foi
+investigado e implementado, mas é **plano B**: as legendas o tornaram desnecessário
+(dão o nome certo e já resolvem o segundo plano). Ficou no repo, fora do build. Ver
+[[meet-whisper-constraints]] e `docs/research/microfone-meet.md`.
 
 ## Trecho
 
@@ -59,6 +78,38 @@ Um pedaço da transcrição com início, fim, texto e as vozes que falam nele
 (`speakers: string[]`, da que mais fala pra que menos). Vozes sobrepostas são
 uma lista, não um rótulo: escrever `"Ana + Bruno"` é apresentação, e só
 `lib/transcript.js` faz isso.
+
+## Motor de transcrição
+
+Quem transforma áudio em texto. São dois, e a diferença entre eles não é de
+implementação — é de contrato:
+
+- **local** — Whisper em WebGPU, dentro do browser (`lib/whisper.js`). O áudio não
+  sai da máquina. Custa GPU e o download do modelo.
+- **api** — um serviço remoto que fala o formato da OpenAI
+  (`POST {base}/audio/transcriptions`, em `lib/stt-api.js`). Custa dinheiro e
+  **manda o áudio da reunião pra fora**.
+
+Os dois devolvem o **mesmo shape** (`{ text, chunks: [{ timestamp, text }] }`). É
+isso que faz `align.js` cruzar Trechos com Falas sem saber quem transcreveu, e o
+resto do sistema não perceber a troca.
+
+Não existe "integração com o provedor X": existe *um formato*, que Groq, Together,
+Azure, LM Studio, whisper.cpp e vLLM falam. Por isso as Configurações pedem só URL,
+key e modelo — e por isso o Azure, que exige `?api-version=` e a chave num header
+próprio, é o único caso especial no código.
+
+Escolher `api` desmente o "NO-CLOUD" estampado no popup. O selo então passa a dizer
+"VIA API" — se a garantia deixou de valer, a interface tem que parar de prometê-la.
+
+## Configurações
+
+O que o usuário escolhe e o sistema obedece (`lib/settings.js`): o Motor, o modelo,
+a credencial e o idioma. Ficam em `chrome.storage.local`, nunca em `sync` — uma API
+key sincronizada subiria pra conta Google e desceria em toda máquina onde ele logar.
+
+O idioma é um campo só, com duas traduções: o transformers.js quer o nome por
+extenso (`portuguese`), a API quer ISO-639-1 (`pt`) e responde 400 se receber o nome.
 
 ## Microfone
 

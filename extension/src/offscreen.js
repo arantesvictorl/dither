@@ -1,11 +1,15 @@
 import { appendChunk, appendSpeakers, getChunkBlobs, getFirstChunkTs, getSession, updateSession, getSpeakers } from "./lib/db.js";
 import { transcribe, blobToMonoFloat32, ensureModel, onProgress } from "./lib/whisper.js";
+import { transcribeViaApi } from "./lib/stt-api.js";
 import { attachSpeakers } from "./lib/align.js";
 import { openMic } from "./lib/mic.js";
 import { serve, post, BACKGROUND, OFFSCREEN } from "./lib/bus.js";
 import { markAudioStarted, markTranscribing, markTranscribed, markFailed } from "./lib/session.js";
+import { API, getSettings, resolveApi } from "./lib/settings.js";
 
 const CHUNK_MS = 5000;
+const MAX_CHUNK_RETRIES = 3;
+const CHUNK_RETRY_DELAY_MS = 1000;
 
 let mediaRecorder = null;
 let tabStream = null;
@@ -17,12 +21,23 @@ let chunkIndex = 0;
 let pending = [];
 let writing = false;
 let mimeUsed = "";
+let droppedChunks = 0;
+let captureLossReported = false;
 
 onProgress((p) => post(BACKGROUND, "modelProgress", { progress: p }));
 
-async function startCapture({ streamId, sessionId: sid, captureMic = true, micDeviceId = null }) {
+async function startCapture({
+  streamId,
+  sessionId: sid,
+  captureMic = true,
+  micDeviceId = null,
+  meetMicLabel = null,
+  meetMicMuted = false,
+}) {
   sessionId = sid;
   chunkIndex = 0;
+  droppedChunks = 0;
+  captureLossReported = false;
 
   tabStream = await navigator.mediaDevices.getUserMedia({
     audio: {
@@ -31,7 +46,11 @@ async function startCapture({ streamId, sessionId: sid, captureMic = true, micDe
     video: false,
   });
 
-  micStream = captureMic ? await openMic(micDeviceId) : null;
+  // Sem escolha explícita do usuário, o device é o MESMO que o Meet transmite
+  // (label vindo do probe) — gravar dele é gravar o que os participantes ouvem.
+  // E a captura já nasce respeitando o mudo da reunião.
+  micStream = captureMic ? await openMic(micDeviceId, meetMicLabel) : null;
+  if (meetMicMuted) setMicMuted(true);
 
   // sampleRate fixo: se um fone Bluetooth cair pra HFP (8-16kHz), o contexto
   // criado depois disso herdaria a taxa baixa e a gravação inteira sairia ruim.
@@ -64,11 +83,23 @@ async function startCapture({ streamId, sessionId: sid, captureMic = true, micDe
       drain();
     }
   };
+  mediaRecorder.onerror = (e) => reportCaptureLost(String(e.error || "erro no MediaRecorder"));
+  watchCaptureLoss();
   mediaRecorder.start(CHUNK_MS);
   // Só agora o áudio existe. Este é o t=0 contra o qual as Falas são alinhadas —
   // o `startedAt` da Sessão (o clique) já ficou para trás faz tempo.
   await markAudioStarted(sid, Date.now());
+  // Qual mic de fato abriu, pra olhar seis meses depois numa transcrição ruim.
+  const micLabel = micStream?.getAudioTracks()[0]?.label || null;
+  await updateSession(sid, { micLabel, micRequestedLabel: meetMicLabel }).catch(() => {});
   return { micOk: micStream !== null };
+}
+
+// O mudo da REUNIÃO, espelhado na gravação: track desabilitada produz silêncio
+// (não buraco — o MediaRecorder segue recebendo frames do mix), então o relógio
+// do áudio não desloca e o que você mutou não vaza pra transcrição.
+function setMicMuted(muted) {
+  micStream?.getAudioTracks().forEach((t) => (t.enabled = !muted));
 }
 
 function pickMime() {
@@ -78,20 +109,58 @@ function pickMime() {
   return "";
 }
 
+// A aba capturada pode morrer sem o background ficar sabendo (crash do renderer
+// não dispara tabs.onRemoved): a track termina e o MediaRecorder segue "gravando"
+// silêncio. `track.stop()` nosso NÃO dispara "ended" — só morte real chega aqui.
+// Mic que some no meio não derruba a gravação: a aba continua sendo capturada.
+function watchCaptureLoss() {
+  for (const track of tabStream.getTracks()) {
+    track.addEventListener("ended", () => reportCaptureLost("o áudio da aba parou"));
+  }
+  for (const track of micStream?.getTracks() || []) {
+    track.addEventListener("ended", () => {
+      console.warn("[meet-whisper] mic desconectado durante a gravação");
+      post(BACKGROUND, "micLost");
+    });
+  }
+}
+
+function reportCaptureLost(reason) {
+  if (captureLossReported) return;
+  captureLossReported = true;
+  console.error(`[meet-whisper] captura perdida: ${reason}`);
+  post(BACKGROUND, "captureLost", { reason });
+}
+
+async function persistChunk(idx, blob) {
+  for (let attempt = 1; attempt <= MAX_CHUNK_RETRIES; attempt++) {
+    try {
+      await appendChunk(sessionId, idx, blob);
+      return true;
+    } catch (err) {
+      console.error(`[meet-whisper] chunk ${idx} não persistiu (tentativa ${attempt}/${MAX_CHUNK_RETRIES}):`, err);
+      if (attempt < MAX_CHUNK_RETRIES) await new Promise((r) => setTimeout(r, CHUNK_RETRY_DELAY_MS));
+    }
+  }
+  return false;
+}
+
+// Retentativa FINITA: quota estourada não pode virar loop eterno — o stopCapture
+// espera este drain esvaziar, e um chunk que nunca grava travaria a parada da
+// gravação inteira em "Parando...". Esgotou as tentativas: descarta os CHUNK_MS
+// de áudio e registra a perda na sessão.
 async function drain() {
   if (writing || pending.length === 0) return;
   writing = true;
   while (pending.length > 0) {
     const blob = pending.shift();
     const idx = chunkIndex++;
-    try {
-      await appendChunk(sessionId, idx, blob);
-      await updateSession(sessionId, { lastAckAt: Date.now() });
+    if (await persistChunk(idx, blob)) {
+      await updateSession(sessionId, { lastAckAt: Date.now() }).catch(() => {});
       post(BACKGROUND, "chunkAck", { index: idx });
-    } catch (err) {
-      console.error("[meet-whisper] failed to persist chunk:", err);
-      pending.unshift(blob);
-      await new Promise((r) => setTimeout(r, 1000));
+    } else {
+      droppedChunks++;
+      await updateSession(sessionId, { droppedChunks }).catch(() => {});
     }
   }
   writing = false;
@@ -132,6 +201,30 @@ async function audioClockOf(sid, session) {
   return session?.startedAt || Date.now();
 }
 
+// O motor de transcrição, escolhido nas Configurações. Os dois devolvem o MESMO
+// shape (`{ text, chunks: [{ timestamp, text }] }`) — é o que permite o
+// `attachSpeakers` lá embaixo não saber nem se importar com quem transcreveu.
+//
+// Fica registrado na Sessão qual motor rodou: seis meses depois, olhando uma
+// transcrição ruim, a primeira pergunta é "isso saiu de qual modelo?".
+async function runEngine(sid, audio, sampleRate) {
+  const settings = await getSettings();
+
+  if (settings.engine === API) {
+    const api = resolveApi(settings);
+    console.log(`[meet-whisper] transcribing via API: ${api.provider} / ${api.model}`);
+    await updateSession(sid, { engine: API, engineModel: api.model, engineProvider: api.provider });
+    return transcribeViaApi(audio, sampleRate, settings, {
+      onProgress: (p) => post(BACKGROUND, "modelProgress", { progress: p }),
+    });
+  }
+
+  console.log(`[meet-whisper] transcribing locally: ${settings.local.model} (${settings.local.precision})`);
+  await updateSession(sid, { engine: "local", engineModel: settings.local.model, engineProvider: null });
+  await ensureModel(settings.local);
+  return transcribe(audio, { language: settings.language, local: settings.local });
+}
+
 async function runTranscription(sid) {
   await markTranscribing(sid);
   try {
@@ -157,8 +250,7 @@ async function runTranscription(sid) {
 
     await updateSession(sid, { audioDurationSec: durationSec, audioRMS: rms, audioPeak: peak });
 
-    await ensureModel();
-    const raw = await transcribe(audio, { language: "portuguese" });
+    const raw = await runEngine(sid, audio, sampleRate);
 
     const session = await getSession(sid);
     const startMs = await audioClockOf(sid, session);
@@ -190,11 +282,19 @@ serve(OFFSCREEN, {
     return { ok: true, micOk };
   },
   stop: () => stopCapture(),
+  setMicMuted: (msg) => {
+    setMicMuted(Boolean(msg.muted));
+  },
   transcribe: (msg) => {
     runTranscription(msg.id); // roda solto: a resposta não espera a transcrição
   },
   appendSpeakers: (msg) => appendSpeakers(msg.sessionId, msg.events),
-  warmModel: () => {
-    ensureModel().catch((e) => console.error("[meet-whisper] model warm error:", e));
+  // Pré-aquecer só faz sentido no motor local — é o download do modelo que demora.
+  // Numa API não há nada pra aquecer, e baixar 800 MB que ninguém vai usar seria
+  // um jeito caro de não fazer nada.
+  warmModel: async () => {
+    const settings = await getSettings();
+    if (settings.engine === API) return;
+    ensureModel(settings.local).catch((e) => console.error("[meet-whisper] model warm error:", e));
   },
 });

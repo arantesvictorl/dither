@@ -1,8 +1,11 @@
-import { listSessions, getSession, deleteSession, deleteAllSessions, getChunkBlobs, getStorageUsage } from "./lib/db.js";
+import { listSessions, getSession, getTranscript, deleteSession, deleteAllSessions, getChunkBlobs, getStorageUsage } from "./lib/db.js";
 import { formatTranscript, filenameFor } from "./lib/transcript.js";
+import { downloadBlob } from "./lib/download.js";
+import { STATUS } from "./lib/session.js";
 import { initThemeToggle } from "./lib/theme.js";
-import { classify, chooseMic, advice, listMics, permissionState, ensurePermission } from "./lib/mic.js";
+import { listMics, permissionState, ensurePermission } from "./lib/mic.js";
 import { call, BACKGROUND } from "./lib/bus.js";
+import { API, getSettings, onSettingsChanged, resolveApi, isUsable } from "./lib/settings.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -11,6 +14,21 @@ const hint = $("hint");
 
 btn.addEventListener("click", onAction);
 $("clear-all").addEventListener("click", onClearAll);
+$("settings-btn").addEventListener("click", () => chrome.runtime.openOptionsPage());
+// Delegação: a lista é reconstruída a cada mudança; um listener no container
+// vale pra todas as linhas, sem reanexar nada por render.
+$("sessions").addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-action]");
+  if (a) handleAction(a.dataset.action, a.dataset.sid);
+});
+
+// O motor de transcrição escolhido. Fica em memória porque o refresh roda a cada
+// 1,5 s e não vale ir ao storage nesse ritmo — o listener avisa quando muda.
+let settings = null;
+onSettingsChanged((next) => {
+  settings = next;
+  renderEngine();
+});
 
 // === Microfone: preferências + seletor de dispositivo ===
 // A regra de qual mic usar e o custo de cada um vivem em lib/mic.js — aqui só a UI.
@@ -37,7 +55,6 @@ async function initMicUI() {
   micSelect.addEventListener("change", () => {
     prefs.micDeviceId = micSelect.value || null;
     chrome.storage.local.set({ micDeviceId: prefs.micDeviceId });
-    updateMicHint();
   });
   micAllowBtn.addEventListener("click", async () => {
     const mic = await ensurePermission();
@@ -53,7 +70,7 @@ async function refreshMicDevices() {
     micSelect.hidden = true;
     micAllowBtn.hidden = false;
     if (state === "denied") showMicPermissionHelp("blocked");
-    else setMicHint("permita o acesso pra escolher qual microfone gravar");
+    else setMicHint("");
     return;
   }
   micAllowBtn.hidden = true;
@@ -61,25 +78,21 @@ async function refreshMicDevices() {
 
   const devices = await listMics();
   micSelect.innerHTML = "";
+  // O default é espelhar o Meet: value vazio = nenhum device fixo, o offscreen
+  // abre o mesmo mic que o Meet transmite (e cai no fallback seguro sem ele).
+  const auto = document.createElement("option");
+  auto.value = "";
+  auto.textContent = "Mesmo microfone do Meet (automático)";
+  micSelect.appendChild(auto);
   for (const d of devices) {
     const opt = document.createElement("option");
     opt.value = d.deviceId;
     opt.textContent = d.label || "Microfone sem nome";
     micSelect.appendChild(opt);
   }
-  if (devices.length === 0) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = "Padrão do sistema";
-    micSelect.appendChild(opt);
-  }
-  micSelect.value = chooseMic(devices, prefs.micDeviceId) ?? "";
-  updateMicHint();
-}
-
-function updateMicHint() {
-  const { text, warn } = advice(classify(micSelect.selectedOptions[0]?.textContent || ""));
-  setMicHint(text, warn);
+  micSelect.value =
+    prefs.micDeviceId && devices.some((d) => d.deviceId === prefs.micDeviceId) ? prefs.micDeviceId : "";
+  setMicHint("");
 }
 
 function setMicHint(text, warn = false) {
@@ -90,7 +103,7 @@ function setMicHint(text, warn = false) {
 function showMicPermissionHelp(error) {
   if (error === "blocked") {
     micHint.classList.remove("warn");
-    micHint.innerHTML = `Microfone bloqueado. <a href="#" id="open-mic-settings">Abrir configurações</a> e mude "Microfone" para "Permitir".`;
+    micHint.innerHTML = `Microfone bloqueado — <a href="#" id="open-mic-settings">abrir configurações</a>`;
     document.getElementById("open-mic-settings")?.addEventListener("click", (ev) => {
       ev.preventDefault();
       openMicSettings();
@@ -103,7 +116,7 @@ function showMicPermissionHelp(error) {
 async function onClearAll() {
   const sessions = await listSessions();
   if (sessions.length === 0) return;
-  const recordingNow = sessions.some((s) => s.status === "recording");
+  const recordingNow = sessions.some((s) => s.status === STATUS.RECORDING);
   if (recordingNow) {
     alert("Não dá pra apagar enquanto está gravando. Pare primeiro.");
     return;
@@ -148,7 +161,7 @@ async function onAction() {
     // Permissão pode ter acabado de ser concedida — garante o select populado
     // antes de ler o device escolhido.
     if (micSelect.hidden) await refreshMicDevices();
-    micDeviceId = micSelect.value || prefs.micDeviceId || null;
+    micDeviceId = micSelect.value || null; // vazio = automático (mesmo mic do Meet)
   }
   btn.textContent = "Iniciando...";
   const res = await call(BACKGROUND, "start", { tabId: tab.id, meetUrl: tab.url, captureMic, micDeviceId });
@@ -191,17 +204,15 @@ async function refresh() {
       hero.classList.add("idle");
       statusText.textContent = "Pronto";
       meetCodeEl.textContent = meetCode(tab.url);
-      desc.textContent = "Pronto pra capturar o áudio da aba somado ao seu microfone.";
+      desc.textContent = "";
       btn.disabled = false;
       btn.textContent = "Iniciar gravação";
-      hint.textContent = shortcutHint
-        ? `Áudio da aba + microfone · atalho ${shortcutHint}`
-        : "Captura o áudio da aba + microfone";
+      hint.textContent = shortcutHint ? `Atalho ${shortcutHint}` : "";
     } else {
       hero.classList.add("no-meet");
       statusText.textContent = "Sem reunião";
       meetCodeEl.textContent = "—";
-      desc.textContent = "Entre numa reunião do Meet pra começar a gravar.";
+      desc.textContent = "Abra uma reunião do Meet.";
       btn.disabled = true;
       btn.textContent = "Iniciar gravação";
       hint.textContent = "";
@@ -213,16 +224,31 @@ async function refresh() {
     ? `${Math.floor((Date.now() - status.lastAck) / 1000)}s <span style="font-size:11px;color:var(--text-3);font-family:var(--font-mono)">atrás</span>`
     : "—";
 
+  renderEngine();
   renderModel(status?.modelProgress);
 
+  // A gravação funciona sem a API configurada — quem quebra é a transcrição, lá
+  // na frente, quando o áudio já foi capturado. Avisar antes é mais barato.
+  if (settings?.engine === API && !isUsable(settings) && !status?.recording) {
+    hint.innerHTML = `API não configurada — <a href="#" id="open-settings">abrir configurações</a>`;
+    $("open-settings").addEventListener("click", (ev) => {
+      ev.preventDefault();
+      chrome.runtime.openOptionsPage();
+    });
+  }
+
   const sessions = await listSessions();
-  renderSessions(sessions);
+  const fp = sessionsFingerprint(sessions);
+  if (fp !== lastSessionsFp) {
+    lastSessionsFp = fp;
+    renderSessions(sessions);
+  }
   $("sessions-count").textContent = sessions.length
     ? `${sessions.length} ${sessions.length === 1 ? "GRAVADA" : "GRAVADAS"}`
     : "";
 
   const clearBtn = $("clear-all");
-  clearBtn.disabled = sessions.length === 0 || sessions.some((s) => s.status === "recording");
+  clearBtn.disabled = sessions.length === 0 || sessions.some((s) => s.status === STATUS.RECORDING);
 
   renderStorage(await getStorageUsage());
 }
@@ -232,9 +258,44 @@ function meetCode(url) {
   return m ? m[1] : "—";
 }
 
+// O selo da marca e o card do motor. Enquanto a transcrição for local o popup
+// estampa NO-CLOUD; se o usuário apontou pra uma API, ele passa a dizer isso.
+function renderEngine() {
+  const badge = $("engine-badge");
+  const label = $("model-label");
+  const usingApi = settings?.engine === API;
+
+  badge.classList.toggle("cloud", usingApi);
+  badge.textContent = usingApi ? "● VIA API" : "● NO-CLOUD";
+  badge.title = usingApi
+    ? "O áudio é enviado para a API configurada."
+    : "O áudio não sai deste computador.";
+  label.textContent = usingApi ? "MOTOR — API" : "MOTOR — LOCAL";
+  $("brand-sub").textContent = usingApi ? "TRANSCRIÇÃO VIA API" : "TRANSCRIÇÃO LOCAL";
+}
+
 function renderModel(p) {
   const textEl = $("model-text");
   const bar = $("model-bar");
+
+  // Numa API não há modelo pra baixar: ou está configurada, ou falta terminar.
+  // O progresso, quando existe, é o envio dos pedaços de áudio.
+  if (settings?.engine === API) {
+    if (p?.status === "upload") {
+      const pct = Math.round(p.progress || 0);
+      textEl.textContent = `enviando ${p.part}/${p.total}`;
+      bar.style.width = `${pct}%`;
+      bar.style.background = "var(--accent)";
+      return;
+    }
+    const api = resolveApi(settings);
+    const ready = isUsable(settings);
+    textEl.textContent = ready ? api.model : "falta configurar";
+    bar.style.width = ready ? "100%" : "0%";
+    bar.style.background = ready ? "var(--ok)" : "var(--warn)";
+    return;
+  }
+
   if (!p) {
     textEl.textContent = "não carregado";
     bar.style.width = "0%";
@@ -314,6 +375,17 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+// O refresh roda a cada 1,5s; reconstruir a lista inteira sem nada novo era o
+// maior custo do popup. O fingerprint captura o que a lista mostra — mudou,
+// re-renderiza; não mudou, não toca no DOM.
+let lastSessionsFp = null;
+
+function sessionsFingerprint(sessions) {
+  return sessions
+    .map((s) => `${s.id}:${s.status}:${s.segmentCount ?? ""}:${s.uniqueSpeakerCount ?? ""}:${s.lastAckAt ?? ""}`)
+    .join("|");
+}
+
 function renderSessions(sessions) {
   const container = $("sessions");
   container.innerHTML = "";
@@ -329,7 +401,7 @@ function renderSessions(sessions) {
       ? s.audioDurationSec
       : ((s.stoppedAt || Date.now()) - s.startedAt) / 1000;
     const dur = fmtHMS(Math.round(durSec));
-    const segs = s.transcript?.segments?.length;
+    const segs = s.segmentCount ?? s.transcript?.segments?.length;
     const pax = s.uniqueSpeakerCount;
     const title = s.meetName || `${dateLabel}, ${timeLabel}`;
 
@@ -341,7 +413,7 @@ function renderSessions(sessions) {
     if (segs) subParts.push(`${segs} ${segs === 1 ? "trecho" : "trechos"}`);
 
     const actions = [];
-    if (s.status === "done") {
+    if (s.status === STATUS.DONE) {
       actions.push(`<a class="view" data-sid="${s.id}" data-action="view">Ver</a>`);
       actions.push(`<a data-sid="${s.id}" data-action="download-txt">.txt</a>`);
     }
@@ -363,9 +435,6 @@ function renderSessions(sessions) {
     `;
     container.appendChild(div);
   }
-  container.querySelectorAll("a[data-action]").forEach((a) => {
-    a.addEventListener("click", () => handleAction(a.dataset.action, a.dataset.sid));
-  });
 }
 
 function joinMeta(parts) {
@@ -376,14 +445,14 @@ function joinMeta(parts) {
 
 function statusBadge(s) {
   const map = {
-    done: ["badge-done", "● Pronta"],
-    recording: ["badge-recording", "● Gravando"],
-    transcribing: ["badge-transcribing", "Transcrevendo"],
-    stopped: ["badge-stopped", "Parada"],
-    failed: ["badge-failed", "Falhou"],
+    [STATUS.DONE]: ["badge-done", "● Pronta"],
+    [STATUS.RECORDING]: ["badge-recording", "● Gravando"],
+    [STATUS.TRANSCRIBING]: ["badge-transcribing", "Transcrevendo"],
+    [STATUS.STOPPED]: ["badge-stopped", "Parada"],
+    [STATUS.FAILED]: ["badge-failed", "Falhou"],
   };
   const [cls, label] = map[s.status] || ["badge-stopped", s.status || "—"];
-  const suffix = s.status === "failed" && s.error ? `: ${s.error.slice(0, 22)}` : "";
+  const suffix = s.status === STATUS.FAILED && s.error ? `: ${s.error.slice(0, 22)}` : "";
   return `<span class="badge ${cls}">${escapeHtml((label + suffix).toUpperCase())}</span>`;
 }
 
@@ -392,16 +461,15 @@ async function handleAction(action, sid) {
     chrome.tabs.create({ url: chrome.runtime.getURL(`viewer.html?sid=${encodeURIComponent(sid)}`) });
   } else if (action === "download-txt") {
     const session = await getSession(sid);
+    // O texto mora na store de transcripts desde a v2; o formatTranscript ainda
+    // lê de session.transcript, então hidrata aqui.
+    if (session && !session.transcript) session.transcript = await getTranscript(sid);
     if (!session?.transcript) {
       alert("Transcrição ainda não está pronta.");
       return;
     }
     const blob = new Blob([formatTranscript(session)], { type: "text/plain;charset=utf-8" });
-    chrome.downloads.download({
-      url: URL.createObjectURL(blob),
-      filename: filenameFor(session, "txt"),
-      saveAs: false,
-    });
+    downloadBlob(blob, filenameFor(session, "txt"));
   } else if (action === "download-audio") {
     const blobs = await getChunkBlobs(sid);
     if (!blobs.length) {
@@ -410,11 +478,7 @@ async function handleAction(action, sid) {
     }
     const session = await getSession(sid);
     const full = new Blob(blobs, { type: blobs[0].type || "audio/webm" });
-    chrome.downloads.download({
-      url: URL.createObjectURL(full),
-      filename: filenameFor(session, "webm"),
-      saveAs: false,
-    });
+    downloadBlob(full, filenameFor(session, "webm"));
   } else if (action === "delete") {
     if (!confirm("Apagar essa sessão (áudio + transcrição)?")) return;
     await deleteSession(sid);
@@ -429,5 +493,10 @@ chrome.commands?.getAll?.().then((commands) => {
 
 initThemeToggle($("theme-btn"));
 initMicUI();
-refresh();
-setInterval(refresh, 1500);
+
+(async () => {
+  settings = await getSettings();
+  renderEngine();
+  await refresh();
+  setInterval(refresh, 1500);
+})();

@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Meet Whisper — Configurações</title>
+    <link rel="stylesheet" href="theme.css" />
+    <style>
+      body {
+        margin: 0; background: var(--bg); color: var(--text);
+        font-family: var(--font-sans); font-size: 14px;
+        -webkit-font-smoothing: antialiased;
+      }
+      .page { max-width: 820px; margin: 0 auto; padding: 24px 22px 60px; }
+
+      .app {
+        background: var(--surface); border: 1px solid var(--line);
+        border-radius: 16px; overflow: hidden;
+        box-shadow: 0 30px 84px -30px rgba(0, 0, 0, 0.5);
+      }
+
+      /* === APP BAR === */
+      .appbar {
+        display: flex; align-items: center; gap: 14px;
+        padding: 18px 24px; border-bottom: 1px solid var(--line);
+      }
+      .appbar .logo { width: 30px; height: 30px; }
+      .appbar .logo .b1 { width: 2.5px; height: 7px; }
+      .appbar .logo .b2 { width: 2.5px; height: 13px; }
+      .appbar .logo .b3 { width: 2.5px; height: 18px; }
+      .appbar .logo .b4 { width: 2.5px; height: 10px; }
+      .appbar .logo .b5 { width: 2.5px; height: 5px; }
+      .appbar-text { flex: 1; min-width: 0; }
+      h1 {
+        font-family: var(--font-display); font-weight: 700; font-size: 22px;
+        letter-spacing: -0.015em; margin: 0; color: var(--text);
+      }
+      .appbar-meta {
+        font-family: var(--font-mono); font-size: 11px; color: var(--text-3);
+        margin-top: 4px; letter-spacing: 0.04em;
+      }
+
+      /* === SEÇÕES === */
+      .section { padding: 22px 24px; border-bottom: 1px solid var(--line); }
+      .section:last-of-type { border-bottom: none; }
+      .section-label {
+        font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.16em;
+        color: var(--text-3); margin-bottom: 4px;
+      }
+      .section-desc { font-size: 12.5px; color: var(--text-2); line-height: 1.5; margin-bottom: 15px; }
+      .section-desc:last-child { margin-bottom: 0; }
+
+      /* === ESCOLHA DE MOTOR (cards de rádio) === */
+      .engines { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+      .engine {
+        position: relative; display: block; cursor: pointer;
+        background: var(--surface-2); border: 1px solid var(--line);
+        border-radius: 13px; padding: 15px;
+        transition: border-color 0.15s, background 0.15s;
+      }
+      .engine:hover { border-color: var(--text-3); }
+      .engine input { position: absolute; opacity: 0; width: 0; height: 0; }
+      .engine:has(input:checked) { border-color: var(--accent); background: var(--accent-weak); }
+      .engine:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .engine-top { display: flex; align-items: center; gap: 9px; }
+      .engine-radio {
+        width: 15px; height: 15px; border-radius: 50%; flex-shrink: 0;
+        border: 1.5px solid var(--text-3); position: relative;
+      }
+      .engine:has(input:checked) .engine-radio { border-color: var(--accent); }
+      .engine:has(input:checked) .engine-radio::after {
+        content: ""; position: absolute; inset: 3px;
+        border-radius: 50%; background: var(--accent);
+      }
+      .engine-name {
+        font-family: var(--font-display); font-weight: 600; font-size: 14px; color: var(--text);
+      }
+      .engine-tag {
+        margin-left: auto; font-family: var(--font-mono); font-size: 8.5px;
+        letter-spacing: 0.08em; padding: 3px 7px; border-radius: 999px; white-space: nowrap;
+      }
+      .engine-tag.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+      .engine-tag.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+      .engine-desc { font-size: 12px; color: var(--text-2); line-height: 1.5; margin-top: 9px; }
+
+      /* === CAMPOS === */
+      .field { margin-top: 15px; }
+      .field:first-child { margin-top: 0; }
+      .field > label {
+        display: block; font-size: 12.5px; font-weight: 500;
+        color: var(--text); margin-bottom: 7px;
+      }
+      .field .help { display: block; font-size: 11.5px; color: var(--text-3); margin-top: 6px; line-height: 1.5; }
+      .field .help.warn { color: var(--warn); }
+      .field .help a { color: var(--accent); }
+
+      input[type="text"], input[type="password"], input[type="number"], select {
+        width: 100%; background: var(--bg); color: var(--text);
+        border: 1px solid var(--line); border-radius: 9px;
+        padding: 10px 12px; font-size: 13px; font-family: var(--font-sans);
+        outline: none; transition: border-color 0.15s;
+      }
+      input[type="text"]:focus, input[type="password"]:focus,
+      input[type="number"]:focus, select:focus { border-color: var(--accent); }
+      input::placeholder { color: var(--text-3); }
+      .mono { font-family: var(--font-mono); font-size: 12.5px; }
+
+      select {
+        appearance: none; -webkit-appearance: none; cursor: pointer;
+        padding-right: 32px;
+        background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' fill='none' stroke='%2367717f' stroke-width='1.5'/></svg>");
+        background-repeat: no-repeat; background-position: right 12px center;
+      }
+
+      /* Os campos lado a lado precisam começar na mesma altura: sem zerar a margem,
+         só o primeiro ganha o `margin-top: 0` e o segundo desce 15px sozinho. */
+      .row { display: flex; gap: 10px; margin-top: 15px; align-items: start; }
+      .row > * { flex: 1; min-width: 0; }
+      .row .field { margin-top: 0; }
+      .row .shrink { flex: 0 0 130px; }
+
+      .key-row { display: flex; gap: 8px; }
+      .key-row input { flex: 1; min-width: 0; }
+      .ghost-btn {
+        flex-shrink: 0; padding: 0 13px; border-radius: 9px;
+        border: 1px solid var(--line); background: transparent; color: var(--text-2);
+        font-family: var(--font-sans); font-size: 12px; cursor: pointer;
+        transition: border-color 0.15s, color 0.15s;
+      }
+      .ghost-btn:hover { border-color: var(--accent); color: var(--text); }
+
+      [hidden] { display: none !important; }
+
+      /* === AVISO DE PRIVACIDADE === */
+      .notice {
+        display: flex; gap: 11px; align-items: flex-start;
+        border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line));
+        background: color-mix(in srgb, var(--warn) 8%, transparent);
+        border-radius: 11px; padding: 12px 13px; margin-top: 15px;
+      }
+      .notice .ic { color: var(--warn); font-size: 14px; line-height: 1.3; flex-shrink: 0; }
+      .notice .txt { font-size: 12px; color: var(--text-2); line-height: 1.55; }
+      .notice .txt strong { color: var(--text); font-weight: 600; }
+
+      /* === RODAPÉ === */
+      .footer {
+        display: flex; align-items: center; gap: 11px;
+        padding: 16px 24px; border-top: 1px solid var(--line);
+        background: var(--surface-2); position: sticky; bottom: 0;
+      }
+      .footer .status {
+        flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11px;
+        color: var(--text-3); line-height: 1.5;
+      }
+      .footer .status.ok { color: var(--ok); }
+      .footer .status.err { color: var(--rec); }
+      .footer .status.busy { color: var(--accent); }
+      button.primary {
+        padding: 10px 20px; border-radius: 10px; border: none;
+        font-family: var(--font-sans); font-size: 13px; font-weight: 600;
+        cursor: pointer; color: var(--accent-ink); background: var(--accent);
+        transition: filter 0.15s;
+      }
+      button.primary:hover:not(:disabled) { filter: brightness(1.08); }
+      button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
+      button.secondary {
+        padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line);
+        background: transparent; color: var(--text-2);
+        font-family: var(--font-sans); font-size: 13px; font-weight: 500; cursor: pointer;
+        transition: border-color 0.15s, color 0.15s;
+      }
+      button.secondary:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
+      button.secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+      @media (max-width: 640px) {
+        .engines { grid-template-columns: 1fr; }
+        .row { flex-direction: column; }
+        .row .shrink { flex: 1; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <div class="app">
+        <div class="appbar">
+          <span class="logo eq-logo" aria-hidden="true">
+            <span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="b4"></span><span class="b5"></span>
+          </span>
+          <div class="appbar-text">
+            <h1>Configurações</h1>
+            <div class="appbar-meta">MEET WHISPER</div>
+          </div>
+          <button id="theme-btn" class="theme-btn" type="button"></button>
+        </div>
+
+        <!-- MOTOR -->
+        <div class="section">
+          <div class="section-label">MOTOR DE TRANSCRIÇÃO</div>
+          <div class="section-desc">Onde o áudio da reunião é transcrito.</div>
+          <div class="engines">
+            <label class="engine">
+              <input type="radio" name="engine" value="local" id="engine-local" />
+              <div class="engine-top">
+                <span class="engine-radio" aria-hidden="true"></span>
+                <span class="engine-name">No seu computador</span>
+                <span class="engine-tag ok">NO-CLOUD</span>
+              </div>
+              <div class="engine-desc">
+                Whisper em WebGPU. O áudio não sai daqui e funciona offline.
+                Exige uma GPU boa.
+              </div>
+            </label>
+            <label class="engine">
+              <input type="radio" name="engine" value="api" id="engine-api" />
+              <div class="engine-top">
+                <span class="engine-radio" aria-hidden="true"></span>
+                <span class="engine-name">Numa API</span>
+                <span class="engine-tag warn">ENVIA O ÁUDIO</span>
+              </div>
+              <div class="engine-desc">
+                Mais rápido e roda em qualquer máquina. Cobra por minuto
+                transcrito.
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- LOCAL -->
+        <div class="section" id="local-section">
+          <div class="section-label">MODELO LOCAL</div>
+          <div class="section-desc">
+            Baixado do Hugging Face no primeiro uso e guardado no cache do navegador.
+          </div>
+
+          <div class="field">
+            <label for="model-select">Modelo</label>
+            <select id="model-select"></select>
+            <span class="help" id="model-note"></span>
+          </div>
+
+          <div class="field" id="model-custom-field" hidden>
+            <label for="model-custom">Repositório no Hugging Face</label>
+            <input type="text" id="model-custom" class="mono" placeholder="onnx-community/whisper-large-v3-turbo" spellcheck="false" />
+            <span class="help">
+              Precisa ter pesos em ONNX. Os modelos de
+              <span class="mono">onnx-community</span> funcionam.
+            </span>
+          </div>
+
+          <div class="field">
+            <label for="precision">Precisão</label>
+            <select id="precision"></select>
+            <span class="help" id="precision-note"></span>
+          </div>
+        </div>
+
+        <!-- API -->
+        <div class="section" id="api-section" hidden>
+          <div class="section-label">API DE TRANSCRIÇÃO</div>
+          <div class="section-desc">
+            Funciona com qualquer serviço compatível com a API da OpenAI —
+            Groq, Together, Azure, LM Studio, vLLM ou um servidor seu.
+          </div>
+
+          <div class="field">
+            <label for="provider">Serviço</label>
+            <select id="provider"></select>
+            <span class="help" id="provider-note"></span>
+          </div>
+
+          <div class="field">
+            <label for="base-url">URL da API</label>
+            <input type="text" id="base-url" class="mono" placeholder="https://api.openai.com/v1" spellcheck="false" />
+            <span class="help" id="endpoint-preview"></span>
+          </div>
+
+          <div class="field">
+            <label for="api-key">API key</label>
+            <div class="key-row">
+              <input type="password" id="api-key" class="mono" placeholder="sk-…" autocomplete="off" spellcheck="false" />
+              <button type="button" class="ghost-btn" id="key-toggle">Mostrar</button>
+            </div>
+            <span class="help">
+              Guardada só neste computador, fora da sincronização do Chrome.
+            </span>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="api-model">Modelo</label>
+              <input type="text" id="api-model" class="mono" list="api-model-options" placeholder="whisper-1" spellcheck="false" />
+              <datalist id="api-model-options"></datalist>
+              <span class="help" id="api-model-note"></span>
+            </div>
+            <div class="field shrink">
+              <label for="upload-limit">Limite por envio</label>
+              <input type="number" id="upload-limit" min="1" max="500" step="1" />
+              <span class="help">MB. Áudios maiores são divididos.</span>
+            </div>
+          </div>
+
+          <div class="notice">
+            <span class="ic" aria-hidden="true">▲</span>
+            <span class="txt">
+              <strong>O áudio da reunião é enviado para esse serviço</strong> — inclusive a
+              fala das outras pessoas. Confira a política de retenção de dados do provedor
+              antes de gravar assunto sensível.
+            </span>
+          </div>
+        </div>
+
+        <!-- IDIOMA -->
+        <div class="section">
+          <div class="section-label">IDIOMA</div>
+          <div class="section-desc">
+            Definir o idioma evita erros na detecção automática.
+          </div>
+          <div class="field">
+            <label for="language">Idioma da reunião</label>
+            <select id="language"></select>
+          </div>
+        </div>
+
+        <div class="footer">
+          <span class="status" id="status"></span>
+          <button type="button" class="secondary" id="test-btn" hidden>Testar conexão</button>
+          <button type="button" class="primary" id="save-btn">Salvar</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="dist/options.js"></script>
+  </body>
+</html>
