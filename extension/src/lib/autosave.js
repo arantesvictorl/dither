@@ -23,12 +23,16 @@ import { getSettings, downloadPath } from "./settings.js";
 // transcrição automática desligada — e ainda segurava o arquivo por minutos
 // enquanto o modelo rodava.
 
+// `deps` injetáveis, mesmo padrão do createRecordingState: em produção ninguém
+// passa nada; num teste entram fakes de settings e de chunks.
+
 /** O áudio da reunião, assim que a gravação para. */
-export async function autoSaveAudio(session, saveFile) {
-  const cfg = await config(saveFile, session);
+export async function autoSaveAudio(session, saveFile, deps = {}) {
+  const { loadSettings = getSettings, loadChunks = getChunkBlobs } = deps;
+  const cfg = await config(saveFile, session, loadSettings);
   if (!cfg?.audio) return;
 
-  const blobs = await getChunkBlobs(session.id).catch(() => []);
+  const blobs = await loadChunks(session.id).catch(() => []);
   if (blobs.length === 0) {
     console.warn("[meet-whisper] auto-save: sem áudio pra salvar");
     return;
@@ -38,8 +42,9 @@ export async function autoSaveAudio(session, saveFile) {
 }
 
 /** A transcrição, quando o motor termina (automático ou pedido à mão). */
-export async function autoSaveTranscript(session, transcript, saveFile) {
-  const cfg = await config(saveFile, session);
+export async function autoSaveTranscript(session, transcript, saveFile, deps = {}) {
+  const { loadSettings = getSettings } = deps;
+  const cfg = await config(saveFile, session, loadSettings);
   if (!cfg?.transcript) return;
 
   // `formatTranscript` lê `session.transcript` — que na sessão salva não mora
@@ -49,10 +54,10 @@ export async function autoSaveTranscript(session, transcript, saveFile) {
   await save(saveFile, blob, cfg, filenameFor(session, "txt"));
 }
 
-async function config(saveFile, session) {
+async function config(saveFile, session, loadSettings) {
   if (!session || typeof saveFile !== "function") return null;
   try {
-    const cfg = (await getSettings()).autoSave;
+    const cfg = (await loadSettings()).autoSave;
     return cfg.enabled ? cfg : null;
   } catch (err) {
     console.error("[meet-whisper] auto-save: não deu pra ler as configurações:", err);

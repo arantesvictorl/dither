@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   LOCAL, API, DEFAULT_MODEL,
   normalize, resolveApi, endpointOf, authHeadersFor, isoLanguage, problemsWith, isUsable, dtypeFor,
+  sanitizeFolder, downloadPath,
 } from "../src/lib/settings.js";
 
 test("normalize devolve os defaults quando não há nada salvo", () => {
@@ -125,4 +126,103 @@ test("problemsWith recusa uma URL sem esquema", () => {
 test("dtypeFor mantém fp16 + q4 como o padrão de sempre", () => {
   assert.deepEqual(dtypeFor("auto"), { encoder_model: "fp16", decoder_model_merged: "q4" });
   assert.deepEqual(dtypeFor("fp32"), { encoder_model: "fp32", decoder_model_merged: "fp32" });
+});
+
+// === Automação da gravação ===
+
+// O storage escrito por versões ANTERIORES a esses campos não pode mudar o
+// comportamento de quem atualizou: transcrever ao parar sempre foi o padrão, e
+// gravar sozinho nunca foi.
+test("autoTranscribe é true por padrão, inclusive pra storage antigo sem o campo", () => {
+  assert.equal(normalize().autoTranscribe, true);
+  assert.equal(normalize({ engine: LOCAL, language: "portuguese" }).autoTranscribe, true);
+  assert.equal(normalize({ autoTranscribe: false }).autoTranscribe, false);
+});
+
+test("autoStart é false por padrão — gravar sem pedir é opt-in", () => {
+  assert.equal(normalize().autoStart, false);
+  assert.equal(normalize({ engine: LOCAL }).autoStart, false);
+  assert.equal(normalize({ autoStart: true }).autoStart, true);
+});
+
+// === Salvamento automático ===
+
+test("autoSave é desligado por padrão, com a pasta padrão", () => {
+  const a = normalize().autoSave;
+  assert.equal(a.enabled, false);
+  assert.equal(a.folder, "MeetWhisper");
+  assert.equal(a.audio, true);
+  assert.equal(a.transcript, true);
+});
+
+// Ligado sem nenhum arquivo marcado seria um botão que não faz nada: o texto
+// (o barato, e o que se procura depois) volta sozinho.
+test("autoSave com os dois arquivos desmarcados religa a transcrição", () => {
+  const a = normalize({ autoSave: { enabled: true, audio: false, transcript: false } }).autoSave;
+  assert.equal(a.transcript, true);
+  assert.equal(a.audio, false);
+});
+
+test("autoSave respeita desmarcar só um dos dois", () => {
+  const soAudio = normalize({ autoSave: { audio: true, transcript: false } }).autoSave;
+  assert.equal(soAudio.audio, true);
+  assert.equal(soAudio.transcript, false);
+  const soTexto = normalize({ autoSave: { audio: false, transcript: true } }).autoSave;
+  assert.equal(soTexto.audio, false);
+  assert.equal(soTexto.transcript, true);
+});
+
+// === Pasta do salvamento ===
+// `downloads.download` recusa caminho absoluto e `..` — e recusa em SILÊNCIO (o
+// download falha inteiro). Sanear até uma subpasta válida é o que garante que a
+// gravação sai, mesmo quando o usuário digita um caminho do Windows.
+
+test("sanitizeFolder aceita subpastas normais", () => {
+  assert.equal(sanitizeFolder("MeetWhisper"), "MeetWhisper");
+  assert.equal(sanitizeFolder("Trabalho/Reuniões"), "Trabalho/Reuniões");
+  assert.equal(sanitizeFolder("com espaço e acento é ok"), "com espaço e acento é ok");
+});
+
+test("sanitizeFolder poda caminho absoluto e travessia", () => {
+  assert.equal(sanitizeFolder("/etc/passwd"), "etc/passwd");
+  assert.equal(sanitizeFolder("../../secret"), "secret");
+  assert.equal(sanitizeFolder(".."), "");
+  assert.equal(sanitizeFolder("a/../b"), "a/b");
+});
+
+test("sanitizeFolder converte caminho de Windows em subpasta", () => {
+  assert.equal(sanitizeFolder("C:\\Reuniões\\2026"), "C/Reuniões/2026");
+});
+
+test("sanitizeFolder remove os caracteres que quebram no Windows", () => {
+  assert.equal(sanitizeFolder("com:dois*pontos?"), "comdoispontos");
+  assert.equal(sanitizeFolder('aspas"e<setas>'), "aspasesetas");
+  // Ponto/espaço no fim do segmento quebram no Windows; ponto no início vira
+  // pasta oculta no Unix sem o usuário perceber.
+  assert.equal(sanitizeFolder(".hidden"), "hidden");
+  assert.equal(sanitizeFolder("trailing. "), "trailing");
+});
+
+test("sanitizeFolder colapsa separadores repetidos e vazios", () => {
+  assert.equal(sanitizeFolder("a//b///c"), "a/b/c");
+  assert.equal(sanitizeFolder("   "), "");
+  assert.equal(sanitizeFolder(""), "");
+  assert.equal(sanitizeFolder(null), "");
+});
+
+test("sanitizeFolder corta no separador ao estourar o limite — sem segmento pela metade", () => {
+  const longo = "Reuniões/" + "y".repeat(150);
+  assert.equal(sanitizeFolder(longo), "Reuniões");
+  const semSeparador = "x".repeat(200);
+  assert.equal(sanitizeFolder(semSeparador).length, 120);
+});
+
+test("downloadPath junta pasta e arquivo — e sem pasta vai direto pra Downloads", () => {
+  assert.equal(downloadPath("MeetWhisper", "a.webm"), "MeetWhisper/a.webm");
+  assert.equal(downloadPath("", "a.webm"), "a.webm");
+  assert.equal(downloadPath("../x", "a.webm"), "x/a.webm");
+});
+
+test("normalize saneia a pasta do autoSave ao entrar", () => {
+  assert.equal(normalize({ autoSave: { folder: "C:\\Reuniões" } }).autoSave.folder, "C/Reuniões");
 });
