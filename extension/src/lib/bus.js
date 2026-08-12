@@ -87,11 +87,12 @@ export function openPort(name, { onMessage, onDisconnect } = {}) {
   }
 }
 
-/** Envia pro content script de uma aba específica. Devolve null se a aba sumiu. */
-export async function callTab(tabId, type, payload = {}) {
+/** Envia pro content script de uma aba específica. Devolve null se a aba sumiu.
+ *  `target` opcional: a ponte de captura do Firefox atende num alvo próprio. */
+export async function callTab(tabId, type, payload = {}, target = CONTENT) {
   if (!alive() || tabId == null) return null;
   try {
-    return await chrome.tabs.sendMessage(tabId, { target: CONTENT, type, ...payload });
+    return await chrome.tabs.sendMessage(tabId, { target, type, ...payload });
   } catch (err) {
     seamFailed(`tab:${tabId}`, type, err);
     return null;
