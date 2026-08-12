@@ -2,23 +2,33 @@
 // object URL segura o blob inteiro na memória da página até ser revogado — num
 // viewer que fica aberto por horas, cada download de áudio sem revoke é uma
 // cópia da reunião presa na memória. Revoga quando o download termina (ou falha).
+//
+// Devolve uma Promise que resolve quando o arquivo terminou de ser escrito e
+// rejeita se o navegador interrompeu — é o que o salvamento automático usa pra
+// saber se de fato salvou. Quem só quer disparar (o botão do viewer) ignora.
 
 export function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
-  chrome.downloads
+  return chrome.downloads
     .download({ url, filename, saveAs: false })
-    .then((downloadId) => {
-      const listener = (delta) => {
-        if (delta.id !== downloadId || !delta.state) return;
-        if (delta.state.current === "complete" || delta.state.current === "interrupted") {
-          chrome.downloads.onChanged.removeListener(listener);
-          URL.revokeObjectURL(url);
-        }
-      };
-      chrome.downloads.onChanged.addListener(listener);
-    })
+    .then(
+      (downloadId) =>
+        new Promise((resolve, reject) => {
+          const listener = (delta) => {
+            if (delta.id !== downloadId || !delta.state) return;
+            const state = delta.state.current;
+            if (state !== "complete" && state !== "interrupted") return;
+            chrome.downloads.onChanged.removeListener(listener);
+            URL.revokeObjectURL(url);
+            if (state === "complete") resolve(downloadId);
+            else reject(new Error(delta.error?.current || "download interrompido"));
+          };
+          chrome.downloads.onChanged.addListener(listener);
+        })
+    )
     .catch((err) => {
       console.error("[meet-whisper] download falhou:", err);
       URL.revokeObjectURL(url);
+      throw err;
     });
 }

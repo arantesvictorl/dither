@@ -139,7 +139,52 @@ export const DEFAULTS = {
   language: "portuguese",
   local: { model: DEFAULT_MODEL, precision: "auto" },
   api: { provider: "openai", baseUrl: "", model: "", apiKey: "", uploadLimitMb: 24 },
+  autoSave: { enabled: false, folder: "MeetWhisper", audio: true, transcript: true },
 };
+
+// === Pasta do salvamento automático ===
+//
+// O destino é SEMPRE dentro da pasta de Downloads do navegador: `downloads.download`
+// só aceita caminho relativo a ela — caminho absoluto, `..` ou drive do Windows são
+// recusados pela API (o download falha inteiro, sem dizer por quê). Então a
+// "pasta escolhida" é uma subpasta, e o que chega aqui é higienizado até virar uma.
+//
+// Sanear em vez de rejeitar é decisão: o campo é livre e o usuário digita
+// "C:\Reuniões" ou "~/meet". Recusar salvar por isso perderia a gravação; podar
+// até um caminho válido salva no lugar mais próximo do que ele pediu.
+const MAX_FOLDER_LEN = 120;
+
+export function sanitizeFolder(raw) {
+  const parts = String(raw ?? "")
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((seg) =>
+      seg
+        // Reservados em Windows/macOS + controle. Deixa acento e espaço: são
+        // válidos nos três sistemas e é o que as pessoas de fato digitam.
+        .replace(/[<>:"|?*\u0000-\u001f]/g, "")
+        // Ponto/espaço no fim quebra no Windows; "." e ".." somem por aqui também.
+        .replace(/^[\s.]+|[\s.]+$/g, "")
+        .trim()
+    )
+    .filter(Boolean);
+  if (!parts.length) return "";
+  let out = parts.join("/");
+  // Estoura o limite: corta no último separador inteiro, pra não deixar segmento
+  // pela metade (um "Reuniõ" que ninguém pediu).
+  if (out.length > MAX_FOLDER_LEN) {
+    out = out.slice(0, MAX_FOLDER_LEN);
+    const cut = out.lastIndexOf("/");
+    out = cut > 0 ? out.slice(0, cut) : out;
+  }
+  return out.replace(/^[\s.]+|[\s.]+$/g, "");
+}
+
+/** O caminho final entregue ao `downloads.download` — relativo a Downloads. */
+export function downloadPath(folder, filename) {
+  const dir = sanitizeFolder(folder);
+  return dir ? `${dir}/${filename}` : filename;
+}
 
 // Um serviço pode aceitar mais (Groq no tier pago vai a 100 MB) ou muito menos
 // (um whisper.cpp atrás de um nginx com `client_max_body_size` de fábrica). Por
@@ -173,6 +218,20 @@ export function normalize(raw = {}) {
         ? Math.min(MAX_UPLOAD_MB, Math.max(MIN_UPLOAD_MB, Math.round(uploadMb)))
         : DEFAULTS.api.uploadLimitMb,
     },
+    autoSave: normalizeAutoSave(raw?.autoSave),
+  };
+}
+
+function normalizeAutoSave(raw = {}) {
+  const audio = Boolean(raw?.audio ?? DEFAULTS.autoSave.audio);
+  const transcript = Boolean(raw?.transcript ?? DEFAULTS.autoSave.transcript);
+  return {
+    enabled: Boolean(raw?.enabled),
+    folder: sanitizeFolder(raw?.folder ?? DEFAULTS.autoSave.folder),
+    audio,
+    // Ligado sem salvar nada seria um botão que não faz nada: desmarcando os
+    // dois, volta o texto — o arquivo barato e o que se procura depois.
+    transcript: !audio && !transcript ? true : transcript,
   };
 }
 

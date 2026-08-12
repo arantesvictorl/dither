@@ -312,6 +312,35 @@ serve(BACKGROUND, {
   transcriptionDone: () => onTranscriptionDone(),
   transcriptionFailed: (msg) => onTranscriptionFailed(msg.error),
 
+  // Salvamento automático vindo do offscreen (Chrome): o Blob URL é montado lá
+  // (service worker não tem createObjectURL) e o download acontece aqui. A
+  // resposta só sai quando o arquivo terminou — é ela que libera o revoke do URL.
+  saveFile: async (msg) => {
+    try {
+      const downloadId = await chrome.downloads.download({
+        url: msg.url,
+        filename: msg.filename,
+        saveAs: false,
+        conflictAction: "uniquify",
+      });
+      await new Promise((resolve, reject) => {
+        const listener = (delta) => {
+          if (delta.id !== downloadId || !delta.state) return;
+          const state = delta.state.current;
+          if (state !== "complete" && state !== "interrupted") return;
+          chrome.downloads.onChanged.removeListener(listener);
+          if (state === "complete") resolve();
+          else reject(new Error(delta.error?.current || "download interrompido"));
+        };
+        chrome.downloads.onChanged.addListener(listener);
+      });
+      return { ok: true };
+    } catch (err) {
+      console.error(`[meet-whisper] auto-save: download de ${msg.filename} falhou:`, err);
+      return { ok: false, error: String(err) };
+    }
+  },
+
   findMeetTab: () => findMeetTab(),
 });
 

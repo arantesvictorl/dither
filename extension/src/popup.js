@@ -486,7 +486,7 @@ async function handleAction(action, sid) {
       return;
     }
     const blob = new Blob([formatTranscript(session)], { type: "text/plain;charset=utf-8" });
-    downloadBlob(blob, filenameFor(session, "txt"));
+    downloadBlob(blob, filenameFor(session, "txt")).catch(() => {}); // já logado
   } else if (action === "download-audio") {
     const blobs = await getChunkBlobs(sid);
     if (!blobs.length) {
@@ -495,7 +495,7 @@ async function handleAction(action, sid) {
     }
     const session = await getSession(sid);
     const full = new Blob(blobs, { type: blobs[0].type || "audio/webm" });
-    downloadBlob(full, filenameFor(session, "webm"));
+    downloadBlob(full, filenameFor(session, "webm")).catch(() => {});
   } else if (action === "delete") {
     if (!confirm("Apagar essa sessão (áudio + transcrição)?")) return;
     await deleteSession(sid);

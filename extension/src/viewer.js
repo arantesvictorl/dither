@@ -347,7 +347,7 @@ function wireToolbarActions(session) {
   });
   $("download-txt").addEventListener("click", () => {
     const blob = new Blob([formatTranscript(session)], { type: "text/plain;charset=utf-8" });
-    downloadBlob(blob, filenameFor(session, "txt"));
+    downloadBlob(blob, filenameFor(session, "txt")).catch(() => {}); // já logado
   });
 }
 

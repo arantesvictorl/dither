@@ -105,6 +105,10 @@
       input::placeholder { color: var(--text-3); }
       .mono { font-family: var(--font-mono); font-size: 12.5px; }
 
+      .check { display: flex; align-items: center; gap: 9px; cursor: pointer; font-size: 13px; color: var(--text); }
+      .check input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; margin: 0; }
+      .checks { display: flex; gap: 20px; margin-top: 13px; flex-wrap: wrap; }
+
       select {
         appearance: none; -webkit-appearance: none; cursor: pointer;
         padding-right: 32px;
@@ -318,6 +322,45 @@
           <div class="field">
             <label for="language">Idioma da reunião</label>
             <select id="language"></select>
+          </div>
+        </div>
+
+        <!-- SALVAR AUTOMATICAMENTE -->
+        <div class="section">
+          <div class="section-label">SALVAR AUTOMATICAMENTE</div>
+          <div class="section-desc">
+            Ao terminar a transcrição, grava os arquivos em disco. As gravações
+            continuam guardadas no navegador de qualquer forma.
+          </div>
+
+          <div class="field">
+            <label class="check">
+              <input type="checkbox" id="autosave-enabled" />
+              <span>Salvar os arquivos ao final de cada reunião</span>
+            </label>
+          </div>
+
+          <div class="field" id="autosave-details" hidden>
+            <label for="autosave-folder">Pasta (dentro de Downloads)</label>
+            <input type="text" id="autosave-folder" class="mono" placeholder="MeetWhisper" spellcheck="false" />
+            <span class="help" id="autosave-preview"></span>
+            <span class="help">
+              O navegador só deixa gravar dentro da pasta de Downloads — dá pra
+              usar subpastas (<span class="mono">Trabalho/Reuniões</span>). Para
+              guardar em outro lugar do computador, aponte um atalho (link
+              simbólico) de dentro de Downloads para a pasta desejada.
+            </span>
+
+            <div class="checks">
+              <label class="check">
+                <input type="checkbox" id="autosave-transcript" />
+                <span>Transcrição (.txt)</span>
+              </label>
+              <label class="check">
+                <input type="checkbox" id="autosave-audio" />
+                <span>Áudio (.webm)</span>
+              </label>
+            </div>
           </div>
         </div>
 
