@@ -14,7 +14,9 @@ import { createEngine } from "../lib/engine.js";
 import { CAPTURE_BRIDGE, CAPTURE_PORT } from "./protocol.js";
 
 let handlers = {};
-let activePort = null; // o port da ponte da aba que está gravando (uma por vez)
+const portsByTab = new Map();
+let activeTabId = null;
+let activeSessionId = null;
 
 // Os eventos que no Chrome viajariam por mensagem viram chamadas diretas nos
 // handlers do background — mesmo vocabulário, sem seam.
@@ -23,7 +25,7 @@ const emit = (type, payload = {}) => {
     case "chunkAck":
       handlers.onChunkAck?.();
       try {
-        activePort?.postMessage({ type: "ack", index: payload.index });
+        portsByTab.get(activeTabId)?.postMessage({ type: "ack", index: payload.index });
       } catch {}
       break;
     case "modelProgress":
@@ -53,10 +55,13 @@ export default {
     handlers = h;
     chrome.runtime.onConnect.addListener((port) => {
       if (port.name !== CAPTURE_PORT) return;
+      const tabId = port.sender?.tab?.id;
+      if (tabId == null) return;
       console.log("[meet-whisper] capture: port da ponte conectado");
-      activePort = port;
+      portsByTab.set(tabId, port);
       port.onMessage.addListener((msg) => {
         if (msg?.type === "chunk") {
+          if (tabId !== activeTabId || msg.sessionId !== activeSessionId) return;
           // Primeiro chunk + um por minuto: prova de vida sem inundar o console.
           if (msg.index === 0 || msg.index % 12 === 0) {
             console.log(`[meet-whisper] capture: chunk ${msg.index} recebido (${msg.b64?.length ?? 0} chars b64)`);
@@ -71,7 +76,7 @@ export default {
       });
       port.onDisconnect.addListener(() => {
         console.log("[meet-whisper] capture: port da ponte desconectou");
-        if (activePort === port) activePort = null;
+        if (portsByTab.get(tabId) === port) portsByTab.delete(tabId);
       });
     });
   },
@@ -86,6 +91,8 @@ export default {
     // extensão, sem sentido dentro da página (deviceId é escopado por origem).
     // O probe grava o clone do track que o Meet transmite — que já é o device
     // certo por definição.
+    activeTabId = tabId;
+    activeSessionId = sessionId;
     sink.begin(sessionId);
     console.log(`[meet-whisper] capture: enviando start pra ponte na aba ${tabId}`);
     const res = await callTab(tabId, "start", {
@@ -96,6 +103,8 @@ export default {
     }, CAPTURE_BRIDGE);
     console.log("[meet-whisper] capture: resposta da ponte:", JSON.stringify(res));
     if (!res?.ok) {
+      activeTabId = null;
+      activeSessionId = null;
       // res null = a mensagem nem chegou (ponte não injetada? aba antiga?);
       // o aviso do seam com a causa exata já saiu no console via callTab.
       return { ok: false, error: res?.error || "aba do Meet não respondeu (recarregue a página do Meet)" };
@@ -113,6 +122,8 @@ export default {
     // chegou até a morte da aba já está no IndexedDB.
     await callTab(tabId, "stop", {}, CAPTURE_BRIDGE);
     await sink.drainAll();
+    activeTabId = null;
+    activeSessionId = null;
     return { ok: true };
   },
 
