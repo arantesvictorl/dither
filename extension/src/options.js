@@ -55,6 +55,8 @@ function fillSelects() {
 
 function toForm(s) {
   $(s.engine === API ? "engine-api" : "engine-local").checked = true;
+  $("auto-transcribe").checked = s.autoTranscribe;
+  $("auto-start").checked = s.autoStart;
 
   const known = LOCAL_MODELS.some((m) => m.id === s.local.model);
   $("model-select").value = known ? s.local.model : CUSTOM_MODEL;
@@ -82,6 +84,8 @@ function fromForm() {
   return normalize({
     engine: $("engine-api").checked ? API : LOCAL,
     language: $("language").value,
+    autoTranscribe: $("auto-transcribe").checked,
+    autoStart: $("auto-start").checked,
     local: {
       model: picked === CUSTOM_MODEL ? $("model-custom").value : picked,
       precision: $("precision").value,
@@ -222,6 +226,14 @@ async function onTest() {
 
 fillSelects();
 initThemeToggle($("theme-btn"));
+
+// A ressalva do Chrome é real e específica dele: `tabCapture` exige que a
+// extensão tenha sido invocada na aba, então o começo espontâneo costuma ser
+// recusado. No Firefox a captura acontece dentro da página e não há esse pedágio.
+$("auto-start-note").textContent =
+  MW_BROWSER === "firefox"
+    ? "A gravação começa uns segundos depois de você entrar na call. Parar na mão não faz ela recomeçar — a próxima reunião grava de novo."
+    : "O Chrome só deixa capturar o áudio de uma aba depois de um clique no ícone da extensão: sem esse clique, a gravação automática é recusada e vira um aviso. Funciona quando você já usou a extensão naquela aba.";
 
 for (const id of [
   "engine-local", "engine-api", "model-select", "precision", "provider",

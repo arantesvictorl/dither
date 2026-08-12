@@ -434,6 +434,11 @@ function renderSessions(sessions) {
       actions.push(`<a class="view" data-sid="${s.id}" data-action="view">Ver</a>`);
       actions.push(`<a data-sid="${s.id}" data-action="download-txt">.txt</a>`);
     }
+    // Parada = auto-transcrição desligada (ou o navegador fechou no meio);
+    // falhou = dá pra tentar de novo, útil depois de trocar modelo ou API.
+    if (s.status === STATUS.STOPPED || s.status === STATUS.FAILED) {
+      actions.push(`<a data-sid="${s.id}" data-action="transcribe">Transcrever</a>`);
+    }
     actions.push(`<a data-sid="${s.id}" data-action="download-audio">Áudio</a>`);
     actions.push(`<a class="danger" data-sid="${s.id}" data-action="delete">Apagar</a>`);
 
@@ -476,6 +481,18 @@ function statusBadge(s) {
 async function handleAction(action, sid) {
   if (action === "view") {
     chrome.tabs.create({ url: chrome.runtime.getURL(`viewer.html?sid=${encodeURIComponent(sid)}`) });
+  } else if (action === "transcribe") {
+    const blobs = await getChunkBlobs(sid);
+    if (!blobs.length) {
+      alert("Sem áudio gravado para transcrever.");
+      return;
+    }
+    const res = await call(BACKGROUND, "transcribe", { id: sid });
+    if (!res?.ok) {
+      alert(`Não deu pra transcrever: ${res?.error || "erro desconhecido"}`);
+      return;
+    }
+    refresh(); // a sessão vira "Transcrevendo" e o refresh periódico acompanha
   } else if (action === "download-txt") {
     const session = await getSession(sid);
     // O texto mora na store de transcripts desde a v2; o formatTranscript ainda

@@ -56,8 +56,20 @@ export default {
     return call(OFFSCREEN, "stop");
   },
 
-  transcribe(sessionId) {
+  // Pode ser chamada muito depois da gravação (transcrição manual, com o service
+  // worker já reiniciado): o offscreen daquela sessão não existe mais, então
+  // garante um antes de mandar — sem isso a mensagem cai no vazio.
+  async transcribe(sessionId) {
+    await ensureOffscreen();
     post(OFFSCREEN, "transcribe", { id: sessionId });
+  },
+
+  // Espera a resposta (ao contrário do transcribe): o offscreen do Chrome é
+  // descartado quando fica ocioso, e a gravação parada é justamente o momento
+  // em que ele fica — soltar sem esperar arriscaria matá-lo no meio do download.
+  async saveAudio(sessionId) {
+    await ensureOffscreen();
+    return call(OFFSCREEN, "saveAudio", { id: sessionId });
   },
 
   setMicMuted(muted) {

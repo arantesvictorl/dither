@@ -17,46 +17,56 @@ import { getChunkBlobs } from "./db.js";
 import { formatTranscript, filenameFor } from "./transcript.js";
 import { getSettings, downloadPath } from "./settings.js";
 
-export async function autoSaveSession(session, transcript, saveFile) {
-  if (!session || typeof saveFile !== "function") return;
+// Os dois arquivos saem em momentos DIFERENTES, e é de propósito: o áudio
+// existe quando a gravação para, o texto só quando a transcrição termina.
+// Amarrar os dois ao fim da transcrição fazia o áudio nunca ser salvo com a
+// transcrição automática desligada — e ainda segurava o arquivo por minutos
+// enquanto o modelo rodava.
 
-  let cfg;
-  try {
-    cfg = (await getSettings()).autoSave;
-  } catch (err) {
-    console.error("[meet-whisper] auto-save: não deu pra ler as configurações:", err);
+/** O áudio da reunião, assim que a gravação para. */
+export async function autoSaveAudio(session, saveFile) {
+  const cfg = await config(saveFile, session);
+  if (!cfg?.audio) return;
+
+  const blobs = await getChunkBlobs(session.id).catch(() => []);
+  if (blobs.length === 0) {
+    console.warn("[meet-whisper] auto-save: sem áudio pra salvar");
     return;
   }
-  if (!cfg.enabled) return;
-
-  const saved = [];
-  if (cfg.transcript) {
-    // `formatTranscript` lê `session.transcript` — que na sessão salva não mora
-    // mais (mudou pra store própria na v2 do banco), então vem por parâmetro.
-    const text = formatTranscript({ ...session, transcript });
-    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
-    if (await write(saveFile, blob, downloadPath(cfg.folder, filenameFor(session, "txt")))) saved.push("txt");
-  }
-
-  if (cfg.audio) {
-    const blobs = await getChunkBlobs(session.id).catch(() => []);
-    if (blobs.length === 0) {
-      console.warn("[meet-whisper] auto-save: sem áudio pra salvar");
-    } else {
-      const blob = new Blob(blobs, { type: blobs[0].type || "audio/webm" });
-      if (await write(saveFile, blob, downloadPath(cfg.folder, filenameFor(session, "webm")))) saved.push("webm");
-    }
-  }
-
-  if (saved.length) console.log(`[meet-whisper] auto-save: ${saved.join(" + ")} → ${cfg.folder || "(Downloads)"}`);
+  const blob = new Blob(blobs, { type: blobs[0].type || "audio/webm" });
+  await save(saveFile, blob, cfg, filenameFor(session, "webm"));
 }
 
-async function write(saveFile, blob, path) {
+/** A transcrição, quando o motor termina (automático ou pedido à mão). */
+export async function autoSaveTranscript(session, transcript, saveFile) {
+  const cfg = await config(saveFile, session);
+  if (!cfg?.transcript) return;
+
+  // `formatTranscript` lê `session.transcript` — que na sessão salva não mora
+  // mais (mudou pra store própria na v2 do banco), então vem por parâmetro.
+  const text = formatTranscript({ ...session, transcript });
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  await save(saveFile, blob, cfg, filenameFor(session, "txt"));
+}
+
+async function config(saveFile, session) {
+  if (!session || typeof saveFile !== "function") return null;
+  try {
+    const cfg = (await getSettings()).autoSave;
+    return cfg.enabled ? cfg : null;
+  } catch (err) {
+    console.error("[meet-whisper] auto-save: não deu pra ler as configurações:", err);
+    return null;
+  }
+}
+
+async function save(saveFile, blob, cfg, filename) {
+  const path = downloadPath(cfg.folder, filename);
   try {
     await saveFile(blob, path);
-    return true;
+    console.log(`[meet-whisper] auto-save: ${path}`);
   } catch (err) {
     console.error(`[meet-whisper] auto-save: falhou ao salvar ${path}:`, err);
-    return false;
   }
 }
+

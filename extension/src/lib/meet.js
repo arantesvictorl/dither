@@ -367,35 +367,47 @@ export function observeCaptions({ onEvent, doc = document, now = () => Date.now(
   // achar (o DOM pode demorar a ter o avatar); não muda no meio da call.
   let cachedSelf = null;
 
-  // Esconde a FAIXA de legendas sem tirá-la do DOM nem do render. Dois alvos:
+  // Esconde a FAIXA de legendas sem tirá-la do DOM nem do render. Três alvos, do
+  // que devolve espaço pro que só apaga pixel:
   //
-  //  1. O pai direto da região (via :has) — é a faixa inteira: o texto, o seletor
-  //     de idioma e os controles de aparência. `visibility` + altura/flex zerados,
-  //     e NÃO `display:none`: com display none o subtree deixa de ser renderizado,
-  //     e o que queremos é só sumir da tela E devolver o espaço pro vídeo —
-  //     `opacity` sozinho escondia os pixels mas o Meet continuava reservando a
-  //     faixa e encolhendo o vídeo.
-  //  2. A região sozinha, por opacity — fallback caso o Meet mude a estrutura e o
-  //     :has do pai não case mais.
+  //  1. O PAINEL de sobreposição que hospeda as legendas — o ancestral com
+  //     `data-priority`/`data-side`, que é como o Meet registra um painel no
+  //     sistema que insere recuo na área de vídeo. É a altura DELE (216px numa
+  //     call comum) que encolhe o vídeo, então é ele que precisa ir a zero;
+  //     esconder o pai direto da região não adianta, porque esse pai já nasce
+  //     com altura 0 e o espaço é reservado alguns níveis acima.
+  //     Alvo por atributo, não por classe: as classes do Meet são ofuscadas e
+  //     mudam sem aviso, `data-priority` sobreviveu a essas trocas.
+  //  2. O pai direto da região (via :has) — rede de segurança caso o painel
+  //     perca os atributos.
+  //  3. A região sozinha, por opacity — última linha, se a estrutura mudar de vez.
+  //
+  // `visibility` + altura zerada e NÃO `display:none`: com display none o subtree
+  // deixa de ser renderizado, e o que queremos é só sumir da tela E devolver o
+  // espaço — `opacity` sozinho escondia os pixels mas o Meet continuava
+  // reservando a faixa e encolhendo o vídeo.
   //
   // É uma <style> global, não estilo inline no elemento: vale ANTES de a região
   // existir (zero flash ao ligar) e sobrevive ao Meet recriar a região.
   const HIDE_STYLE_ID = "mw-captions-hide";
+  const ZERO_HEIGHT = `
+    visibility: hidden !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    max-height: 0 !important;
+    flex: 0 0 0px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    pointer-events: none !important;
+  `;
   function injectHide() {
     if (!hide || doc.getElementById(HIDE_STYLE_ID)) return;
     const style = doc.createElement("style");
     style.id = HIDE_STYLE_ID;
     style.textContent = `
-      div:has(> ${CAPTIONS_REGION_SELECTOR}) {
-        visibility: hidden !important;
-        height: 0 !important;
-        min-height: 0 !important;
-        flex: 0 0 0px !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        overflow: hidden !important;
-        pointer-events: none !important;
-      }
+      div[data-priority]:has(${CAPTIONS_REGION_SELECTOR}) { ${ZERO_HEIGHT} }
+      div:has(> ${CAPTIONS_REGION_SELECTOR}) { ${ZERO_HEIGHT} }
       ${CAPTIONS_REGION_SELECTOR} { opacity: 0 !important; pointer-events: none !important; }
     `;
     (doc.head || doc.documentElement).appendChild(style);

@@ -227,6 +227,18 @@
               </div>
             </label>
           </div>
+
+          <div class="field">
+            <label class="check">
+              <input type="checkbox" id="auto-transcribe" />
+              <span>Transcrever assim que a gravação terminar</span>
+            </label>
+            <span class="help">
+              Desligado, a reunião fica só gravada e você transcreve pelo popup
+              quando quiser — útil para não ocupar a máquina no meio do
+              expediente.
+            </span>
+          </div>
         </div>
 
         <!-- LOCAL -->
@@ -322,6 +334,19 @@
           <div class="field">
             <label for="language">Idioma da reunião</label>
             <select id="language"></select>
+          </div>
+        </div>
+
+        <!-- GRAVAÇÃO -->
+        <div class="section">
+          <div class="section-label">GRAVAÇÃO</div>
+          <div class="section-desc">Quando a gravação começa.</div>
+          <div class="field">
+            <label class="check">
+              <input type="checkbox" id="auto-start" />
+              <span>Gravar sozinho ao entrar numa reunião</span>
+            </label>
+            <span class="help" id="auto-start-note"></span>
           </div>
         </div>
 

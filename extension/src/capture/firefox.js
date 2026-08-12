@@ -138,6 +138,10 @@ export default {
     engine.runTranscription(sessionId); // roda solto, como o post() do Chrome
   },
 
+  saveAudio(sessionId) {
+    return engine.saveAudio(sessionId);
+  },
+
   /** O probe espelha o mudo da reunião direto na página (poll no track de
    *  envio) — não há nada a fazer deste lado. */
   setMicMuted() {},

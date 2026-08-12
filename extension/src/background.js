@@ -12,6 +12,7 @@ import capture from "mw-capture";
 import { beginRecord, markStopped, markFailed, createRecordingState } from "./lib/session.js";
 import { serve, callTab, BACKGROUND, HEARTBEAT_PORT } from "./lib/bus.js";
 import { isMeetingUrl } from "./lib/meet.js";
+import { getSettings } from "./lib/settings.js";
 
 // Backup do watchdog da Sessão: o setInterval dela morre com o service worker e
 // os heartbeats morrem com o content script. O alarm sobrevive aos dois.
@@ -30,6 +31,19 @@ let warmRequested = false;
 // probe via content script. Volátil de propósito: o heartbeat repõe em 1s
 // após restart do SW, e no pior caso a captura cai no fallback de sempre.
 const meetMicByTab = new Map();
+
+// Abas onde o início automático já teve sua vez nesta reunião — por tentativa
+// feita OU porque o usuário parou a gravação na mão. Sem isto, parar a gravação
+// no meio de uma reunião faria a extensão começar tudo de novo no tick seguinte,
+// e não haveria como parar de gravar sem sair da call. Some com a aba, ou quando
+// ela navega pra outra reunião.
+const autoStartDone = new Set();
+
+// Entrar na call e a captura estar pronta não são o mesmo instante: o Meet ainda
+// está negociando o WebRTC quando o "estou na reunião" chega. Gravar cedo demais
+// pega o começo sem as vozes remotas (elas entram no mix quando aparecem, mas os
+// primeiros segundos sairiam mudos).
+const AUTO_START_DELAY_MS = 2500;
 
 // Reidrata a Sessão após restart do service worker. Toda entrada espera isso
 // antes de decidir se está gravando.
@@ -115,23 +129,85 @@ async function stopRecording(reason = null) {
   if (!rec.isRecording()) return { ok: false };
   const tabId = rec.tabId();
   const sid = rec.end();
+  // Parou nesta reunião: o início automático não tenta de novo enquanto a aba
+  // não for pra outra call. Vale pro stop manual e pro automático.
+  if (tabId != null) autoStartDone.add(tabId);
   console.log(`[meet-whisper] stopRecording: sessão ${sid} (motivo=${reason ?? "manual"})`);
 
   stopBadgeLoop();
   chrome.alarms.clear(WATCHDOG_ALARM);
   await capture.stop(tabId);
-  console.log(`[meet-whisper] stopRecording: captura parada, iniciando transcrição`);
   await markStopped(sid, reason);
   callTab(tabId, "recordingStopped");
 
-  capture.transcribe(sid);
-  notify("Gravação parada", "Transcrição iniciada (rodando no browser).");
+  // O .webm sai aqui, não no fim da transcrição: é neste ponto que o áudio está
+  // completo, e amarrá-lo à transcrição deixava o arquivo sem sair quando ela
+  // está desligada. Só age se o salvamento automático estiver ligado.
+  await capture.saveAudio(sid).catch((e) => console.error("[meet-whisper] auto-save do áudio falhou:", e));
+
+  // Transcrever na hora é o padrão; desligado, a gravação fica esperando o
+  // usuário mandar transcrever pelo popup — o áudio já está salvo.
+  const { autoTranscribe } = await getSettings();
+  console.log(`[meet-whisper] stopRecording: captura parada (autoTranscribe=${autoTranscribe})`);
+  if (autoTranscribe) {
+    capture.transcribe(sid);
+    notify("Gravação parada", "Transcrição iniciada (rodando no browser).");
+  } else {
+    notify("Gravação parada", "Áudio salvo. Transcreva pelo popup quando quiser.");
+  }
   return { ok: true, sessionId: sid };
 }
 
 async function autoStop(title) {
   notify(title, "Gravação parada automaticamente.");
   return stopRecording("auto").catch((e) => console.error("[meet-whisper] auto-stop failed:", e));
+}
+
+// === Início automático ===
+// Entrou numa reunião e a opção está ligada: grava sem pedir clique.
+//
+// No Chrome isso esbarra numa regra do navegador: `tabCapture` exige que a
+// extensão tenha sido "invocada" naquela aba (clique no ícone ou atalho), então
+// um começo espontâneo costuma ser recusado. A tentativa acontece do mesmo
+// jeito — quando o usuário já clicou no ícone naquela aba, ela passa —, e o que
+// falha vira o aviso de sempre em vez de uma sessão quebrada: `capture.prepare`
+// estoura ANTES de qualquer registro ser criado.
+async function maybeAutoStart(tabId) {
+  if (tabId == null || autoStartDone.has(tabId) || rec.isRecording()) return;
+
+  let autoStart = false;
+  try {
+    ({ autoStart } = await getSettings());
+  } catch {}
+  if (!autoStart) return;
+  autoStartDone.add(tabId);
+
+  await new Promise((r) => setTimeout(r, AUTO_START_DELAY_MS));
+  // A espera é longa o bastante pra reunião ter acabado, a aba ter sumido ou o
+  // usuário ter começado a gravar na mão.
+  if (rec.isRecording()) return;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || !isMeetingUrl(tab.url)) return;
+
+  console.log(`[meet-whisper] início automático: gravando a aba ${tabId}`);
+  const { captureMic = true, micDeviceId = null } = await chrome.storage.local.get(["captureMic", "micDeviceId"]);
+  const res = await startRecording(tabId, tab.url, captureMic, micDeviceId).catch((e) => ({
+    ok: false,
+    error: String(e?.message || e),
+  }));
+  if (res.ok) return;
+
+  console.warn(`[meet-whisper] início automático falhou: ${res.error}`);
+  // A recusa do tabCapture tem um texto próprio e uma saída própria (clicar no
+  // ícone), então merece um aviso que diz isso em vez do erro cru.
+  const needsGesture = /has not been invoked|invoked for the current page/i.test(res.error || "");
+  notify(
+    "Meet Whisper",
+    needsGesture
+      ? "O navegador exige um clique para gravar esta aba — clique no ícone da extensão."
+      : `Não deu pra iniciar sozinho: ${res.error || "erro desconhecido"}`
+  );
+  startReadyBadge();
 }
 
 async function findMeetTab() {
@@ -270,6 +346,20 @@ serve(BACKGROUND, {
     return stopRecording("manual");
   },
 
+  // Transcrição pedida à mão pelo popup: sessão que ficou parada (auto-transcrição
+  // desligada) ou que falhou e vai tentar de novo. Não espera terminar — quem
+  // acompanha é o status da sessão, como no fluxo automático.
+  transcribe: async (msg) => {
+    await restored();
+    if (!msg.id) return { ok: false, error: "sessão não informada" };
+    if (rec.isRecording() && rec.sessionId() === msg.id) {
+      return { ok: false, error: "essa gravação ainda está em andamento" };
+    }
+    console.log(`[meet-whisper] transcrição manual pedida: sessão ${msg.id}`);
+    await capture.transcribe(msg.id);
+    return { ok: true };
+  },
+
   status: async () => {
     await restored();
     return { ...rec.snapshot(), modelProgress };
@@ -360,6 +450,7 @@ chrome.runtime.onConnect.addListener((port) => {
     if (hb.firstInCall) {
       warmUp();
       startReadyBadge();
+      maybeAutoStart(tabId); // solto: o heartbeat não espera a gravação começar
     }
     try {
       port.postMessage({ recording: hb.recording, anyRecording: hb.anyRecording, shortcut });
@@ -403,6 +494,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   const wasRecording = rec.isRecordingTab(tabId);
   rec.forgetTab(tabId);
   meetMicByTab.delete(tabId);
+  autoStartDone.delete(tabId);
   if (wasRecording) await autoStop("Aba do Meet fechada");
 });
 
@@ -413,6 +505,9 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   await restored();
   const leftMeeting = rec.isRecordingTab(tabId) && !isMeetingUrl(changeInfo.url);
   rec.forgetTab(tabId);
+  // Outra URL é outra reunião (ou o fim desta): o início automático volta a
+  // valer nesta aba — é assim que a segunda call do dia grava sozinha também.
+  autoStartDone.delete(tabId);
   if (leftMeeting) await autoStop("Saiu da reunião");
 });
 

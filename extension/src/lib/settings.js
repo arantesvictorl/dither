@@ -137,6 +137,14 @@ export function providerById(id) {
 export const DEFAULTS = {
   engine: LOCAL,
   language: "portuguese",
+  // Transcrever ao parar é o comportamento de sempre — desligar é pra quem quer
+  // gravar agora e transcrever depois (máquina ocupada, várias reuniões
+  // seguidas, ou pra não gastar API sem revisar antes). A gravação fica salva
+  // de qualquer jeito, e o popup transcreve quando o usuário mandar.
+  autoTranscribe: true,
+  // Gravar sozinho ao entrar na reunião. Desligado por padrão: gravar sem
+  // ninguém ter pedido é o tipo de surpresa que ninguém quer numa reunião.
+  autoStart: false,
   local: { model: DEFAULT_MODEL, precision: "auto" },
   api: { provider: "openai", baseUrl: "", model: "", apiKey: "", uploadLimitMb: 24 },
   autoSave: { enabled: false, folder: "MeetWhisper", audio: true, transcript: true },
@@ -203,6 +211,8 @@ export function normalize(raw = {}) {
   return {
     engine,
     language: String(raw?.language || DEFAULTS.language).trim() || DEFAULTS.language,
+    autoTranscribe: Boolean(raw?.autoTranscribe ?? DEFAULTS.autoTranscribe),
+    autoStart: Boolean(raw?.autoStart ?? DEFAULTS.autoStart),
     local: {
       model: String(raw?.local?.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL,
       precision: PRECISIONS.some((p) => p.id === raw?.local?.precision) ? raw.local.precision : "auto",

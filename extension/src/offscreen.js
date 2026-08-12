@@ -168,6 +168,7 @@ serve(OFFSCREEN, {
   transcribe: (msg) => {
     engine.runTranscription(msg.id); // roda solto: a resposta não espera a transcrição
   },
+  saveAudio: (msg) => engine.saveAudio(msg.id),
   appendSpeakers: (msg) => appendSpeakers(msg.sessionId, msg.events),
   warmModel: () => engine.warmModel(),
 });

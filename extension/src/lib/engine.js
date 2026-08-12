@@ -12,7 +12,7 @@ import { transcribeViaApi } from "./stt-api.js";
 import { attachSpeakers } from "./align.js";
 import { markTranscribing, markTranscribed, markFailed } from "./session.js";
 import { API, getSettings, resolveApi } from "./settings.js";
-import { autoSaveSession } from "./autosave.js";
+import { autoSaveAudio, autoSaveTranscript } from "./autosave.js";
 
 export const CHUNK_MS = 5000;
 
@@ -107,7 +107,8 @@ export function createEngine({ emit, saveFile = null }) {
       emit("transcriptionDone", { id: sid });
       // Depois de marcar pronto, nunca antes: o arquivo em Downloads é cópia do
       // que já está salvo, e falha nele não pode desfazer nem atrasar a sessão.
-      await autoSaveSession(session, aligned, saveFile);
+      // O áudio não sai aqui — ele já foi salvo quando a gravação parou.
+      await autoSaveTranscript(session, aligned, saveFile);
     } catch (err) {
       console.error("[meet-whisper] transcription failed:", err);
       await markFailed(sid, err);
@@ -124,5 +125,13 @@ export function createEngine({ emit, saveFile = null }) {
     ensureModel(settings.local).catch((e) => console.error("[meet-whisper] model warm error:", e));
   }
 
-  return { runTranscription, warmModel };
+  // Chamado quando a gravação para, antes (e independente) de qualquer
+  // transcrição: é o que garante o .webm em disco mesmo com a transcrição
+  // automática desligada.
+  async function saveAudio(sid) {
+    const session = await getSession(sid);
+    if (session) await autoSaveAudio(session, saveFile);
+  }
+
+  return { runTranscription, warmModel, saveAudio };
 }
