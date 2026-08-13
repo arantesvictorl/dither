@@ -1,6 +1,7 @@
 import { getSession, getTranscript, getChunkBlobs } from "./lib/db.js";
 import { formatTranscript, filenameFor, fmtClock, segmentSpeakers, speakerLabel, resolveSpeakers, TURN_GAP_SEC } from "./lib/transcript.js";
 import { downloadBlob } from "./lib/download.js";
+import { getSettings, downloadPath } from "./lib/settings.js";
 import { initThemeToggle } from "./lib/theme.js";
 
 const $ = (id) => document.getElementById(id);
@@ -345,9 +346,11 @@ function wireToolbarActions(session) {
     $("copy").textContent = "Copiado!";
     setTimeout(() => ($("copy").textContent = "Copiar"), 1500);
   });
-  $("download-txt").addEventListener("click", () => {
+  $("download-txt").addEventListener("click", async () => {
     const blob = new Blob([formatTranscript(session)], { type: "text/plain;charset=utf-8" });
-    downloadBlob(blob, filenameFor(session, "txt")).catch(() => {}); // já logado
+    // A pasta das reuniões vale pros downloads manuais também (issue #1).
+    const { autoSave } = await getSettings();
+    downloadBlob(blob, downloadPath(autoSave.folder, filenameFor(session, "txt"))).catch(() => {}); // já logado
   });
 }
 
@@ -364,8 +367,13 @@ async function wireAudio(session) {
   player.src = URL.createObjectURL(audioBlob);
   bar.hidden = false;
 
-  $("download-audio").addEventListener("click", () => {
-    chrome.downloads.download({ url: player.src, filename: filenameFor(session, "webm"), saveAs: false });
+  $("download-audio").addEventListener("click", async () => {
+    const { autoSave } = await getSettings();
+    chrome.downloads.download({
+      url: player.src,
+      filename: downloadPath(autoSave.folder, filenameFor(session, "webm")),
+      saveAs: false,
+    });
   });
 
   $("total").textContent = fmtClock(TOTAL);

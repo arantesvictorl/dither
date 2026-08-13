@@ -5,7 +5,7 @@ import { STATUS } from "./lib/session.js";
 import { initThemeToggle } from "./lib/theme.js";
 import { listMics, permissionState, ensurePermission } from "./lib/mic.js";
 import { call, BACKGROUND } from "./lib/bus.js";
-import { API, getSettings, onSettingsChanged, resolveApi, isUsable } from "./lib/settings.js";
+import { API, getSettings, onSettingsChanged, resolveApi, isUsable, downloadPath } from "./lib/settings.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -503,7 +503,10 @@ async function handleAction(action, sid) {
       return;
     }
     const blob = new Blob([formatTranscript(session)], { type: "text/plain;charset=utf-8" });
-    downloadBlob(blob, filenameFor(session, "txt")).catch(() => {}); // já logado
+    // A pasta das reuniões vale pros downloads manuais também — é ela que evita
+    // os arquivos misturados no meio dos outros downloads (issue #1).
+    const { autoSave } = await getSettings();
+    downloadBlob(blob, downloadPath(autoSave.folder, filenameFor(session, "txt"))).catch(() => {}); // já logado
   } else if (action === "download-audio") {
     const blobs = await getChunkBlobs(sid);
     if (!blobs.length) {
@@ -512,7 +515,8 @@ async function handleAction(action, sid) {
     }
     const session = await getSession(sid);
     const full = new Blob(blobs, { type: blobs[0].type || "audio/webm" });
-    downloadBlob(full, filenameFor(session, "webm")).catch(() => {});
+    const { autoSave } = await getSettings();
+    downloadBlob(full, downloadPath(autoSave.folder, filenameFor(session, "webm"))).catch(() => {});
   } else if (action === "delete") {
     if (!confirm("Apagar essa sessão (áudio + transcrição)?")) return;
     await deleteSession(sid);

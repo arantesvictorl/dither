@@ -350,32 +350,36 @@
           </div>
         </div>
 
-        <!-- SALVAR AUTOMATICAMENTE -->
+        <!-- ARQUIVOS -->
         <div class="section">
-          <div class="section-label">SALVAR AUTOMATICAMENTE</div>
+          <div class="section-label">ARQUIVOS</div>
           <div class="section-desc">
-            Ao terminar a transcrição, grava os arquivos em disco. As gravações
-            continuam guardadas no navegador de qualquer forma.
+            Onde as reuniões são salvas — nos botões de download e no salvamento
+            automático. As gravações continuam guardadas no navegador de
+            qualquer forma.
           </div>
 
           <div class="field">
-            <label class="check">
-              <input type="checkbox" id="autosave-enabled" />
-              <span>Salvar os arquivos ao final de cada reunião</span>
-            </label>
-          </div>
-
-          <div class="field" id="autosave-details" hidden>
-            <label for="autosave-folder">Pasta (dentro de Downloads)</label>
+            <label for="autosave-folder">Pasta das reuniões (dentro de Downloads)</label>
             <input type="text" id="autosave-folder" class="mono" placeholder="MeetWhisper" spellcheck="false" />
             <span class="help" id="autosave-preview"></span>
             <span class="help">
               O navegador só deixa gravar dentro da pasta de Downloads — dá pra
               usar subpastas (<span class="mono">Trabalho/Reuniões</span>). Para
               guardar em outro lugar do computador, aponte um atalho (link
-              simbólico) de dentro de Downloads para a pasta desejada.
+              simbólico) de dentro de Downloads para a pasta desejada. Vazio =
+              direto em Downloads.
             </span>
+          </div>
 
+          <div class="field">
+            <label class="check">
+              <input type="checkbox" id="autosave-enabled" />
+              <span>Salvar os arquivos sozinho ao final de cada reunião</span>
+            </label>
+          </div>
+
+          <div class="field" id="autosave-details" hidden>
             <div class="checks">
               <label class="check">
                 <input type="checkbox" id="autosave-transcript" />

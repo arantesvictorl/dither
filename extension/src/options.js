@@ -138,14 +138,11 @@ function render() {
   const url = endpointOf($("base-url").value || preset.baseUrl);
   $("endpoint-preview").textContent = url ? `Endpoint: POST ${url}` : "";
 
-  const autoSaveOn = $("autosave-enabled").checked;
-  $("autosave-details").hidden = !autoSaveOn;
-  if (autoSaveOn) {
-    // O campo é livre e a pasta é saneada na hora de salvar ("C:\x" vira "x"):
-    // mostrar o caminho final evita a surpresa de procurar arquivo onde não está.
-    const folder = sanitizeFolder($("autosave-folder").value);
-    $("autosave-preview").textContent = `Salva em: Downloads/${downloadPath(folder, "2026-08-12_14h30_Reuniao.txt")}`;
-  }
+  $("autosave-details").hidden = !$("autosave-enabled").checked;
+  // O campo é livre e a pasta é saneada na hora de salvar ("C:\x" vira "x"):
+  // mostrar o caminho final evita a surpresa de procurar arquivo onde não está.
+  const folder = sanitizeFolder($("autosave-folder").value);
+  $("autosave-preview").textContent = `Salva em: Downloads/${downloadPath(folder, "2026-08-12_14h30_Reuniao.txt")}`;
 }
 
 // === Permissão de host ===

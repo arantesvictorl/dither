@@ -243,13 +243,16 @@ async function maybeAutoStart(tabId) {
   if (res.ok) return;
 
   console.warn(`[meet-whisper] início automático falhou: ${res.error}`);
-  // A recusa do tabCapture tem um texto próprio e uma saída própria (clicar no
-  // ícone), então merece um aviso que diz isso em vez do erro cru.
+  // A recusa do tabCapture tem um texto próprio e uma saída própria (um gesto),
+  // então merece um aviso que diz isso em vez do erro cru — com o atalho no
+  // centro da mensagem: é o gesto único que falta, e o modelo já está quente
+  // (o warmUp roda na entrada da call), então o clique inicia sem latência.
   const needsGesture = /has not been invoked|invoked for the current page/i.test(res.error || "");
+  const gesture = shortcut ? `use ${shortcut} ou clique no ícone da extensão` : "clique no ícone da extensão";
   notify(
-    "Meet Whisper",
+    "Pronto pra gravar",
     needsGesture
-      ? "O navegador exige um clique para gravar esta aba — clique no ícone da extensão."
+      ? `O navegador exige um gesto seu para gravar esta aba — ${gesture}.`
       : `Não deu pra iniciar sozinho: ${res.error || "erro desconhecido"}`
   );
   startReadyBadge();
