@@ -37,7 +37,28 @@ const meetMicByTab = new Map();
 // no meio de uma reunião faria a extensão começar tudo de novo no tick seguinte,
 // e não haveria como parar de gravar sem sair da call. Some com a aba, ou quando
 // ela navega pra outra reunião.
+//
+// Espelhado em storage.session: só na memória, o SW ser suspenso no meio da
+// reunião apagaria o guard, o heartbeat seguinte viraria "primeira entrada na
+// call" e a gravação que o usuário parou de propósito recomeçaria sozinha. Os
+// eventos que LIMPAM (aba fechou, navegou) acordam o SW por listener, então o
+// espelho não fica órfão.
 const autoStartDone = new Set();
+const AUTO_START_DONE_KEY = "autoStartDone";
+
+function persistAutoStartDone() {
+  chrome.storage.session.set({ [AUTO_START_DONE_KEY]: [...autoStartDone] }).catch(() => {});
+}
+
+function markAutoStartDone(tabId) {
+  if (tabId == null) return;
+  autoStartDone.add(tabId);
+  persistAutoStartDone();
+}
+
+function clearAutoStartDone(tabId) {
+  if (autoStartDone.delete(tabId)) persistAutoStartDone();
+}
 
 // Entrar na call e a captura estar pronta não são o mesmo instante: o Meet ainda
 // está negociando o WebRTC quando o "estou na reunião" chega. Gravar cedo demais
@@ -66,6 +87,10 @@ function restored() {
         if (savedProgress) modelProgress = savedProgress;
       } catch {}
       try {
+        const { [AUTO_START_DONE_KEY]: savedDone } = await chrome.storage.session.get(AUTO_START_DONE_KEY);
+        for (const tabId of savedDone || []) autoStartDone.add(tabId);
+      } catch {}
+      try {
         const commands = await chrome.commands.getAll();
         shortcut = commands.find((c) => c.name === "toggle-recording")?.shortcut || "";
       } catch {}
@@ -82,7 +107,25 @@ function warmUp() {
   Promise.resolve(capture.warm()).catch(() => {});
 }
 
+// Um início de cada vez, do prepare ao capture.start. O corpo tem vários
+// `await` entre o `isRecording()` e o `rec.begin()`: duas entradas quase juntas
+// (duas abas com início automático, ou automático + clique) passariam AMBAS
+// pela checagem antes de a primeira registrar a sessão — duas capturas vivas e
+// um estado de gravação só, sobrescrito. O lock vale pra toda entrada: popup,
+// atalho e início automático.
+let startInFlight = null;
+
 async function startRecording(tabId, meetUrl, captureMic = true, micDeviceId = null) {
+  if (startInFlight) return { ok: false, error: "outra gravação já está sendo iniciada" };
+  startInFlight = doStartRecording(tabId, meetUrl, captureMic, micDeviceId);
+  try {
+    return await startInFlight;
+  } finally {
+    startInFlight = null;
+  }
+}
+
+async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
   console.log(`[meet-whisper] startRecording: tab=${tabId} captureMic=${captureMic} mic=${micDeviceId ?? "(auto)"}`);
   if (rec.isRecording()) return { ok: false, error: "já gravando" };
   if (tabId == null) return { ok: false, error: "aba do Meet não encontrada" };
@@ -131,7 +174,7 @@ async function stopRecording(reason = null) {
   const sid = rec.end();
   // Parou nesta reunião: o início automático não tenta de novo enquanto a aba
   // não for pra outra call. Vale pro stop manual e pro automático.
-  if (tabId != null) autoStartDone.add(tabId);
+  markAutoStartDone(tabId);
   console.log(`[meet-whisper] stopRecording: sessão ${sid} (motivo=${reason ?? "manual"})`);
 
   stopBadgeLoop();
@@ -180,12 +223,14 @@ async function maybeAutoStart(tabId) {
     ({ autoStart } = await getSettings());
   } catch {}
   if (!autoStart) return;
-  autoStartDone.add(tabId);
+  markAutoStartDone(tabId);
 
   await new Promise((r) => setTimeout(r, AUTO_START_DELAY_MS));
   // A espera é longa o bastante pra reunião ter acabado, a aba ter sumido ou o
-  // usuário ter começado a gravar na mão.
-  if (rec.isRecording()) return;
+  // usuário ter começado a gravar na mão. `startInFlight` cobre a fresta que o
+  // isRecording() não vê: outro início (manual ou de outra aba) no meio do
+  // caminho — aí este desiste em silêncio, sem toast de erro pra ninguém.
+  if (rec.isRecording() || startInFlight) return;
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!tab || !isMeetingUrl(tab.url)) return;
 
@@ -494,7 +539,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   const wasRecording = rec.isRecordingTab(tabId);
   rec.forgetTab(tabId);
   meetMicByTab.delete(tabId);
-  autoStartDone.delete(tabId);
+  clearAutoStartDone(tabId);
   if (wasRecording) await autoStop("Aba do Meet fechada");
 });
 
@@ -507,7 +552,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   rec.forgetTab(tabId);
   // Outra URL é outra reunião (ou o fim desta): o início automático volta a
   // valer nesta aba — é assim que a segunda call do dia grava sozinha também.
-  autoStartDone.delete(tabId);
+  clearAutoStartDone(tabId);
   if (leftMeeting) await autoStop("Saiu da reunião");
 });
 
