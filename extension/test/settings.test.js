@@ -145,6 +145,14 @@ test("autoStart é false por padrão — gravar sem pedir é opt-in", () => {
   assert.equal(normalize({ autoStart: true }).autoStart, true);
 });
 
+// O aviso na página sempre disse "clique no ícone pra gravar" — o default true
+// é o que torna isso verdade. Storage antigo sem o campo também liga.
+test("oneClickStart é true por padrão, inclusive pra storage antigo", () => {
+  assert.equal(normalize().oneClickStart, true);
+  assert.equal(normalize({ engine: LOCAL }).oneClickStart, true);
+  assert.equal(normalize({ oneClickStart: false }).oneClickStart, false);
+});
+
 // === Salvamento automático ===
 
 test("autoSave é desligado por padrão, com a pasta padrão", () => {
