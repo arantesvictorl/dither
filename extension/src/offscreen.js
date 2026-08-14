@@ -4,7 +4,7 @@
 // Firefox — aqui mora só a captura.
 
 import { appendSpeakers, updateSession } from "./lib/db.js";
-import { openMic } from "./lib/mic.js";
+import { openMic, permissionState } from "./lib/mic.js";
 import { serve, call, post, BACKGROUND, OFFSCREEN } from "./lib/bus.js";
 import { markAudioStarted } from "./lib/session.js";
 import { createChunkSink } from "./lib/chunk-sink.js";
@@ -171,4 +171,5 @@ serve(OFFSCREEN, {
   saveAudio: (msg) => engine.saveAudio(msg.id),
   appendSpeakers: (msg) => appendSpeakers(msg.sessionId, msg.events),
   warmModel: () => engine.warmModel(),
+  micPermission: async () => ({ ok: true, state: await permissionState() }),
 });
