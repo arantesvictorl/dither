@@ -5,14 +5,28 @@
 
 import { appendSpeakers, updateSession } from "./lib/db.js";
 import { openMic } from "./lib/mic.js";
-import { serve, post, BACKGROUND, OFFSCREEN } from "./lib/bus.js";
+import { serve, call, post, BACKGROUND, OFFSCREEN } from "./lib/bus.js";
 import { markAudioStarted } from "./lib/session.js";
 import { createChunkSink } from "./lib/chunk-sink.js";
 import { createEngine, CHUNK_MS } from "./lib/engine.js";
 
 const emit = (type, payload = {}) => post(BACKGROUND, type, payload);
 const sink = createChunkSink({ emit });
-const engine = createEngine({ emit });
+
+// O download do salvamento automático: o Blob URL nasce aqui (service worker não
+// tem URL.createObjectURL) e quem chama `downloads.download` é o background. O
+// revoke espera a resposta — soltar o URL antes derrubaria o download no meio.
+async function saveFile(blob, path) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const res = await call(BACKGROUND, "saveFile", { url, filename: path });
+    if (!res?.ok) throw new Error(res?.error || "o background não conseguiu baixar");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const engine = createEngine({ emit, saveFile });
 
 let mediaRecorder = null;
 let tabStream = null;
@@ -154,6 +168,7 @@ serve(OFFSCREEN, {
   transcribe: (msg) => {
     engine.runTranscription(msg.id); // roda solto: a resposta não espera a transcrição
   },
+  saveAudio: (msg) => engine.saveAudio(msg.id),
   appendSpeakers: (msg) => appendSpeakers(msg.sessionId, msg.events),
   warmModel: () => engine.warmModel(),
 });

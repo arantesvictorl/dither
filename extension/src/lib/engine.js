@@ -12,6 +12,7 @@ import { transcribeViaApi } from "./stt-api.js";
 import { attachSpeakers } from "./align.js";
 import { markTranscribing, markTranscribed, markFailed } from "./session.js";
 import { API, getSettings, resolveApi } from "./settings.js";
+import { autoSaveAudio, autoSaveTranscript } from "./autosave.js";
 
 export const CHUNK_MS = 5000;
 
@@ -29,7 +30,11 @@ async function audioClockOf(sid, session) {
   return session?.startedAt || Date.now();
 }
 
-export function createEngine({ emit }) {
+// `saveFile(blob, path)` é injetado porque escrever em disco não é a mesma coisa
+// nos dois navegadores: no Firefox o próprio background baixa; no Chrome o
+// service worker não monta Blob URL, então quem tem DOM (o offscreen) monta e o
+// download acontece do outro lado do bus. O motor só sabe que existe um jeito.
+export function createEngine({ emit, saveFile = null }) {
   onProgress((p) => emit("modelProgress", { progress: p }));
 
   // O motor de transcrição, escolhido nas Configurações. Os dois devolvem o MESMO
@@ -100,6 +105,10 @@ export function createEngine({ emit }) {
 
       await markTranscribed(sid, aligned);
       emit("transcriptionDone", { id: sid });
+      // Depois de marcar pronto, nunca antes: o arquivo em Downloads é cópia do
+      // que já está salvo, e falha nele não pode desfazer nem atrasar a sessão.
+      // O áudio não sai aqui — ele já foi salvo quando a gravação parou.
+      await autoSaveTranscript(session, aligned, saveFile);
     } catch (err) {
       console.error("[meet-whisper] transcription failed:", err);
       await markFailed(sid, err);
@@ -116,5 +125,13 @@ export function createEngine({ emit }) {
     ensureModel(settings.local).catch((e) => console.error("[meet-whisper] model warm error:", e));
   }
 
-  return { runTranscription, warmModel };
+  // Chamado quando a gravação para, antes (e independente) de qualquer
+  // transcrição: é o que garante o .webm em disco mesmo com a transcrição
+  // automática desligada.
+  async function saveAudio(sid) {
+    const session = await getSession(sid);
+    if (session) await autoSaveAudio(session, saveFile);
+  }
+
+  return { runTranscription, warmModel, saveAudio };
 }

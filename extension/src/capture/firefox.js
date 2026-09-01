@@ -11,6 +11,7 @@ import { appendSpeakers, updateSession } from "../lib/db.js";
 import { markAudioStarted } from "../lib/session.js";
 import { createChunkSink } from "../lib/chunk-sink.js";
 import { createEngine } from "../lib/engine.js";
+import { downloadBlob } from "../lib/download.js";
 import { CAPTURE_BRIDGE, CAPTURE_PORT } from "./protocol.js";
 
 let handlers = {};
@@ -41,7 +42,13 @@ const emit = (type, payload = {}) => {
 };
 
 const sink = createChunkSink({ emit });
-const engine = createEngine({ emit });
+
+// Aqui o background TEM DOM (event page), então o download sai daqui mesmo —
+// sem a ida e volta que o Chrome precisa fazer a partir do offscreen.
+const engine = createEngine({
+  emit,
+  saveFile: (blob, path) => downloadBlob(blob, path),
+});
 
 function b64ToBlob(b64, mime) {
   const bin = atob(b64);
@@ -129,6 +136,10 @@ export default {
 
   transcribe(sessionId) {
     engine.runTranscription(sessionId); // roda solto, como o post() do Chrome
+  },
+
+  saveAudio(sessionId) {
+    return engine.saveAudio(sessionId);
   },
 
   /** O probe espelha o mudo da reunião direto na página (poll no track de

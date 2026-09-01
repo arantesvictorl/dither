@@ -1,0 +1,129 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { autoSaveAudio, autoSaveTranscript } from "../src/lib/autosave.js";
+import { filenameFor } from "../src/lib/transcript.js";
+
+// O bug que motivou este arquivo: o .webm amarrado ao fim da transcrição nunca
+// saía com a transcrição automática desligada. A regra que estes testes pregam
+// no chão: o áudio sai no STOP da gravação, o texto sai quando a transcrição
+// termina — cada um por si, cada um no seu gatilho.
+
+const SESSION = {
+  id: "s1",
+  startedAt: new Date("2026-08-12T14:30:00").getTime(),
+  meetName: "Planejamento",
+  audioDurationSec: 60,
+};
+
+const TRANSCRIPT = {
+  segments: [{ start: 0, end: 2, text: "olá", speakers: ["Ana"] }],
+};
+
+function harness(autoSave, { chunks = [new Blob(["audio"], { type: "audio/webm" })] } = {}) {
+  const saved = []; // { path, blob }
+  return {
+    saved,
+    saveFile: async (blob, path) => {
+      saved.push({ blob, path });
+    },
+    deps: {
+      loadSettings: async () => ({ autoSave }),
+      loadChunks: async () => chunks,
+    },
+  };
+}
+
+const ON = { enabled: true, folder: "MeetWhisper", audio: true, transcript: true };
+
+test("desligado, nada é salvo — nem áudio nem texto", async () => {
+  const h = harness({ ...ON, enabled: false });
+  await autoSaveAudio(SESSION, h.saveFile, h.deps);
+  await autoSaveTranscript(SESSION, TRANSCRIPT, h.saveFile, h.deps);
+  assert.deepEqual(h.saved, []);
+});
+
+test("o stop salva o áudio — exatamente um .webm, na pasta escolhida", async () => {
+  const h = harness(ON);
+  await autoSaveAudio(SESSION, h.saveFile, h.deps);
+
+  assert.equal(h.saved.length, 1);
+  assert.equal(h.saved[0].path, `MeetWhisper/${filenameFor(SESSION, "webm")}`);
+});
+
+test("o fim da transcrição salva o texto — exatamente um .txt, com o conteúdo formatado", async () => {
+  const h = harness(ON);
+  await autoSaveTranscript(SESSION, TRANSCRIPT, h.saveFile, h.deps);
+
+  assert.equal(h.saved.length, 1);
+  assert.equal(h.saved[0].path, `MeetWhisper/${filenameFor(SESSION, "txt")}`);
+  const text = await h.saved[0].blob.text();
+  assert.match(text, /Planejamento/);
+  assert.match(text, /Ana: olá/);
+});
+
+// O gatilho do áudio NÃO pode depender da flag de texto (e vice-versa): foi
+// exatamente esse acoplamento que deixou o .webm sem sair.
+test("cada flag governa só o seu arquivo", async () => {
+  const soTexto = harness({ ...ON, audio: false });
+  await autoSaveAudio(SESSION, soTexto.saveFile, soTexto.deps);
+  await autoSaveTranscript(SESSION, TRANSCRIPT, soTexto.saveFile, soTexto.deps);
+  assert.deepEqual(soTexto.saved.map((s) => s.path.split(".").pop()), ["txt"]);
+
+  const soAudio = harness({ ...ON, transcript: false });
+  await autoSaveAudio(SESSION, soAudio.saveFile, soAudio.deps);
+  await autoSaveTranscript(SESSION, TRANSCRIPT, soAudio.saveFile, soAudio.deps);
+  assert.deepEqual(soAudio.saved.map((s) => s.path.split(".").pop()), ["webm"]);
+});
+
+test("pasta vazia salva direto em Downloads, sem barra sobrando", async () => {
+  const h = harness({ ...ON, folder: "" });
+  await autoSaveAudio(SESSION, h.saveFile, h.deps);
+  assert.equal(h.saved[0].path, filenameFor(SESSION, "webm"));
+});
+
+test("sem chunks de áudio, avisa e não salva — em vez de escrever um .webm vazio", async () => {
+  const origWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const h = harness(ON, { chunks: [] });
+    await autoSaveAudio(SESSION, h.saveFile, h.deps);
+    assert.deepEqual(h.saved, []);
+  } finally {
+    console.warn = origWarn;
+  }
+});
+
+// O arquivo em disco é cópia do que já está no IndexedDB: falha ao escrever não
+// pode estourar pra cima e derrubar quem chamou (o stop ou a transcrição).
+test("saveFile que falha não propaga o erro", async () => {
+  const origError = console.error;
+  console.error = () => {};
+  try {
+    const explode = async () => {
+      throw new Error("disco cheio");
+    };
+    const deps = {
+      loadSettings: async () => ({ autoSave: ON }),
+      loadChunks: async () => [new Blob(["x"])],
+    };
+    await assert.doesNotReject(autoSaveAudio(SESSION, explode, deps));
+    await assert.doesNotReject(autoSaveTranscript(SESSION, TRANSCRIPT, explode, deps));
+  } finally {
+    console.error = origError;
+  }
+});
+
+// Configurações ilegíveis (storage corrompido, contexto morrendo) também não
+// podem derrubar o chamador.
+test("loadSettings que falha vira no-op silencioso", async () => {
+  const origError = console.error;
+  console.error = () => {};
+  try {
+    const saved = [];
+    const deps = { loadSettings: async () => { throw new Error("storage morreu"); } };
+    await assert.doesNotReject(autoSaveAudio(SESSION, async (b, p) => saved.push(p), deps));
+    assert.deepEqual(saved, []);
+  } finally {
+    console.error = origError;
+  }
+});

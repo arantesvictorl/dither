@@ -15,7 +15,15 @@ import { appendChunk, updateSession } from "./db.js";
 const MAX_CHUNK_RETRIES = 3;
 const CHUNK_RETRY_DELAY_MS = 1000;
 
-export function createChunkSink({ emit }) {
+// `persist`/`touchSession`/`retryDelayMs` injetáveis, mesmo padrão do
+// createRecordingState: em produção ninguém passa nada; num teste entram fakes
+// e o delay de retentativa vira zero.
+export function createChunkSink({
+  emit,
+  persist = appendChunk,
+  touchSession = updateSession,
+  retryDelayMs = CHUNK_RETRY_DELAY_MS,
+} = {}) {
   let sessionId = null;
   let chunkIndex = 0;
   let pending = [];
@@ -33,11 +41,11 @@ export function createChunkSink({ emit }) {
   async function persistChunk(idx, blob) {
     for (let attempt = 1; attempt <= MAX_CHUNK_RETRIES; attempt++) {
       try {
-        await appendChunk(sessionId, idx, blob);
+        await persist(sessionId, idx, blob);
         return true;
       } catch (err) {
         console.error(`[meet-whisper] chunk ${idx} não persistiu (tentativa ${attempt}/${MAX_CHUNK_RETRIES}):`, err);
-        if (attempt < MAX_CHUNK_RETRIES) await new Promise((r) => setTimeout(r, CHUNK_RETRY_DELAY_MS));
+        if (attempt < MAX_CHUNK_RETRIES) await new Promise((r) => setTimeout(r, retryDelayMs));
       }
     }
     return false;
@@ -54,11 +62,11 @@ export function createChunkSink({ emit }) {
       const item = pending.shift();
       const idx = item.index ?? chunkIndex++;
       if (await persistChunk(idx, item.blob)) {
-        await updateSession(sessionId, { lastAckAt: Date.now() }).catch(() => {});
+        await touchSession(sessionId, { lastAckAt: Date.now() }).catch(() => {});
         emit("chunkAck", { index: idx });
       } else {
         droppedChunks++;
-        await updateSession(sessionId, { droppedChunks }).catch(() => {});
+        await touchSession(sessionId, { droppedChunks }).catch(() => {});
       }
     }
     writing = false;

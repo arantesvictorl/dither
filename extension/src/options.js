@@ -17,6 +17,7 @@
 import {
   LOCAL, API, LOCAL_MODELS, PRECISIONS, PROVIDERS, DEFAULTS,
   getSettings, saveSettings, normalize, providerById, resolveApi, endpointOf, problemsWith,
+  sanitizeFolder, downloadPath,
 } from "./lib/settings.js";
 import { probe } from "./lib/stt-api.js";
 import { initThemeToggle } from "./lib/theme.js";
@@ -54,6 +55,8 @@ function fillSelects() {
 
 function toForm(s) {
   $(s.engine === API ? "engine-api" : "engine-local").checked = true;
+  $("auto-transcribe").checked = s.autoTranscribe;
+  $("auto-start").checked = s.autoStart;
 
   const known = LOCAL_MODELS.some((m) => m.id === s.local.model);
   $("model-select").value = known ? s.local.model : CUSTOM_MODEL;
@@ -68,6 +71,11 @@ function toForm(s) {
 
   $("language").value = LANGUAGES.some(([id]) => id === s.language) ? s.language : "portuguese";
 
+  $("autosave-enabled").checked = s.autoSave.enabled;
+  $("autosave-folder").value = s.autoSave.folder;
+  $("autosave-transcript").checked = s.autoSave.transcript;
+  $("autosave-audio").checked = s.autoSave.audio;
+
   render();
 }
 
@@ -76,6 +84,8 @@ function fromForm() {
   return normalize({
     engine: $("engine-api").checked ? API : LOCAL,
     language: $("language").value,
+    autoTranscribe: $("auto-transcribe").checked,
+    autoStart: $("auto-start").checked,
     local: {
       model: picked === CUSTOM_MODEL ? $("model-custom").value : picked,
       precision: $("precision").value,
@@ -86,6 +96,12 @@ function fromForm() {
       model: $("api-model").value,
       apiKey: $("api-key").value,
       uploadLimitMb: $("upload-limit").value,
+    },
+    autoSave: {
+      enabled: $("autosave-enabled").checked,
+      folder: $("autosave-folder").value,
+      transcript: $("autosave-transcript").checked,
+      audio: $("autosave-audio").checked,
     },
   });
 }
@@ -121,6 +137,12 @@ function render() {
   // explicação. Mostrar a URL final resolve isso antes de acontecer.
   const url = endpointOf($("base-url").value || preset.baseUrl);
   $("endpoint-preview").textContent = url ? `Endpoint: POST ${url}` : "";
+
+  $("autosave-details").hidden = !$("autosave-enabled").checked;
+  // O campo é livre e a pasta é saneada na hora de salvar ("C:\x" vira "x"):
+  // mostrar o caminho final evita a surpresa de procurar arquivo onde não está.
+  const folder = sanitizeFolder($("autosave-folder").value);
+  $("autosave-preview").textContent = `Salva em: Downloads/${downloadPath(folder, "2026-08-12_14h30_Reuniao.txt")}`;
 }
 
 // === Permissão de host ===
@@ -169,6 +191,10 @@ async function onSave() {
   const granted = next.engine === API ? await requestHostPermission(resolveApi(next).baseUrl) : true;
 
   current = await saveSettings(next);
+  // A pasta salva é a saneada ("C:\Reuniões" virou "Reuniões"): devolver ao
+  // campo evita o usuário achar que o que ele digitou é o que vai valer.
+  $("autosave-folder").value = current.autoSave.folder;
+  render();
   setStatus(
     granted ? "Salvo." : "Salvo. Sem autorização para esse endereço, a conexão pode falhar.",
     granted ? "ok" : "err"
@@ -198,10 +224,22 @@ async function onTest() {
 fillSelects();
 initThemeToggle($("theme-btn"));
 
-for (const id of ["engine-local", "engine-api", "model-select", "precision", "provider"]) {
+// A ressalva do Chrome é real e específica dele: `tabCapture` exige que a
+// extensão tenha sido invocada na aba, então o começo espontâneo costuma ser
+// recusado. No Firefox a captura acontece dentro da página e não há esse pedágio.
+$("auto-start-note").textContent =
+  MW_BROWSER === "firefox"
+    ? "A gravação começa uns segundos depois de você entrar na call. Parar na mão não faz ela recomeçar — a próxima reunião grava de novo."
+    : "O Chrome só deixa capturar o áudio de uma aba depois de um clique no ícone da extensão: sem esse clique, a gravação automática é recusada e vira um aviso. Funciona quando você já usou a extensão naquela aba.";
+
+for (const id of [
+  "engine-local", "engine-api", "model-select", "precision", "provider",
+  "autosave-enabled", "autosave-transcript", "autosave-audio",
+]) {
   $(id).addEventListener("change", render);
 }
 $("base-url").addEventListener("input", render);
+$("autosave-folder").addEventListener("input", render);
 
 $("key-toggle").addEventListener("click", () => {
   const input = $("api-key");
