@@ -1,14 +1,18 @@
-// Adapter dos eventos do Chrome (mensagens, atalho, abas) para a Sessão.
+// Adapter dos eventos do browser (mensagens, atalho, abas) para a Sessão.
 //
 // Aqui não mora regra: o ciclo de vida da gravação está em lib/session.js, o
 // vocabulário das mensagens em lib/bus.js, o que é uma reunião em lib/meet.js.
-// O que sobra é efeito — tabCapture, documento offscreen, notificação, ícone.
+// O que sobra é efeito — captura, notificação, ícone.
+//
+// "mw-capture" é resolvido pelo build: capture/chrome.js (tabCapture +
+// offscreen) ou capture/firefox.js (captura na página + motor local). É o único
+// seam onde os navegadores divergem — todo o resto deste arquivo é comum.
 
+import capture from "mw-capture";
 import { beginRecord, markStopped, markFailed, createRecordingState } from "./lib/session.js";
-import { serve, call, post, callTab, BACKGROUND, OFFSCREEN, HEARTBEAT_PORT } from "./lib/bus.js";
+import { serve, callTab, BACKGROUND, HEARTBEAT_PORT } from "./lib/bus.js";
 import { isMeetingUrl } from "./lib/meet.js";
 
-const OFFSCREEN_URL = "offscreen.html";
 // Backup do watchdog da Sessão: o setInterval dela morre com o service worker e
 // os heartbeats morrem com o content script. O alarm sobrevive aos dois.
 const WATCHDOG_ALARM = "meeting-watchdog";
@@ -56,70 +60,50 @@ function restored() {
   return restorePromise;
 }
 
-async function ensureOffscreen() {
-  const contexts = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
-  if (contexts.length > 0) return;
-  await chrome.offscreen.createDocument({
-    url: OFFSCREEN_URL,
-    reasons: ["USER_MEDIA"],
-    justification: "Capturar áudio do Meet e transcrever localmente via WebGPU.",
-  });
-}
-
-// Pré-aquece offscreen + modelo Whisper assim que o user entra numa reunião,
+// Pré-aquece a captura + modelo Whisper assim que o user entra numa reunião,
 // pra que "Iniciar gravação" não pague a latência de carregar o modelo.
 function warmUp() {
   if (warmRequested) return;
   warmRequested = true;
-  ensureOffscreen()
-    .then(() => post(OFFSCREEN, "warmModel"))
-    .catch(() => {});
+  Promise.resolve(capture.warm()).catch(() => {});
 }
 
 async function startRecording(tabId, meetUrl, captureMic = true, micDeviceId = null) {
+  console.log(`[meet-whisper] startRecording: tab=${tabId} captureMic=${captureMic} mic=${micDeviceId ?? "(auto)"}`);
   if (rec.isRecording()) return { ok: false, error: "já gravando" };
   if (tabId == null) return { ok: false, error: "aba do Meet não encontrada" };
   stopReadyBadge();
 
-  // tabCapture exige que a aba alvo seja a ativa da janela focada quando
-  // pegamos o stream — senão "Extension has not been invoked for the current page".
-  try {
-    const tab = await chrome.tabs.get(tabId);
-    if (tab && !tab.active) await chrome.tabs.update(tabId, { active: true });
-    if (tab?.windowId) {
-      const win = await chrome.windows.get(tab.windowId);
-      if (!win.focused) await chrome.windows.update(tab.windowId, { focused: true });
-    }
-  } catch {}
-
-  const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
+  // O que precisa vir antes da Sessão existir (no Chrome: foco + streamId do
+  // tabCapture, que falha sem gesto — e aí nenhum registro é criado à toa).
+  const prep = await capture.prepare(tabId);
+  console.log("[meet-whisper] startRecording: prepare ok");
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const startedAt = Date.now();
   await beginRecord({ id, meetUrl, meetName: rec.meetingName(), startedAt });
   rec.begin({ sessionId: id, tabId, startedAt });
 
-  await ensureOffscreen();
   const meetMic = meetMicByTab.get(tabId) || null;
-  const res = await call(OFFSCREEN, "start", {
-    streamId,
-    sessionId: id,
-    captureMic,
-    micDeviceId,
-    meetMicLabel: meetMic?.label ?? null,
-    meetMicMuted: meetMic?.muted ?? false,
-  });
+  console.log(`[meet-whisper] startRecording: sessão ${id}, chamando capture.start (meetMic=${JSON.stringify(meetMic)})`);
+  const res = await capture.start({ prep, tabId, sessionId: id, captureMic, micDeviceId, meetMic });
+  console.log("[meet-whisper] startRecording: capture.start →", JSON.stringify(res));
   if (!res?.ok) {
     rec.abandon();
     const error = res?.error || "falha ao iniciar captura";
+    console.error(`[meet-whisper] startRecording FALHOU: ${error}`);
     await markFailed(id, error);
     return { ok: false, error };
   }
-  post(OFFSCREEN, "warmModel");
+  Promise.resolve(capture.warm()).catch(() => {});
   callTab(tabId, "recordingStarted", { startedAt });
 
+  // No Firefox o mic vem de dentro da página do Meet — permissão da extensão
+  // não existe nem resolve; sem mic ali significa que o Meet não abriu device.
   const micNote = captureMic && !res.micOk
-    ? "SEM microfone (permita o acesso pelo popup da extensão)."
+    ? (MW_BROWSER === "firefox"
+        ? "SEM microfone (o Meet não está transmitindo microfone nesta aba)."
+        : "SEM microfone (permita o acesso pelo popup da extensão).")
     : "A reunião está sendo gravada localmente.";
   notify("Gravação iniciada", micNote);
   startBadgeLoop();
@@ -131,14 +115,16 @@ async function stopRecording(reason = null) {
   if (!rec.isRecording()) return { ok: false };
   const tabId = rec.tabId();
   const sid = rec.end();
+  console.log(`[meet-whisper] stopRecording: sessão ${sid} (motivo=${reason ?? "manual"})`);
 
   stopBadgeLoop();
   chrome.alarms.clear(WATCHDOG_ALARM);
-  await call(OFFSCREEN, "stop");
+  await capture.stop(tabId);
+  console.log(`[meet-whisper] stopRecording: captura parada, iniciando transcrição`);
   await markStopped(sid, reason);
   callTab(tabId, "recordingStopped");
 
-  post(OFFSCREEN, "transcribe", { id: sid });
+  capture.transcribe(sid);
   notify("Gravação parada", "Transcrição iniciada (rodando no browser).");
   return { ok: true, sessionId: sid };
 }
@@ -232,6 +218,43 @@ function notify(title, message) {
   chrome.notifications.create({ type: "basic", iconUrl, title, message }, () => void chrome.runtime.lastError);
 }
 
+// === Eventos da captura ===
+// No Chrome eles chegam por mensagem do offscreen (o serve() abaixo repassa);
+// no Firefox o backend de captura vive neste mesmo contexto e chama direto.
+// As duas rotas convergem nestas funções.
+
+async function onCaptureLost() {
+  await restored();
+  if (rec.isRecording()) await autoStop("Captura interrompida");
+}
+
+async function onMicLost() {
+  await restored();
+  if (rec.isRecording()) notify("Microfone desconectado", "A gravação continua só com o áudio da aba.");
+}
+
+async function onChunkAck() {
+  await restored();
+  rec.ackChunk();
+}
+
+// Espelhado em storage.session: a variável morre com o SW, e sem ela o popup
+// voltaria a dizer "não carregado" com o modelo já pronto na GPU.
+function onModelProgress(progress) {
+  modelProgress = progress;
+  chrome.storage.session.set({ modelProgress: progress }).catch(() => {});
+}
+
+function onTranscriptionDone() {
+  notify("Transcrição pronta", "Abra o popup para ver o resultado.");
+}
+
+function onTranscriptionFailed(error) {
+  notify("Transcrição falhou", error || "Erro desconhecido.");
+}
+
+capture.init({ onCaptureLost, onMicLost, onChunkAck, onModelProgress, onTranscriptionDone, onTranscriptionFailed });
+
 // === Mensagens ===
 
 serve(BACKGROUND, {
@@ -257,17 +280,11 @@ serve(BACKGROUND, {
     if (rec.isRecordingTab(sender.tab?.id)) await autoStop("Reunião terminou");
   },
 
-  // O offscreen viu a captura morrer por baixo (aba travou, MediaRecorder
-  // errou): não adianta continuar "gravando" silêncio.
-  captureLost: async () => {
-    await restored();
-    if (rec.isRecording()) await autoStop("Captura interrompida");
-  },
+  // A captura viu tudo morrer por baixo (aba travou, MediaRecorder errou):
+  // não adianta continuar "gravando" silêncio.
+  captureLost: () => onCaptureLost(),
 
-  micLost: async () => {
-    await restored();
-    if (rec.isRecording()) notify("Microfone desconectado", "A gravação continua só com o áudio da aba.");
-  },
+  micLost: () => onMicLost(),
 
   // O usuário (des)mutou na reunião: a gravação acompanha, silenciando ou
   // reativando o ramo do mic — o que os participantes ouvem é a referência.
@@ -277,7 +294,7 @@ serve(BACKGROUND, {
     if (tabId != null) {
       meetMicByTab.set(tabId, { ...(meetMicByTab.get(tabId) || { label: "" }), muted: msg.muted });
     }
-    if (rec.isRecordingTab(tabId)) return call(OFFSCREEN, "setMicMuted", { muted: msg.muted });
+    if (rec.isRecordingTab(tabId)) return capture.setMicMuted(msg.muted, tabId);
   },
 
   speakers: async (msg) => {
@@ -285,24 +302,15 @@ serve(BACKGROUND, {
     const sessionId = rec.sessionId();
     if (!sessionId) return { ok: true };
     rec.applySpeakerEvents(msg.events);
-    await ensureOffscreen();
-    return call(OFFSCREEN, "appendSpeakers", { sessionId, events: msg.events });
+    return capture.appendSpeakers(sessionId, msg.events);
   },
 
-  chunkAck: async () => {
-    await restored();
-    rec.ackChunk();
-  },
+  chunkAck: () => onChunkAck(),
 
-  // Espelhado em storage.session: a variável morre com o SW, e sem ela o popup
-  // voltaria a dizer "não carregado" com o modelo já pronto na GPU do offscreen.
-  modelProgress: (msg) => {
-    modelProgress = msg.progress;
-    chrome.storage.session.set({ modelProgress: msg.progress }).catch(() => {});
-  },
+  modelProgress: (msg) => onModelProgress(msg.progress),
 
-  transcriptionDone: () => notify("Transcrição pronta", "Abra o popup para ver o resultado."),
-  transcriptionFailed: (msg) => notify("Transcrição falhou", msg.error || "Erro desconhecido."),
+  transcriptionDone: () => onTranscriptionDone(),
+  transcriptionFailed: (msg) => onTranscriptionFailed(msg.error),
 
   findMeetTab: () => findMeetTab(),
 });

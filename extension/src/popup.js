@@ -61,6 +61,17 @@ async function initMicUI() {
     if (mic.ok) await refreshMicDevices();
     else showMicPermissionHelp(mic.error);
   });
+
+  // No Firefox o mic é capturado DENTRO da página do Meet (clone do track que o
+  // Meet transmite), com a permissão que o Meet já tem — a extensão não pede
+  // permissão nenhuma e não há device a escolher. O botão de permitir e o
+  // seletor são maquinário do caminho Chrome (getUserMedia no offscreen).
+  if (MW_BROWSER === "firefox") {
+    micAllowBtn.hidden = true;
+    micSelect.hidden = true;
+    setMicHint("Grava o mesmo microfone que o Meet transmite (automático).");
+    return;
+  }
   await refreshMicDevices();
 }
 
@@ -149,10 +160,14 @@ async function onAction() {
   const captureMic = micToggle.checked;
   btn.disabled = true;
   let micDeviceId = null;
-  if (captureMic) {
+  // A permissão de mic da EXTENSÃO é coisa do caminho Chrome (getUserMedia no
+  // offscreen). No Firefox o mic vem de dentro da página do Meet — pedir gUM
+  // aqui só falharia (popup não ancora o prompt) e abortaria o start à toa.
+  if (captureMic && MW_BROWSER !== "firefox") {
     btn.textContent = "Autorizando mic...";
     const mic = await ensurePermission();
     if (!mic.ok) {
+      console.warn("[meet-whisper] popup: permissão de mic negada:", mic.error);
       showMicPermissionHelp(mic.error);
       btn.disabled = false;
       btn.textContent = "Iniciar gravação";
@@ -164,7 +179,9 @@ async function onAction() {
     micDeviceId = micSelect.value || null; // vazio = automático (mesmo mic do Meet)
   }
   btn.textContent = "Iniciando...";
+  console.log(`[meet-whisper] popup: start → tab ${tab.id} (captureMic=${captureMic}, micDeviceId=${micDeviceId})`);
   const res = await call(BACKGROUND, "start", { tabId: tab.id, meetUrl: tab.url, captureMic, micDeviceId });
+  console.log("[meet-whisper] popup: resposta do start:", JSON.stringify(res));
   if (!res?.ok) {
     hint.textContent = `Erro: ${res?.error || "desconhecido"}`;
     btn.disabled = false;

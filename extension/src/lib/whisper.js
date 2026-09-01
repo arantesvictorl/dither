@@ -46,7 +46,9 @@ export async function ensureModel(local = null) {
 
   const promise = pipeline("automatic-speech-recognition", cfg.model, {
     dtype: dtypeFor(cfg.precision),
-    device: "webgpu",
+    // No Chrome sempre há navigator.gpu; no Firefox o WebGPU ainda varia por
+    // plataforma — sem ele, cai pro backend WASM do ORT (lento, mas funciona).
+    device: typeof navigator !== "undefined" && navigator.gpu ? "webgpu" : "wasm",
     progress_callback: broadcast,
   }).catch((err) => {
     // Um pipeline que falhou (repo inexistente, dtype que o repo não publica) não

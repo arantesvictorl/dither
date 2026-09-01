@@ -1,14 +1,25 @@
 import * as esbuild from "esbuild";
-import { mkdir, rm, readdir, copyFile } from "node:fs/promises";
+import { mkdir, rm, readdir, copyFile, readFile, writeFile, cp } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 const watch = process.argv.includes("--watch");
 const minify = process.argv.includes("--minify");
 
-async function copyOrtRuntime() {
+// Alvos: `npm run build` continua sendo SÓ o Chrome, com o mesmo layout de
+// sempre (dist/ dentro da raiz carregável). O Firefox é opt-in (--firefox) e
+// sai como árvore completa em dist-firefox/ — manifest próprio, sem offscreen,
+// com a captura via página. --all constrói os dois.
+const targets = process.argv.includes("--all")
+  ? ["chrome", "firefox"]
+  : process.argv.includes("--firefox")
+    ? ["firefox"]
+    : ["chrome"];
+
+const FIREFOX_ROOT = "dist-firefox";
+
+async function copyOrtRuntime(dst) {
   const src = "node_modules/onnxruntime-web/dist";
-  const dst = "dist/ort";
   if (!existsSync(src)) {
     console.warn(`[build] onnxruntime-web not found at ${src} — run npm install`);
     return;
@@ -24,20 +35,31 @@ async function copyOrtRuntime() {
   console.log(`[build] copied ORT runtime (${files.length} arquivos) → ${dst}`);
 }
 
+// "mw-capture" é o único import que diverge por navegador: o background pede o
+// backend de captura e o build decide qual entregar. Assim o bundle do Chrome
+// nunca carrega o código do Firefox (e vice-versa).
+function capturePlugin(impl) {
+  return {
+    name: "mw-capture",
+    setup(build) {
+      build.onResolve({ filter: /^mw-capture$/ }, () => ({
+        path: join(process.cwd(), "src", "capture", `${impl}.js`),
+      }));
+    },
+  };
+}
+
 const common = {
   bundle: true,
   format: "esm",
-  target: "chrome120",
   sourcemap: true,
   minify,
   logLevel: "info",
-  outdir: "dist",
   loader: { ".wasm": "file" },
 };
 
-const entries = {
+const sharedEntries = {
   background: "src/background.js",
-  offscreen: "src/offscreen.js",
   popup: "src/popup.js",
   content: "src/content.js",
   "mic-probe": "src/mic-probe.js",
@@ -45,18 +67,129 @@ const entries = {
   options: "src/options.js",
 };
 
-const ctx = await esbuild.context({
-  ...common,
-  entryPoints: entries,
-});
+const targetConfig = {
+  chrome: {
+    outdir: "dist",
+    target: "chrome120",
+    plugins: [capturePlugin("chrome")],
+    // MW_BROWSER: pro código compartilhado de UI desviar por navegador em build
+    // time — o ramo morto sai do bundle, então o Chrome nunca carrega código
+    // de Firefox (e vice-versa).
+    define: { MW_BROWSER: '"chrome"' },
+    entryPoints: { ...sharedEntries, offscreen: "src/offscreen.js" },
+  },
+  firefox: {
+    outdir: join(FIREFOX_ROOT, "dist"),
+    target: "firefox128", // world MAIN em content_scripts exige 128+
+    plugins: [capturePlugin("firefox")],
+    define: { MW_BROWSER: '"firefox"' },
+    entryPoints: {
+      ...sharedEntries,
+      "capture-bridge": "src/capture-bridge.js",
+      "capture-probe": "src/capture-probe.js",
+    },
+  },
+};
+
+// O manifest do Firefox deriva do manifest.json (que segue sendo o do Chrome,
+// intocado): mesmas permissões menos as que o Firefox não conhece, background
+// como página de evento (tem DOM — é onde o motor roda) e os dois content
+// scripts extras da captura.
+function firefoxManifest(m) {
+  const out = structuredClone(m);
+  out.permissions = m.permissions.filter((p) => !["tabCapture", "offscreen"].includes(p));
+  out.background = { page: "background.html" };
+  out.browser_specific_settings = {
+    gecko: {
+      id: "meet-whisper@eduagarcia",
+      // world MAIN nos content_scripts pede 128+; data_collection_permissions, 140+.
+      strict_min_version: "140.0",
+      // AMO exige a declaração desde 2025; tudo roda e fica local — nada é coletado.
+      data_collection_permissions: { required: ["none"] },
+    },
+  };
+  out.content_scripts = [
+    ...m.content_scripts,
+    {
+      matches: ["https://meet.google.com/*"],
+      js: ["dist/capture-probe.js"],
+      run_at: "document_start",
+      all_frames: false,
+      world: "MAIN",
+    },
+    {
+      matches: ["https://meet.google.com/*"],
+      js: ["dist/capture-bridge.js"],
+      run_at: "document_idle",
+      all_frames: false,
+    },
+  ];
+  return out;
+}
+
+const BACKGROUND_HTML = `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Meet Whisper Background</title>
+  </head>
+  <body>
+    <script type="module" src="dist/background.js"></script>
+  </body>
+</html>
+`;
+
+// Monta a árvore carregável do Firefox: tudo que o package.mjs empacota pro
+// Chrome, menos o offscreen, mais o background.html e o manifest derivado.
+async function assembleFirefoxTree() {
+  const staticFiles = ["popup.html", "viewer.html", "options.html", "theme.css"];
+  for (const f of staticFiles) await copyFile(f, join(FIREFOX_ROOT, f));
+  for (const dir of ["icons", "fonts"]) {
+    await rm(join(FIREFOX_ROOT, dir), { recursive: true, force: true });
+    await cp(dir, join(FIREFOX_ROOT, dir), { recursive: true });
+  }
+  await writeFile(join(FIREFOX_ROOT, "background.html"), BACKGROUND_HTML);
+  const manifest = JSON.parse(await readFile("manifest.json", "utf8"));
+  await writeFile(join(FIREFOX_ROOT, "manifest.json"), JSON.stringify(firefoxManifest(manifest), null, 2) + "\n");
+  console.log(`[build] assembled ${FIREFOX_ROOT}/ (manifest + html + assets)`);
+}
+
+async function finishTarget(name) {
+  if (name === "firefox") {
+    await copyOrtRuntime(join(FIREFOX_ROOT, "dist", "ort"));
+    await assembleFirefoxTree();
+  } else {
+    await copyOrtRuntime("dist/ort");
+  }
+}
+
+const contexts = [];
+for (const name of targets) {
+  const cfg = targetConfig[name];
+  contexts.push({
+    name,
+    ctx: await esbuild.context({
+      ...common,
+      target: cfg.target,
+      outdir: cfg.outdir,
+      plugins: cfg.plugins,
+      define: cfg.define,
+      entryPoints: cfg.entryPoints,
+    }),
+  });
+}
 
 if (watch) {
-  await ctx.watch();
-  await copyOrtRuntime();
-  console.log("watching for changes...");
+  for (const { name, ctx } of contexts) {
+    await ctx.watch();
+    await finishTarget(name);
+  }
+  console.log(`watching for changes (${targets.join(", ")})...`);
 } else {
-  await ctx.rebuild();
-  await ctx.dispose();
-  await copyOrtRuntime();
-  console.log("build done.");
+  for (const { name, ctx } of contexts) {
+    await ctx.rebuild();
+    await ctx.dispose();
+    await finishTarget(name);
+  }
+  console.log(`build done (${targets.join(", ")}).`);
 }
