@@ -11,7 +11,7 @@
 
 import * as ort from "onnxruntime-web";
 import { runSortformer, toVoiceSegments } from "./sortformer.js";
-import { diarizerById, diarizerRuntime } from "./settings.js";
+import { SORTFORMER_FILES, diarizerRuntime } from "./settings.js";
 
 // Mesmo ajuste do whisper.js, e pelo mesmo motivo: o ORT tenta buscar o .wasm no
 // CDN e a CSP da extensão bloqueia. Repetido aqui pra não depender da ordem dos imports.
@@ -73,8 +73,9 @@ const release = (session) => Promise.resolve(session?.release?.()).catch(() => {
 
 const asFloat32 = (u8) => new Float32Array(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength));
 
-async function loadModel(spec, runtime, onProgress) {
-  const files = [spec.files.embed, spec.files[runtime.weights], spec.files.melFilters, spec.files.silence];
+async function loadModel(repo, runtime, onProgress) {
+  const F = SORTFORMER_FILES;
+  const files = [F.embed, F[runtime.weights], F.melFilters, F.silence];
   const loaded = new Array(files.length).fill(0);
   const sizes = new Array(files.length).fill(0);
   const report = () => {
@@ -83,7 +84,7 @@ async function loadModel(spec, runtime, onProgress) {
   };
   const [embedBytes, stepBytes, melBytes, silenceBytes] = await Promise.all(
     files.map((f, i) =>
-      fetchModelFile(hfUrl(spec.repo, f), (got, total) => {
+      fetchModelFile(hfUrl(repo, f), (got, total) => {
         loaded[i] = got;
         sizes[i] = total;
         report();
@@ -108,7 +109,8 @@ async function loadModel(spec, runtime, onProgress) {
 /**
  * Diariza o áudio inteiro (Float32Array 16 kHz mono).
  *
- * `cfg` são as Configurações de diarização (`settings.diarization`). Devolve
+ * `local` é `settings.diarization.local`: `{ model, precision }` — `model` é um
+ * repo do Hugging Face com o layout de `SORTFORMER_FILES`. Devolve
  * `{ segments: [{ start, end, voice }], voices, model, device, file }` — `voice` é
  * o índice por ordem de chegada (0 = a primeira voz que falou).
  *
@@ -116,17 +118,16 @@ async function loadModel(spec, runtime, onProgress) {
  * de VRAM entre uma reunião e outra não compensa os poucos segundos de recarregar
  * do cache.
  */
-export async function diarize(audio, cfg, { onProgress = () => {} } = {}) {
-  const spec = diarizerById(cfg.method);
-  if (!spec?.repo) throw new Error(`método de diarização sem modelo: ${cfg.method}`);
+export async function diarize(audio, local, { onProgress = () => {} } = {}) {
+  const repo = local.model;
   const hasGpu = typeof navigator !== "undefined" && Boolean(navigator.gpu);
-  const runtime = diarizerRuntime(cfg.precision, hasGpu);
-  const file = spec.files[runtime.weights];
-  console.log(`[meet-whisper] diarizing with ${spec.repo}/${file} on ${runtime.device}`);
+  const runtime = diarizerRuntime(local.precision, hasGpu);
+  const file = SORTFORMER_FILES[runtime.weights];
+  console.log(`[meet-whisper] diarizing with ${repo}/${file} on ${runtime.device}`);
 
   let model = null;
   try {
-    model = await loadModel(spec, runtime, onProgress);
+    model = await loadModel(repo, runtime, onProgress);
     const t0 = Date.now();
     const { probs, numFrames } = await runSortformer(audio, model, {
       onProgress: (p) => onProgress({ status: "diarize", what: "diarizer", progress: 100 * p }),
@@ -135,7 +136,7 @@ export async function diarize(audio, cfg, { onProgress = () => {} } = {}) {
     const voices = new Set(segments.map((s) => s.voice)).size;
     const sec = audio.length / 16000;
     console.log(`[meet-whisper] diarization: ${voices} vozes, ${segments.length} intervalos, ${(sec / ((Date.now() - t0) / 1000)).toFixed(1)}× tempo real`);
-    return { segments, voices, model: spec.repo, device: runtime.device, file };
+    return { segments, voices, model: repo, device: runtime.device, file };
   } finally {
     await release(model?.embed);
     await release(model?.step);

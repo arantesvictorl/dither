@@ -52,6 +52,9 @@
 
       /* === ESCOLHA DE MOTOR (cards de rádio) === */
       .engines { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+      .engines.three { grid-template-columns: 1fr 1fr 1fr; margin-bottom: 4px; }
+      .field .help.hub-check.ok { color: var(--ok); }
+      .field .help.hub-check.err { color: var(--rec); }
       .engine {
         position: relative; display: block; cursor: pointer;
         background: var(--surface-2); border: 1px solid var(--line);
@@ -177,7 +180,7 @@
       button.secondary:disabled { opacity: 0.5; cursor: not-allowed; }
 
       @media (max-width: 640px) {
-        .engines { grid-template-columns: 1fr; }
+        .engines, .engines.three { grid-template-columns: 1fr; }
         .row { flex-direction: column; }
         .row .shrink { flex: 1; }
       }
@@ -256,11 +259,14 @@
 
           <div class="field" id="model-custom-field" hidden>
             <label for="model-custom">Repositório no Hugging Face</label>
-            <input type="text" id="model-custom" class="mono" placeholder="onnx-community/whisper-large-v3-turbo" spellcheck="false" />
+            <input type="text" id="model-custom" class="mono" list="model-options" placeholder="onnx-community/whisper-large-v3-turbo" spellcheck="false" autocomplete="off" />
+            <datalist id="model-options"></datalist>
             <span class="help">
-              Precisa ter pesos em ONNX. Os modelos de
+              Digite para buscar no Hub (modelos de reconhecimento de fala com
+              transformers.js). Precisa ser um Whisper com pesos em ONNX — os da
               <span class="mono">onnx-community</span> funcionam.
             </span>
+            <span class="help hub-check" id="model-check"></span>
           </div>
 
           <div class="field">
@@ -329,21 +335,100 @@
         <div class="section">
           <div class="section-label">QUEM FALOU</div>
           <div class="section-desc">
-            Como a transcrição descobre quem disse cada coisa. O modelo ouve o
-            áudio gravado e separa as vozes; as legendas do Meet só emprestam os
-            nomes. Roda neste computador mesmo usando uma API para transcrever.
+            Como a transcrição descobre quem disse cada coisa. O modelo ou a API
+            ouvem o áudio e separam as vozes; as legendas do Meet só emprestam
+            os nomes. Escolhido à parte do motor de transcrição.
+          </div>
+          <div class="engines three">
+            <label class="engine">
+              <input type="radio" name="diarize" value="local" id="diarize-local" />
+              <div class="engine-top">
+                <span class="engine-radio" aria-hidden="true"></span>
+                <span class="engine-name">No seu computador</span>
+                <span class="engine-tag ok">NO-CLOUD</span>
+              </div>
+              <div class="engine-desc">Um modelo do Hugging Face separa as vozes aqui dentro.</div>
+            </label>
+            <label class="engine">
+              <input type="radio" name="diarize" value="api" id="diarize-api" />
+              <div class="engine-top">
+                <span class="engine-radio" aria-hidden="true"></span>
+                <span class="engine-name">Numa API</span>
+                <span class="engine-tag warn">ENVIA O ÁUDIO</span>
+              </div>
+              <div class="engine-desc">Um serviço que devolve quem falou. Roda em qualquer máquina.</div>
+            </label>
+            <label class="engine">
+              <input type="radio" name="diarize" value="meet" id="diarize-meet" />
+              <div class="engine-top">
+                <span class="engine-radio" aria-hidden="true"></span>
+                <span class="engine-name">Legendas do Meet</span>
+              </div>
+              <div class="engine-desc">Não baixa nem envia nada, mas erra os tempos das falas.</div>
+            </label>
           </div>
 
-          <div class="field">
-            <label for="diarizer">Método</label>
-            <select id="diarizer"></select>
-            <span class="help" id="diarizer-note"></span>
+          <div id="diarize-local-fields">
+            <div class="field">
+              <label for="diarize-model-select">Modelo</label>
+              <select id="diarize-model-select"></select>
+              <span class="help" id="diarize-model-note"></span>
+            </div>
+            <div class="field" id="diarize-model-custom-field" hidden>
+              <label for="diarize-model-custom">Repositório no Hugging Face</label>
+              <input type="text" id="diarize-model-custom" class="mono" list="diarize-model-options" placeholder="NealCaren/Nemotron-3-Diarization-ONNX" spellcheck="false" autocomplete="off" />
+              <datalist id="diarize-model-options"></datalist>
+              <span class="help">
+                Digite para buscar no Hub. Precisa do layout de arquivos da
+                <span class="mono">NealCaren/Nemotron-3-Diarization-ONNX</span>
+                (embed.onnx, step.onnx / step_int8.onnx, mel_filters.bin, silence_embeds.bin).
+              </span>
+              <span class="help hub-check" id="diarize-model-check"></span>
+            </div>
+            <div class="field">
+              <label for="diarize-precision">Onde roda</label>
+              <select id="diarize-precision"></select>
+              <span class="help" id="diarize-precision-note"></span>
+            </div>
           </div>
 
-          <div class="field" id="diarize-precision-field">
-            <label for="diarize-precision">Onde roda</label>
-            <select id="diarize-precision"></select>
-            <span class="help" id="diarize-precision-note"></span>
+          <div id="diarize-api-fields" hidden>
+            <div class="field">
+              <label for="diarize-provider">Serviço</label>
+              <select id="diarize-provider"></select>
+              <span class="help" id="diarize-provider-note"></span>
+            </div>
+            <div class="field">
+              <label for="diarize-base-url">URL da API</label>
+              <input type="text" id="diarize-base-url" class="mono" placeholder="https://api.openai.com/v1" spellcheck="false" />
+            </div>
+            <div class="field">
+              <label for="diarize-api-key">API key</label>
+              <div class="key-row">
+                <input type="password" id="diarize-api-key" class="mono" placeholder="sk-…" autocomplete="off" spellcheck="false" />
+                <button type="button" class="ghost-btn" id="diarize-key-toggle">Mostrar</button>
+              </div>
+              <span class="help">Vazio = usa a key da transcrição, se for o mesmo serviço.</span>
+            </div>
+            <div class="row">
+              <div class="field">
+                <label for="diarize-api-model">Modelo</label>
+                <input type="text" id="diarize-api-model" class="mono" list="diarize-api-model-options" placeholder="gpt-4o-transcribe-diarize" spellcheck="false" />
+                <datalist id="diarize-api-model-options"></datalist>
+              </div>
+              <div class="field" id="diarize-format-field" hidden>
+                <label for="diarize-format">Formato</label>
+                <select id="diarize-format"></select>
+              </div>
+            </div>
+            <div class="field"><span class="help" id="diarize-shared-note"></span></div>
+            <div class="notice">
+              <span class="ic" aria-hidden="true">▲</span>
+              <span class="txt">
+                <strong>O áudio da reunião é enviado para esse serviço</strong> — inclusive a
+                fala das outras pessoas.
+              </span>
+            </div>
           </div>
         </div>
 
@@ -418,6 +503,7 @@
         <div class="footer">
           <span class="status" id="status"></span>
           <button type="button" class="secondary" id="test-btn" hidden>Testar conexão</button>
+          <button type="button" class="secondary" id="diarize-test-btn" hidden>Testar diarização</button>
           <button type="button" class="primary" id="save-btn">Salvar</button>
         </div>
       </div>

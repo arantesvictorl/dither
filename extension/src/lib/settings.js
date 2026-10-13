@@ -70,67 +70,6 @@ export function dtypeFor(precision) {
   return { encoder_model: "fp16", decoder_model_merged: "q4" }; // auto
 }
 
-// === Quem falou (diarização) ===
-//
-// Duas fontes, e a diferença é de onde vem a informação:
-//
-//   meet       — as legendas do Meet (DOM). Dão o NOME certo, mas o tempo é o da
-//                legenda aparecer: atrasa, pisca, e some quando ninguém liga as
-//                legendas ou o seletor muda.
-//   nemotron-3 — um modelo que ouve o ÁUDIO gravado e separa as vozes. Tempo
-//                preciso e independente do DOM, mas as vozes saem anônimas (voz
-//                0, 1, 2…). As legendas, quando existem, só emprestam os nomes.
-//
-// O modelo roda local mesmo com o motor de transcrição em API: o áudio não sai
-// da máquina por causa dele.
-export const MEET_DIARIZATION = "meet";
-
-export const DIARIZERS = [
-  {
-    id: "nemotron-3",
-    label: "NVIDIA Nemotron 3 Diarization",
-    note: "Separa até 8 vozes ouvindo o áudio. Baixa ~100 MB (CPU) ou ~400 MB (GPU) no primeiro uso.",
-    // Conversão ONNX do nvidia/Nemotron-3-Diarization (licença OpenMDW-1.1).
-    // O layout dos arquivos é contrato com `sortformer.js` — por isso não é campo livre.
-    repo: "NealCaren/Nemotron-3-Diarization-ONNX",
-    files: {
-      embed: "embed.onnx",
-      fp32: "step.onnx",
-      int8: "step_int8.onnx",
-      melFilters: "mel_filters.bin",
-      silence: "silence_embeds.bin",
-    },
-  },
-  {
-    id: MEET_DIARIZATION,
-    label: "Legendas do Meet",
-    note: "Não baixa nada, mas depende do DOM do Meet e erra os tempos das falas.",
-  },
-];
-
-export const DEFAULT_DIARIZER = "nemotron-3";
-
-export function diarizerById(id) {
-  return DIARIZERS.find((d) => d.id === id) || null;
-}
-
-export const DIARIZE_PRECISIONS = [
-  { id: "auto", label: "Automática", note: "fp32 na GPU (WebGPU) quando houver; int8 no processador quando não." },
-  { id: "fp32", label: "fp32 (GPU)", note: "Mais rápido com WebGPU. Baixa ~400 MB." },
-  { id: "int8", label: "int8 (processador)", note: "Baixa ~100 MB e não usa a GPU, mas é bem mais lento." },
-];
-
-// Qual arquivo abrir e onde rodar. O int8 é quantização dinâmica (MatMulInteger),
-// que o WebGPU do ONNX Runtime não implementa: na GPU ele cairia pro processador
-// nó a nó, pagando cópia sem ganhar nada. Então int8 é sempre WASM, e fp32 só vale
-// a pena com GPU.
-export function diarizerRuntime(precision, hasGpu) {
-  const wantsGpu = precision === "fp32" || (precision !== "int8" && hasGpu);
-  if (wantsGpu && hasGpu) return { weights: "fp32", device: "webgpu" };
-  if (precision === "fp32") return { weights: "fp32", device: "wasm" };
-  return { weights: "int8", device: "wasm" };
-}
-
 // === Motor remoto ===
 
 // Todos falam o mesmo dialeto: `POST {baseUrl}/audio/transcriptions`, multipart
@@ -148,7 +87,7 @@ export const PROVIDERS = [
     baseUrl: "https://api.openai.com/v1",
     model: "whisper-1",
     authHeader: "bearer",
-    models: ["whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"],
+    models: ["whisper-1", "gpt-4o-transcribe-diarize", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"],
     note: "Cerca de US$ 0,36 por hora de reunião. Aceita envios de até 25 MB.",
   },
   {
@@ -195,6 +134,123 @@ export function providerById(id) {
   return PROVIDERS.find((p) => p.id === id) || PROVIDERS[PROVIDERS.length - 1];
 }
 
+// === Quem falou (diarização) ===
+//
+// Três fontes, e a diferença é de onde vem a informação — e pra onde vai o áudio:
+//
+//   local — um modelo do Hugging Face ouve o áudio gravado e separa as vozes, aqui
+//           dentro. Tempo preciso, independente do DOM. O áudio não sai.
+//   api   — um serviço no formato OpenAI que devolve quem falou junto com o texto
+//           (`gpt-4o-transcribe-diarize`, Together com `diarize=true`, um servidor
+//           seu). Roda em qualquer máquina, mas **manda o áudio pra fora**.
+//   meet  — as legendas do Meet (DOM). Não baixa nem envia nada, mas o tempo é o
+//           da legenda aparecer: atrasa, pisca e some quando o seletor muda.
+//
+// Nos dois primeiros, as vozes saem anônimas (0, 1, 2… ou "A", "B"…) e as
+// legendas, quando existem, só emprestam os nomes (`nameVoices`, em align.js).
+//
+// A diarização é escolhida À PARTE da transcrição: dá pra transcrever com Whisper
+// local e diarizar numa API, ou o contrário.
+export const MEET_DIARIZATION = "meet";
+
+// O layout de arquivos que `sortformer.js` sabe rodar: o grafo do encoder separado
+// do front-end, e o cache de falantes feito em JS. Cada conversão ONNX do Nemotron
+// no Hub tem um layout diferente — este é o da NealCaren/Nemotron-3-Diarization-ONNX,
+// e um repo próprio precisa segui-lo (o Hub é consultado antes de salvar).
+export const SORTFORMER_FILES = Object.freeze({
+  embed: "embed.onnx",
+  fp32: "step.onnx",
+  int8: "step_int8.onnx",
+  melFilters: "mel_filters.bin",
+  silence: "silence_embeds.bin",
+});
+
+export const DEFAULT_DIARIZE_MODEL = "NealCaren/Nemotron-3-Diarization-ONNX";
+
+export const LOCAL_DIARIZE_MODELS = [
+  {
+    id: DEFAULT_DIARIZE_MODEL,
+    label: "NVIDIA Nemotron 3 Diarization",
+    note: "Separa até 8 vozes ouvindo o áudio. Baixa ~100 MB (processador) ou ~400 MB (GPU) no primeiro uso.",
+  },
+];
+
+export const DIARIZE_PRECISIONS = [
+  { id: "auto", label: "Automática", note: "fp32 na GPU (WebGPU) quando houver; int8 no processador quando não." },
+  { id: "fp32", label: "fp32 (GPU)", note: "Mais rápido com WebGPU. Baixa ~400 MB." },
+  { id: "int8", label: "int8 (processador)", note: "Baixa ~100 MB e não usa a GPU, mas é bem mais lento." },
+];
+
+// Os pesos que uma precisão pode precisar — `auto` decide na hora, conforme a GPU,
+// então um repo tem que ter os dois pra ela funcionar em qualquer máquina.
+export function diarizeWeightsFor(precision) {
+  if (precision === "fp32") return ["fp32"];
+  if (precision === "int8") return ["int8"];
+  return ["fp32", "int8"];
+}
+
+// Qual peso abrir e onde rodar. O int8 é quantização dinâmica (MatMulInteger),
+// que o WebGPU do ONNX Runtime não implementa: na GPU ele cairia pro processador
+// nó a nó, pagando cópia sem ganhar nada. Então int8 é sempre WASM, e fp32 só vale
+// a pena com GPU.
+export function diarizerRuntime(precision, hasGpu) {
+  const wantsGpu = precision === "fp32" || (precision !== "int8" && hasGpu);
+  if (wantsGpu && hasGpu) return { weights: "fp32", device: "webgpu" };
+  if (precision === "fp32") return { weights: "fp32", device: "wasm" };
+  return { weights: "int8", device: "wasm" };
+}
+
+// Como pedir quem falou, por dialeto. Não há padrão aqui como há pra transcrição:
+//   openai   — `response_format=diarized_json` + `chunking_strategy=auto`; a resposta
+//              traz `segments[].speaker` ("A", "B"…).
+//   together — `diarize=true` + `verbose_json`; a resposta traz
+//              `speaker_segments[].speaker_id` ("SPEAKER_00"…). É também o que
+//              servidores com WhisperX/pyannote costumam imitar.
+export const DIARIZE_FORMATS = [
+  { id: "openai", label: "diarized_json (OpenAI)" },
+  { id: "together", label: "diarize=true (Together, WhisperX)" },
+];
+
+export const DIARIZE_PROVIDERS = [
+  {
+    id: "openai",
+    label: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-transcribe-diarize",
+    authHeader: "bearer",
+    format: "openai",
+    models: ["gpt-4o-transcribe-diarize"],
+    note: "gpt-4o-transcribe-diarize: transcreve e separa as vozes numa chamada. Cobra por minuto.",
+  },
+  {
+    id: "together",
+    label: "Together AI",
+    baseUrl: "https://api.together.ai/v1",
+    model: "openai/whisper-large-v3",
+    authHeader: "bearer",
+    format: "together",
+    models: ["openai/whisper-large-v3"],
+    note: "Whisper large-v3 com diarize=true. Cobra por minuto.",
+  },
+  {
+    id: "custom",
+    label: "Outro (URL própria)",
+    baseUrl: "",
+    model: "",
+    authHeader: "bearer",
+    format: null, // o usuário escolhe
+    models: [],
+    note: "Um servidor seu no formato OpenAI que devolva quem falou (WhisperX, Speaches…).",
+  },
+];
+
+export function diarizeProviderById(id) {
+  return DIARIZE_PROVIDERS.find((p) => p.id === id) || DIARIZE_PROVIDERS[DIARIZE_PROVIDERS.length - 1];
+}
+
+// O limite da OpenAI (25 MB) com folga — vale pros três presets.
+const DIARIZE_UPLOAD_MB = 24;
+
 export const DEFAULTS = {
   engine: LOCAL,
   language: "portuguese",
@@ -207,7 +263,11 @@ export const DEFAULTS = {
   // ninguém ter pedido é o tipo de surpresa que ninguém quer numa reunião.
   autoStart: false,
   local: { model: DEFAULT_MODEL, precision: "auto" },
-  diarization: { method: DEFAULT_DIARIZER, precision: "auto" },
+  diarization: {
+    method: LOCAL,
+    local: { model: DEFAULT_DIARIZE_MODEL, precision: "auto" },
+    api: { provider: "openai", baseUrl: "", model: "", apiKey: "", format: "openai" },
+  },
   api: { provider: "openai", baseUrl: "", model: "", apiKey: "", uploadLimitMb: 24 },
   autoSave: { enabled: false, folder: "MeetWhisper", audio: true, transcript: true },
 };
@@ -279,10 +339,7 @@ export function normalize(raw = {}) {
       model: String(raw?.local?.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL,
       precision: PRECISIONS.some((p) => p.id === raw?.local?.precision) ? raw.local.precision : "auto",
     },
-    diarization: {
-      method: DIARIZERS.some((d) => d.id === raw?.diarization?.method) ? raw.diarization.method : DEFAULT_DIARIZER,
-      precision: DIARIZE_PRECISIONS.some((p) => p.id === raw?.diarization?.precision) ? raw.diarization.precision : "auto",
-    },
+    diarization: normalizeDiarization(raw?.diarization),
     api: {
       provider: provider.id,
       // Vazio = usa o do preset. Guardar o do preset resolvido aqui congelaria a
@@ -295,6 +352,30 @@ export function normalize(raw = {}) {
         : DEFAULTS.api.uploadLimitMb,
     },
     autoSave: normalizeAutoSave(raw?.autoSave),
+  };
+}
+
+const HF_REPO = /^[\w.-]+\/[\w.-]+$/;
+
+function normalizeDiarization(raw = {}) {
+  // `nemotron-3` e `precision` na raiz são do formato anterior: vira `local`.
+  const method = [LOCAL, API, MEET_DIARIZATION].includes(raw?.method) ? raw.method : LOCAL;
+  const precision = raw?.local?.precision ?? raw?.precision;
+  const provider = diarizeProviderById(raw?.api?.provider ?? DEFAULTS.diarization.api.provider);
+  const format = provider.format || (DIARIZE_FORMATS.some((f) => f.id === raw?.api?.format) ? raw.api.format : "openai");
+  return {
+    method,
+    local: {
+      model: String(raw?.local?.model || DEFAULT_DIARIZE_MODEL).trim() || DEFAULT_DIARIZE_MODEL,
+      precision: DIARIZE_PRECISIONS.some((p) => p.id === precision) ? precision : "auto",
+    },
+    api: {
+      provider: provider.id,
+      baseUrl: String(raw?.api?.baseUrl ?? "").trim(),
+      model: String(raw?.api?.model ?? "").trim(),
+      apiKey: String(raw?.api?.apiKey ?? "").trim(),
+      format,
+    },
   };
 }
 
@@ -324,6 +405,42 @@ export function resolveApi(settings) {
     uploadLimitMb: s.api.uploadLimitMb,
     language: s.language,
   };
+}
+
+// A API de diarização resolvida. Key vazia + mesmo serviço da transcrição = usa a
+// key de lá: ninguém quer colar a mesma chave da OpenAI duas vezes.
+export function resolveDiarizeApi(settings) {
+  const s = normalize(settings);
+  const d = s.diarization.api;
+  const preset = diarizeProviderById(d.provider);
+  const sameService = d.provider === s.api.provider && d.provider !== "custom";
+  return {
+    provider: preset.id,
+    baseUrl: d.baseUrl || preset.baseUrl,
+    model: d.model || preset.model,
+    apiKey: d.apiKey || (sameService ? s.api.apiKey : ""),
+    authHeader: preset.authHeader,
+    uploadLimitMb: DIARIZE_UPLOAD_MB,
+    language: s.language,
+    format: preset.format || d.format,
+  };
+}
+
+// Transcrição e diarização no MESMO serviço e modelo: uma chamada só traz as duas
+// coisas. Fazer duas mandaria o áudio duas vezes e cobraria em dobro.
+export function diarizesInTranscription(settings) {
+  const s = normalize(settings);
+  if (s.engine !== API || s.diarization.method !== API) return false;
+  const t = resolveApi(s);
+  const d = resolveDiarizeApi(s);
+  return endpointOf(t.baseUrl) === endpointOf(d.baseUrl) && t.model === d.model;
+}
+
+// O áudio sai da máquina? Basta um dos dois estar numa API — e o selo do popup
+// tem que parar de dizer NO-CLOUD.
+export function sendsAudioOut(settings) {
+  const s = normalize(settings);
+  return s.engine === API || s.diarization.method === API;
 }
 
 // A URL final. Aceita as formas em que as pessoas de fato colam uma base:
@@ -385,16 +502,28 @@ export function problemsWith(settings) {
   const out = [];
   if (s.engine === LOCAL) {
     if (!s.local.model) out.push("Escolha um modelo do Hugging Face.");
-    else if (!/^[\w.-]+\/[\w.-]+$/.test(s.local.model)) {
+    else if (!HF_REPO.test(s.local.model)) {
       out.push('O modelo precisa ter o formato "organização/modelo" — ex.: onnx-community/whisper-base.');
     }
-    return out;
+  } else {
+    const api = resolveApi(s);
+    if (!api.baseUrl) out.push("Falta a URL da API.");
+    else if (!/^https?:\/\//i.test(api.baseUrl)) out.push("A URL da API precisa começar com https:// (ou http:// se for local).");
+    if (!api.apiKey) out.push("Falta a API key.");
+    if (!api.model) out.push("Falta o nome do modelo no serviço (ex.: whisper-1).");
   }
-  const api = resolveApi(s);
-  if (!api.baseUrl) out.push("Falta a URL da API.");
-  else if (!/^https?:\/\//i.test(api.baseUrl)) out.push("A URL da API precisa começar com https:// (ou http:// se for local).");
-  if (!api.apiKey) out.push("Falta a API key.");
-  if (!api.model) out.push("Falta o nome do modelo no serviço (ex.: whisper-1).");
+
+  const d = s.diarization;
+  if (d.method === LOCAL && !HF_REPO.test(d.local.model)) {
+    out.push('O modelo de diarização precisa ter o formato "organização/modelo".');
+  }
+  if (d.method === API) {
+    const api = resolveDiarizeApi(s);
+    if (!api.baseUrl) out.push("Falta a URL da API de diarização.");
+    else if (!/^https?:\/\//i.test(api.baseUrl)) out.push("A URL da API de diarização precisa começar com https://.");
+    if (!api.apiKey) out.push("Falta a API key da diarização.");
+    if (!api.model) out.push("Falta o modelo da API de diarização.");
+  }
   return out;
 }
 

@@ -5,7 +5,7 @@ import { STATUS } from "./lib/session.js";
 import { initThemeToggle } from "./lib/theme.js";
 import { listMics, permissionState, ensurePermission } from "./lib/mic.js";
 import { call, BACKGROUND } from "./lib/bus.js";
-import { API, getSettings, onSettingsChanged, resolveApi, isUsable, downloadPath } from "./lib/settings.js";
+import { API, getSettings, onSettingsChanged, resolveApi, isUsable, problemsWith, sendsAudioOut, downloadPath } from "./lib/settings.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -246,8 +246,9 @@ async function refresh() {
 
   // A gravação funciona sem a API configurada — quem quebra é a transcrição, lá
   // na frente, quando o áudio já foi capturado. Avisar antes é mais barato.
-  if (settings?.engine === API && !isUsable(settings) && !status?.recording) {
-    hint.innerHTML = `API não configurada — <a href="#" id="open-settings">abrir configurações</a>`;
+  if (settings && !isUsable(settings) && !status?.recording) {
+    const [problem] = problemsWith(settings);
+    hint.innerHTML = `${escapeHtml(problem)} — <a href="#" id="open-settings">abrir configurações</a>`;
     $("open-settings").addEventListener("click", (ev) => {
       ev.preventDefault();
       chrome.runtime.openOptionsPage();
@@ -281,11 +282,16 @@ function renderEngine() {
   const badge = $("engine-badge");
   const label = $("model-label");
   const usingApi = settings?.engine === API;
+  // O selo é sobre o ÁUDIO, não sobre o motor: diarizar numa API também o manda
+  // pra fora, mesmo com a transcrição local.
+  const leaves = settings ? sendsAudioOut(settings) : false;
 
-  badge.classList.toggle("cloud", usingApi);
-  badge.textContent = usingApi ? "● VIA API" : "● NO-CLOUD";
-  badge.title = usingApi
-    ? "O áudio é enviado para a API configurada."
+  badge.classList.toggle("cloud", leaves);
+  badge.textContent = leaves ? "● VIA API" : "● NO-CLOUD";
+  badge.title = leaves
+    ? usingApi
+      ? "O áudio é enviado para a API configurada."
+      : "O áudio é enviado para a API de diarização configurada."
     : "O áudio não sai deste computador.";
   label.textContent = usingApi ? "MOTOR — API" : "MOTOR — LOCAL";
   $("brand-sub").textContent = usingApi ? "TRANSCRIÇÃO VIA API" : "TRANSCRIÇÃO LOCAL";

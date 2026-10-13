@@ -8,11 +8,13 @@
 
 import { getChunkBlobs, getFirstChunkTs, getSession, updateSession, getSpeakers } from "./db.js";
 import { transcribe, blobToMonoFloat32, ensureModel, onProgress } from "./whisper.js";
-import { transcribeViaApi } from "./stt-api.js";
+import { transcribeViaApi, diarizeViaApi } from "./stt-api.js";
 import { attachSpeakers, buildIntervals, nameVoices, voiceIntervals } from "./align.js";
 import { diarize } from "./diarizer.js";
 import { markTranscribing, markTranscribed, markFailed } from "./session.js";
-import { API, MEET_DIARIZATION, getSettings, resolveApi } from "./settings.js";
+import {
+  API, LOCAL, MEET_DIARIZATION, getSettings, resolveApi, resolveDiarizeApi, diarizesInTranscription,
+} from "./settings.js";
 import { autoSaveAudio, autoSaveTranscript } from "./autosave.js";
 
 export const CHUNK_MS = 5000;
@@ -50,6 +52,8 @@ export function createEngine({ emit, saveFile = null }) {
       console.log(`[meet-whisper] transcribing via API: ${api.provider} / ${api.model}`);
       await updateSession(sid, { engine: API, engineModel: api.model, engineProvider: api.provider });
       return transcribeViaApi(audio, sampleRate, settings, {
+        // Mesmo serviço e modelo da diarização: pede quem falou na mesma chamada.
+        diarize: diarizesInTranscription(settings) ? resolveDiarizeApi(settings).format : null,
         onProgress: (p) => emit("modelProgress", { progress: p }),
       });
     }
@@ -60,33 +64,62 @@ export function createEngine({ emit, saveFile = null }) {
     return transcribe(audio, { language: settings.language, local: settings.local });
   }
 
-  // Quem falou quando. Com o modelo, as vozes vêm do áudio e as legendas só
-  // emprestam os nomes; sem ele (ou se ele falhar), as legendas fazem tudo, como
-  // sempre fizeram. Falha no modelo NUNCA derruba a transcrição: o texto já está
-  // pronto a essa altura, e perder a reunião por causa de rótulo seria absurdo.
-  async function speakerIntervals(sid, audio, settings, speakerEvents, startMs, durationSec) {
+  // As vozes anônimas (`{ start, end, voice }`), de onde as Configurações mandarem:
+  // o modelo local, a API de diarização, ou a própria resposta da transcrição
+  // quando as duas são o mesmo serviço. Devolve também o que registrar na Sessão.
+  async function findVoices(audio, sampleRate, settings, raw) {
+    const d = settings.diarization;
+    if (d.method === LOCAL) {
+      const r = await diarize(audio, d.local, { onProgress: (p) => emit("modelProgress", { progress: p }) });
+      return { segments: r.segments, info: { diarizationModel: `${r.model}/${r.file}`, diarizationDevice: r.device } };
+    }
+    if (raw.voices) {
+      const api = resolveDiarizeApi(settings);
+      return { segments: raw.voices, info: { diarizationModel: api.model, diarizationProvider: api.provider } };
+    }
+    // O progresso do envio aparece no popup como "separando vozes", não como
+    // envio da transcrição — e volta ao repouso no fim, dê certo ou não.
+    const progress = (p) => emit("modelProgress", { progress: p });
+    let r;
+    try {
+      r = await diarizeViaApi(audio, sampleRate, settings, {
+        onProgress: (p) => progress({ status: "diarize", what: "diarizer", progress: p.progress }),
+      });
+    } finally {
+      progress({ status: "ready" });
+    }
+    return { segments: r.segments, info: { diarizationModel: r.model, diarizationProvider: r.provider } };
+  }
+
+  // Quem falou quando. Com o modelo ou a API, as vozes vêm do áudio e as legendas
+  // só emprestam os nomes; sem eles (ou se falharem), as legendas fazem tudo, como
+  // sempre fizeram. Falha na diarização NUNCA derruba a transcrição: o texto já
+  // está pronto a essa altura, e perder a reunião por causa de rótulo seria absurdo.
+  async function speakerIntervals(sid, audio, sampleRate, settings, raw, speakerEvents, startMs, durationSec) {
     const fromCaptions = buildIntervals(speakerEvents, startMs);
-    if (settings.diarization.method === MEET_DIARIZATION) {
+    const method = settings.diarization.method;
+    if (method === MEET_DIARIZATION) {
       await updateSession(sid, { diarization: MEET_DIARIZATION });
       return fromCaptions;
     }
     try {
-      const diar = await diarize(audio, settings.diarization, {
-        onProgress: (p) => emit("modelProgress", { progress: p }),
-      });
-      const { names, lagSec } = nameVoices(diar.segments, fromCaptions, { durationSec });
-      console.log(`[meet-whisper] vozes → nomes (legenda ${lagSec}s atrasada):`, Object.fromEntries(names));
+      const { segments, info } = await findVoices(audio, sampleRate, settings, raw);
+      // Resposta sem nenhuma voz (serviço que ignorou o pedido de diarização) não
+      // é "ninguém falou": é falta de informação, e as legendas ainda sabem algo.
+      if (!segments.length) throw new Error("a diarização não devolveu nenhuma voz");
+      const { names, lagSec } = nameVoices(segments, fromCaptions, { durationSec });
+      const voiceCount = new Set(segments.map((v) => v.voice)).size;
+      console.log(`[meet-whisper] ${voiceCount} vozes → nomes (legenda ${lagSec}s atrasada):`, Object.fromEntries(names));
       await updateSession(sid, {
-        diarization: settings.diarization.method,
-        diarizationModel: `${diar.model}/${diar.file}`,
-        diarizationDevice: diar.device,
-        voiceCount: diar.voices,
+        diarization: method,
+        ...info,
+        voiceCount,
         voiceNames: Object.fromEntries(names),
         captionLagSec: lagSec,
       });
-      return voiceIntervals(diar.segments, names);
+      return voiceIntervals(segments, names);
     } catch (err) {
-      console.error("[meet-whisper] diarização pelo modelo falhou, usando as legendas:", err);
+      console.error("[meet-whisper] diarização falhou, usando as legendas:", err);
       await updateSession(sid, { diarization: MEET_DIARIZATION, diarizationError: String(err) });
       return fromCaptions;
     }
@@ -133,7 +166,7 @@ export function createEngine({ emit, saveFile = null }) {
         console.warn("[meet-whisper] ZERO speaker events. Provável causa: legendas desligadas ou seletor do Meet mudou. Sem elas, o modelo de diarização ainda separa as vozes, mas sem nome.");
       }
       await updateSession(sid, { speakerEventCount: speakerEvents.length, uniqueSpeakerCount: uniqueSpeakers.size });
-      const intervals = await speakerIntervals(sid, audio, settings, speakerEvents, startMs, durationSec);
+      const intervals = await speakerIntervals(sid, audio, sampleRate, settings, raw, speakerEvents, startMs, durationSec);
       const aligned = attachSpeakers(raw, speakerEvents, startMs, { durationSec, intervals });
 
       await markTranscribed(sid, aligned);

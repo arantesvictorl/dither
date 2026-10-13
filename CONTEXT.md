@@ -70,11 +70,25 @@ Quem está mutado (sem falar) não gera legenda nem indicador, então não apare
 ### Vozes (diarização pelo áudio)
 
 O DOM erra o *quando*: a legenda aparece de 0,5 a 2 s depois da fala, pisca nas
-pausas e some quando o seletor muda. Por isso, depois da transcrição, um modelo
-de diarização ouve o áudio gravado (`lib/sortformer.js` + `lib/diarizer.js`, o
-**Nemotron 3 Diarization** da NVIDIA em ONNX) e separa as **vozes**: intervalos
-`{ start, end, voice }` em segundos do áudio, com `voice` = 0, 1, 2… por ordem de
-chegada. Até 8 vozes.
+pausas e some quando o seletor muda. Por isso, depois da transcrição, alguém ouve o
+áudio gravado e separa as **vozes**: intervalos `{ start, end, voice }` em segundos
+do áudio, com `voice` = 0, 1, 2… por ordem de chegada. Quem ouve é escolhido nas
+Configurações, à parte do Motor de transcrição:
+
+- **local** — um modelo do Hugging Face no ONNX Runtime (`lib/sortformer.js` +
+  `lib/diarizer.js`). Padrão: o **Nemotron 3 Diarization** da NVIDIA, até 8 vozes.
+  O repo é escolhível, mas precisa do layout de arquivos `SORTFORMER_FILES` — cada
+  conversão do Nemotron no Hub tem um layout diferente, e `lib/hub.js` confere
+  antes de salvar.
+- **api** — um serviço no formato OpenAI que devolve quem falou (`diarizeViaApi`
+  em `lib/stt-api.js`). Dois dialetos: `diarized_json` (OpenAI,
+  `segments[].speaker`) e `diarize=true` (Together/WhisperX,
+  `speaker_segments[].speaker_id`). Como o áudio vai em janelas e o serviço
+  renumera os rótulos a cada uma, `linkWindowVoices` casa as vozes de janelas
+  vizinhas pelo trecho sobreposto. Mesmo serviço e modelo da transcrição =
+  uma chamada só (`diarizesInTranscription`). Manda o áudio pra fora, e o selo
+  do popup diz isso (`sendsAudioOut`).
+- **meet** — só as legendas, como antes.
 
 Uma voz é anônima. Quem dá o nome é `nameVoices` (`lib/align.js`): cruza os
 intervalos de cada voz com os das legendas e fica com o nome que mais coincide
@@ -83,8 +97,8 @@ intervalos de cada voz com os das legendas e fica com o nome que mais coincide
 voz que o modelo partiu em duas herda o nome da pessoa que cobre a maior parte
 dela.
 
-O resultado substitui os intervalos das legendas em `attachSpeakers`. Se o modelo
-falhar, a Sessão registra o erro (`diarizationError`) e o alinhamento volta a usar
+O resultado substitui os intervalos das legendas em `attachSpeakers`. Se a
+diarização falhar (ou não devolver nenhuma voz), a Sessão registra o erro (`diarizationError`) e o alinhamento volta a usar
 só as legendas. A transcrição nunca se perde por causa da diarização.
 
 O caminho por **áudio WebRTC** (`src/meet-probe.js` + `lib/diarize.js`) foi

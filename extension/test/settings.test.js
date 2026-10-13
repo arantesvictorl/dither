@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   LOCAL, API, DEFAULT_MODEL,
   normalize, resolveApi, endpointOf, authHeadersFor, isoLanguage, problemsWith, isUsable, dtypeFor,
-  sanitizeFolder, downloadPath, DEFAULT_DIARIZER, MEET_DIARIZATION, diarizerById, diarizerRuntime,
+  sanitizeFolder, downloadPath, MEET_DIARIZATION, DEFAULT_DIARIZE_MODEL, diarizerRuntime, diarizeWeightsFor,
+  resolveDiarizeApi, diarizesInTranscription, sendsAudioOut,
 } from "../src/lib/settings.js";
 
 test("normalize devolve os defaults quando não há nada salvo", () => {
@@ -229,18 +230,90 @@ test("normalize saneia a pasta do autoSave ao entrar", () => {
 
 // === Diarização ===
 
-test("normalize liga a diarização por modelo por padrão", () => {
+test("normalize liga a diarização por modelo local por padrão", () => {
   const s = normalize();
-  assert.equal(s.diarization.method, DEFAULT_DIARIZER);
-  assert.equal(s.diarization.precision, "auto");
-  assert.ok(diarizerById(DEFAULT_DIARIZER)?.repo);
+  assert.equal(s.diarization.method, LOCAL);
+  assert.equal(s.diarization.local.model, DEFAULT_DIARIZE_MODEL);
+  assert.equal(s.diarization.local.precision, "auto");
+  assert.equal(s.diarization.api.provider, "openai");
 });
 
-test("normalize preserva a escolha das legendas do Meet e descarta lixo", () => {
+test("normalize preserva legendas e API, e descarta lixo", () => {
   assert.equal(normalize({ diarization: { method: MEET_DIARIZATION } }).diarization.method, MEET_DIARIZATION);
-  const s = normalize({ diarization: { method: "pyannote-9000", precision: "fp64" } });
-  assert.equal(s.diarization.method, DEFAULT_DIARIZER);
-  assert.equal(s.diarization.precision, "auto");
+  assert.equal(normalize({ diarization: { method: API } }).diarization.method, API);
+  const s = normalize({ diarization: { method: "pyannote-9000", local: { model: "", precision: "fp64" } } });
+  assert.equal(s.diarization.method, LOCAL);
+  assert.equal(s.diarization.local.model, DEFAULT_DIARIZE_MODEL);
+  assert.equal(s.diarization.local.precision, "auto");
+});
+
+// O formato da primeira versão (`method: "nemotron-3"`, precisão na raiz).
+test("normalize migra a configuração de diarização antiga", () => {
+  const s = normalize({ diarization: { method: "nemotron-3", precision: "int8" } });
+  assert.equal(s.diarization.method, LOCAL);
+  assert.equal(s.diarization.local.precision, "int8");
+});
+
+test("normalize aceita repo próprio de diarização", () => {
+  const s = normalize({ diarization: { local: { model: " eu/meu-sortformer " } } });
+  assert.equal(s.diarization.local.model, "eu/meu-sortformer");
+});
+
+test("problemsWith reclama de repo de diarização malformado e de API incompleta", () => {
+  assert.match(problemsWith({ diarization: { local: { model: "sem-barra" } } })[0], /diarização/);
+  const p = problemsWith({ diarization: { method: API, api: { provider: "custom" } } });
+  assert.ok(p.some((x) => /URL da API de diarização/.test(x)));
+  assert.ok(p.some((x) => /key da diarização/.test(x)));
+});
+
+test("resolveDiarizeApi usa o preset e herda a key do mesmo serviço da transcrição", () => {
+  const api = resolveDiarizeApi({
+    api: { provider: "openai", apiKey: "sk-transcricao" },
+    diarization: { method: API, api: { provider: "openai" } },
+  });
+  assert.equal(api.baseUrl, "https://api.openai.com/v1");
+  assert.equal(api.model, "gpt-4o-transcribe-diarize");
+  assert.equal(api.format, "openai");
+  assert.equal(api.apiKey, "sk-transcricao");
+});
+
+test("resolveDiarizeApi não empresta a key pra outro serviço", () => {
+  const api = resolveDiarizeApi({
+    api: { provider: "openai", apiKey: "sk-openai" },
+    diarization: { method: API, api: { provider: "together" } },
+  });
+  assert.equal(api.apiKey, "");
+  assert.equal(api.format, "together");
+});
+
+test("resolveDiarizeApi: URL própria escolhe o formato", () => {
+  const api = resolveDiarizeApi({
+    diarization: { method: API, api: { provider: "custom", baseUrl: "http://localhost:8000/v1", model: "whisperx", format: "together" } },
+  });
+  assert.equal(api.format, "together");
+  assert.equal(api.model, "whisperx");
+});
+
+test("diarizesInTranscription: mesmo serviço e modelo = uma chamada só", () => {
+  const base = {
+    engine: API,
+    api: { provider: "openai", model: "gpt-4o-transcribe-diarize", apiKey: "k" },
+    diarization: { method: API, api: { provider: "openai" } },
+  };
+  assert.equal(diarizesInTranscription(base), true);
+  assert.equal(diarizesInTranscription({ ...base, api: { ...base.api, model: "whisper-1" } }), false);
+  assert.equal(diarizesInTranscription({ ...base, engine: LOCAL }), false);
+});
+
+test("sendsAudioOut: a diarização numa API também manda o áudio pra fora", () => {
+  assert.equal(sendsAudioOut({}), false);
+  assert.equal(sendsAudioOut({ diarization: { method: API } }), true);
+  assert.equal(sendsAudioOut({ engine: API, diarization: { method: MEET_DIARIZATION } }), true);
+});
+
+test("diarizeWeightsFor: automática precisa dos dois pesos", () => {
+  assert.deepEqual(diarizeWeightsFor("auto"), ["fp32", "int8"]);
+  assert.deepEqual(diarizeWeightsFor("int8"), ["int8"]);
 });
 
 test("diarizerRuntime: automática usa fp32 na GPU e int8 sem ela", () => {

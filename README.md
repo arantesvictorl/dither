@@ -30,24 +30,34 @@ GPU boa). Dá pra trocar por `whisper-small`, `base` ou `tiny` — ou digitar qu
 repo do Hugging Face com pesos ONNX. Trocar de modelo baixa o novo na próxima
 transcrição; o antigo continua no cache do browser.
 
-**Quem falou.** O padrão é o modelo de diarização
-[Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization)
-(NVIDIA, set/2026, 100M parâmetros), na conversão ONNX
-[`NealCaren/Nemotron-3-Diarization-ONNX`](https://huggingface.co/NealCaren/Nemotron-3-Diarization-ONNX).
-Ele roda depois da transcrição, neste computador, mesmo quando a transcrição vai
-para uma API:
+**Modelo local, escolhido no Hub.** Além dos Whisper da lista, "Outro modelo do
+Hugging Face…" abre um campo que **busca no Hub enquanto você digita** (modelos de
+reconhecimento de fala com transformers.js) e **confere o repo antes de salvar**:
+se ele não tem o encoder/decoder ONNX na precisão escolhida, ou exige login, a tela
+diz qual arquivo falta e não salva. Sem internet, salva assim mesmo.
 
-- Com WebGPU, baixa os pesos em fp32 (~400 MB) e roda na GPU. Sem GPU, ou se você
-  escolher "int8", baixa ~100 MB e roda no processador (mais lento).
-- O modelo diz *quando* cada voz fala, com precisão de 10 ms, mas não sabe os
-  nomes. Eles vêm das legendas do Meet: cada voz fica com o nome da legenda com
-  que mais coincide, já descontando o atraso das legendas (descoberto
-  automaticamente, de 0 a 2,5 s). Uma voz que não coincide com nenhuma legenda
-  vira "Interlocutor N".
-- Se o modelo falhar (download bloqueado, falta de memória), a transcrição não
-  se perde: ela usa só as legendas, como antes.
+**Quem falou.** Escolhido à parte do motor de transcrição, em três opções:
 
-Dá para voltar ao método antigo (só as legendas do Meet) nas Configurações.
+| Opção | O que faz | Áudio sai? |
+|---|---|---|
+| **No seu computador** (padrão) | Um modelo do Hugging Face separa as vozes depois da transcrição. Padrão: [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) (NVIDIA, 8 vozes) via [`NealCaren/Nemotron-3-Diarization-ONNX`](https://huggingface.co/NealCaren/Nemotron-3-Diarization-ONNX): ~400 MB em fp32 na GPU ou ~100 MB em int8 no processador. Dá pra apontar outro repo do Hub — com busca e conferência, igual à transcrição — desde que siga o mesmo layout de arquivos. | Não |
+| **Numa API** | Um serviço que devolve quem falou: OpenAI (`gpt-4o-transcribe-diarize`, `diarized_json`), Together (`whisper-large-v3` com `diarize=true`) ou um servidor seu em qualquer um dos dois formatos. Key vazia = usa a da transcrição, se for o mesmo serviço. | **Sim** |
+| **Legendas do Meet** | O método antigo: lê as legendas pelo DOM. | Não |
+
+Nas duas primeiras, as vozes saem anônimas e **as legendas do Meet dão os nomes**:
+cada voz fica com o nome da legenda com que mais coincide, já descontando o atraso
+das legendas (descoberto sozinho, de 0 a 2,5 s). Voz sem legenda vira
+"Interlocutor N". Se a diarização falhar, a transcrição não se perde: volta para as
+legendas.
+
+Dá pra combinar à vontade — Whisper local + diarização na API, API + modelo local.
+Se transcrição e diarização apontarem pro **mesmo serviço e modelo** (ex.: OpenAI
+`gpt-4o-transcribe-diarize` nas duas), o áudio vai **uma vez só** e a resposta traz
+texto e vozes juntos. Em envios longos (o áudio é dividido em pedaços de ~13 min),
+as vozes de um pedaço são casadas com as do anterior pelo trecho de 5 s que eles
+têm em comum.
+
+Com qualquer uma das duas numa API, o selo do popup passa a dizer `VIA API`.
 
 **Transcrever numa API.** Em vez do WebGPU, manda o áudio pra um serviço que fale o
 formato da OpenAI (`POST {base}/audio/transcriptions`). Não é uma integração por
@@ -158,9 +168,10 @@ extension/
 │       ├── bus.js          o seam entre os contextos (serve/call/post)
 │       ├── db.js           IndexedDB
 │       ├── whisper.js      motor local: pipeline transformers.js em WebGPU
-│       ├── stt-api.js      motor remoto: cliente do formato OpenAI (mesmo shape de saída)
+│       ├── stt-api.js      motor remoto: cliente do formato OpenAI (transcrição e diarização)
 │       ├── sortformer.js   o Nemotron 3 Diarization: mel, cache de falantes, inferência (puro)
 │       ├── diarizer.js     baixa o modelo de diarização e roda no ONNX Runtime
+│       ├── hub.js          busca no Hugging Face e confere os arquivos de um repo
 │       ├── align.js        cruza trechos com falas; dá nome às vozes do modelo
 │       └── transcript.js   rótulo de fala, formatação, nome de arquivo
 ├── test/                   node --test, sem dependências
