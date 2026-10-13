@@ -189,7 +189,7 @@ test("transcribeViaApi desiste na hora quando a key é recusada", async () => {
   const { calls, fetchImpl } = fakeFetch(() => jsonResponse({ error: { message: "bad key" } }, 401));
   await assert.rejects(
     () => transcribeViaApi(new Float32Array(SAMPLE_RATE), SAMPLE_RATE, settings(), { fetchImpl, sleep: noSleep }),
-    /API key foi recusada/
+    /chave da API foi recusada/
   );
   assert.equal(calls.length, 1);
 });
@@ -215,7 +215,7 @@ test("probe devolve o erro em português quando a key não presta", async () => 
   const { fetchImpl } = fakeFetch(() => jsonResponse({ error: { message: "invalid api key" } }, 401));
   const res = await probe(settings(), { fetchImpl });
   assert.equal(res.ok, false);
-  assert.match(res.error, /API key foi recusada/);
+  assert.match(res.error, /chave da API foi recusada/);
 });
 
 // === Diarização ===

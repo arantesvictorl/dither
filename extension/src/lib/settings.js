@@ -30,22 +30,22 @@ export const LOCAL_MODELS = [
   {
     id: "onnx-community/whisper-large-v3-turbo",
     label: "Whisper large-v3-turbo",
-    note: "A melhor qualidade. Ocupa cerca de 800 MB e exige uma GPU boa.",
+    note: "A melhor qualidade. Cerca de 800 MB; pede uma boa placa de vídeo.",
   },
   {
     id: "onnx-community/whisper-small",
     label: "Whisper small",
-    note: "Bom equilíbrio entre qualidade e peso. Ocupa cerca de 250 MB.",
+    note: "Bom meio-termo entre qualidade e tamanho. Cerca de 250 MB.",
   },
   {
     id: "onnx-community/whisper-base",
     label: "Whisper base",
-    note: "Rápido e leve, mas erra mais. Ocupa cerca de 80 MB.",
+    note: "Rápido e leve, mas erra mais. Cerca de 80 MB.",
   },
   {
     id: "onnx-community/whisper-tiny",
     label: "Whisper tiny",
-    note: "O mais leve de todos. Serve para testar a extensão.",
+    note: "O menor de todos. Bom para testar.",
   },
 ];
 
@@ -55,10 +55,10 @@ export const LOCAL_MODELS = [
 // arquivos — por isso `auto` é o default e o resto é corda pra quem quer.
 export const PRECISIONS = [
   { id: "auto", label: "Automática", note: "Recomendada." },
-  { id: "q4", label: "q4", note: "Usa menos memória, com um pouco mais de erro." },
-  { id: "q8", label: "q8", note: "Meio-termo entre q4 e fp16." },
+  { id: "q4", label: "q4", note: "Usa menos memória e erra um pouco mais." },
+  { id: "q8", label: "q8", note: "Entre q4 e fp16." },
   { id: "fp16", label: "fp16", note: "Mais precisa e mais pesada." },
-  { id: "fp32", label: "fp32", note: "Precisão máxima. Exige bastante memória de vídeo." },
+  { id: "fp32", label: "fp32", note: "A mais precisa. Usa bastante memória de vídeo." },
 ];
 
 // O dtype que o transformers.js espera, por precisão escolhida.
@@ -88,7 +88,7 @@ export const PROVIDERS = [
     model: "whisper-1",
     authHeader: "bearer",
     models: ["whisper-1", "gpt-4o-transcribe-diarize", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"],
-    note: "Cerca de US$ 0,36 por hora de reunião. Aceita envios de até 25 MB.",
+    note: "Cerca de US$ 0,36 por hora de reunião.",
   },
   {
     id: "groq",
@@ -97,7 +97,7 @@ export const PROVIDERS = [
     model: "whisper-large-v3-turbo",
     authHeader: "bearer",
     models: ["whisper-large-v3-turbo", "whisper-large-v3", "distil-whisper-large-v3-en"],
-    note: "O mais barato, cerca de US$ 0,04 por hora. Roda o mesmo modelo da opção local.",
+    note: "O mais barato: cerca de US$ 0,04 por hora. Usa o mesmo Whisper da opção local.",
   },
   {
     id: "together",
@@ -106,7 +106,7 @@ export const PROVIDERS = [
     model: "openai/whisper-large-v3",
     authHeader: "bearer",
     models: ["openai/whisper-large-v3", "nvidia/parakeet-tdt-0.6b-v3", "deepgram/nova-3-multi"],
-    note: "Cerca de US$ 0,09 por hora. Aceita envios de até 500 MB.",
+    note: "Cerca de US$ 0,09 por hora.",
   },
   {
     id: "azure",
@@ -117,7 +117,7 @@ export const PROVIDERS = [
     models: ["whisper-1"],
     // O único da lista que não é drop-in: a chave vai em `api-key` e a URL exige
     // `?api-version=` — que `endpointOf` preserva justamente por causa dele.
-    note: "Inclua a api-version na URL. O modelo é o nome do seu deployment.",
+    note: "Coloque a api-version na URL. Em Modelo, use o nome do seu deployment.",
   },
   {
     id: "custom",
@@ -126,7 +126,7 @@ export const PROVIDERS = [
     model: "",
     authHeader: "bearer",
     models: [],
-    note: "Speaches, LM Studio, vLLM, whisper.cpp ou um servidor da sua empresa.",
+    note: "Speaches, LM Studio, vLLM, whisper.cpp ou um servidor seu.",
   },
 ];
 
@@ -171,14 +171,14 @@ export const LOCAL_DIARIZE_MODELS = [
   {
     id: DEFAULT_DIARIZE_MODEL,
     label: "NVIDIA Nemotron 3 Diarization",
-    note: "Separa até 8 vozes ouvindo o áudio. Baixa ~100 MB (processador) ou ~400 MB (GPU) no primeiro uso.",
+    note: "Separa até 8 vozes. Na primeira vez, baixa cerca de 400 MB (ou 100 MB se rodar no processador).",
   },
 ];
 
 export const DIARIZE_PRECISIONS = [
-  { id: "auto", label: "Automática", note: "fp32 na GPU (WebGPU) quando houver; int8 no processador quando não." },
-  { id: "fp32", label: "fp32 (GPU)", note: "Mais rápido com WebGPU. Baixa ~400 MB." },
-  { id: "int8", label: "int8 (processador)", note: "Baixa ~100 MB e não usa a GPU, mas é bem mais lento." },
+  { id: "auto", label: "Automático", note: "Usa a placa de vídeo se der; senão, o processador." },
+  { id: "fp32", label: "Placa de vídeo", note: "Mais rápido. Baixa cerca de 400 MB." },
+  { id: "int8", label: "Processador", note: "Baixa só 100 MB, mas pode levar alguns minutos por hora de reunião." },
 ];
 
 // Os pesos que uma precisão pode precisar — `auto` decide na hora, conforme a GPU,
@@ -207,8 +207,8 @@ export function diarizerRuntime(precision, hasGpu) {
 //              `speaker_segments[].speaker_id` ("SPEAKER_00"…). É também o que
 //              servidores com WhisperX/pyannote costumam imitar.
 export const DIARIZE_FORMATS = [
-  { id: "openai", label: "diarized_json (OpenAI)" },
-  { id: "together", label: "diarize=true (Together, WhisperX)" },
+  { id: "openai", label: "Igual à OpenAI (diarized_json)" },
+  { id: "together", label: "Igual à Together / WhisperX (diarize=true)" },
 ];
 
 export const DIARIZE_PROVIDERS = [
@@ -220,7 +220,7 @@ export const DIARIZE_PROVIDERS = [
     authHeader: "bearer",
     format: "openai",
     models: ["gpt-4o-transcribe-diarize"],
-    note: "gpt-4o-transcribe-diarize: transcreve e separa as vozes numa chamada. Cobra por minuto.",
+    note: "Modelo gpt-4o-transcribe-diarize. Cobrado por minuto.",
   },
   {
     id: "together",
@@ -230,7 +230,7 @@ export const DIARIZE_PROVIDERS = [
     authHeader: "bearer",
     format: "together",
     models: ["openai/whisper-large-v3"],
-    note: "Whisper large-v3 com diarize=true. Cobra por minuto.",
+    note: "Whisper large-v3 com separação de vozes. Cobrado por minuto.",
   },
   {
     id: "custom",
@@ -240,7 +240,7 @@ export const DIARIZE_PROVIDERS = [
     authHeader: "bearer",
     format: null, // o usuário escolhe
     models: [],
-    note: "Um servidor seu no formato OpenAI que devolva quem falou (WhisperX, Speaches…).",
+    note: "Um servidor seu que devolva quem falou, no formato da OpenAI ou da Together.",
   },
 ];
 
@@ -503,26 +503,26 @@ export function problemsWith(settings) {
   if (s.engine === LOCAL) {
     if (!s.local.model) out.push("Escolha um modelo do Hugging Face.");
     else if (!HF_REPO.test(s.local.model)) {
-      out.push('O modelo precisa ter o formato "organização/modelo" — ex.: onnx-community/whisper-base.');
+      out.push("O modelo deve estar no formato organização/modelo, como onnx-community/whisper-base.");
     }
   } else {
     const api = resolveApi(s);
     if (!api.baseUrl) out.push("Falta a URL da API.");
     else if (!/^https?:\/\//i.test(api.baseUrl)) out.push("A URL da API precisa começar com https:// (ou http:// se for local).");
-    if (!api.apiKey) out.push("Falta a API key.");
-    if (!api.model) out.push("Falta o nome do modelo no serviço (ex.: whisper-1).");
+    if (!api.apiKey) out.push("Falta a chave da API.");
+    if (!api.model) out.push("Falta o modelo, por exemplo whisper-1.");
   }
 
   const d = s.diarization;
   if (d.method === LOCAL && !HF_REPO.test(d.local.model)) {
-    out.push('O modelo de diarização precisa ter o formato "organização/modelo".');
+    out.push("Em “Quem falou”, o modelo deve estar no formato organização/modelo.");
   }
   if (d.method === API) {
     const api = resolveDiarizeApi(s);
-    if (!api.baseUrl) out.push("Falta a URL da API de diarização.");
-    else if (!/^https?:\/\//i.test(api.baseUrl)) out.push("A URL da API de diarização precisa começar com https://.");
-    if (!api.apiKey) out.push("Falta a API key da diarização.");
-    if (!api.model) out.push("Falta o modelo da API de diarização.");
+    if (!api.baseUrl) out.push("Em “Quem falou”, falta a URL da API.");
+    else if (!/^https?:\/\//i.test(api.baseUrl)) out.push("Em “Quem falou”, a URL da API precisa começar com https://.");
+    if (!api.apiKey) out.push("Em “Quem falou”, falta a chave da API.");
+    if (!api.model) out.push("Em “Quem falou”, falta o modelo.");
   }
   return out;
 }

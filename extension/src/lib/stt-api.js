@@ -265,18 +265,18 @@ async function describeFailure(res) {
 
   // Os quatro erros que a gente sabe explicar melhor que o servidor.
   if (res.status === 401 || res.status === 403) {
-    return "A API key foi recusada. Confira se ela está correta e ativa.";
+    return "A chave da API foi recusada. Confira se ela está certa e ativa.";
   }
   if (res.status === 404) {
-    return "Endereço não encontrado. Confira a URL do serviço.";
+    return "Endereço não encontrado. Confira a URL da API.";
   }
   if (res.status === 413) {
-    return "O envio foi grande demais. Reduza o limite por envio.";
+    return "O serviço recusou o tamanho do envio. Diminua o “Tamanho por envio”.";
   }
   if (res.status === 429) {
-    return "O serviço está limitando as requisições. Tente novamente em instantes.";
+    return "O serviço recebeu pedidos demais. Tente de novo daqui a pouco.";
   }
-  return `O serviço respondeu com erro ${res.status}.${detail ? ` ${detail}` : ""}`;
+  return `O serviço respondeu com o erro ${res.status}.${detail ? ` ${detail}` : ""}`;
 }
 
 function retriable(status) {
@@ -297,7 +297,7 @@ async function postAudio(url, form, headers, { fetchImpl, sleep }) {
       // O fetch só estoura assim por rede: DNS, servidor fora do ar — ou CORS.
       // O navegador não conta qual dos três foi (por design), então a mensagem
       // cita a suspeita que o usuário consegue resolver.
-      lastError = new Error("Não foi possível conectar ao serviço. Verifique a URL e sua conexão.");
+      lastError = new Error("Não deu para falar com o serviço. Confira a URL e a sua internet.");
       continue;
     }
     if (res.ok) return res.json();

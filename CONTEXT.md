@@ -93,7 +93,7 @@ Configurações, à parte do Motor de transcrição:
 Uma voz é anônima. Quem dá o nome é `nameVoices` (`lib/align.js`): cruza os
 intervalos de cada voz com os das legendas e fica com o nome que mais coincide
 (1:1, guloso). Antes, descobre o **atraso da legenda**, testando uma grade de
-0 a 2,5 s e escolhendo o que mais casa. Voz sem nome vira "Interlocutor N";
+0 a 2,5 s e escolhendo o que mais casa. Voz sem nome vira "Pessoa N";
 voz que o modelo partiu em duas herda o nome da pessoa que cobre a maior parte
 dela.
 
@@ -133,8 +133,8 @@ Azure, LM Studio, whisper.cpp e vLLM falam. Por isso as Configurações pedem s�
 key e modelo — e por isso o Azure, que exige `?api-version=` e a chave num header
 próprio, é o único caso especial no código.
 
-Escolher `api` desmente o "NO-CLOUD" estampado no popup. O selo então passa a dizer
-"VIA API" — se a garantia deixou de valer, a interface tem que parar de prometê-la.
+Escolher `api` desmente o "LOCAL" estampado no popup. O selo então passa a dizer
+"API" — se a garantia deixou de valer, a interface tem que parar de prometê-la.
 
 ## Configurações
 

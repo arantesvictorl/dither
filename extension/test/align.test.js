@@ -185,15 +185,15 @@ test("nameVoices descobre o atraso das legendas", () => {
   assert.deepEqual(Object.fromEntries(names), { 0: "Ana", 1: "Bruno" });
 });
 
-test("nameVoices chama de Interlocutor N, por ordem de chegada, quem a legenda não cobre", () => {
+test("nameVoices chama de Pessoa N, por ordem de chegada, quem a legenda não cobre", () => {
   const voices = [seg(0, 5, 0), seg(5, 10, 1), seg(10, 15, 2)];
   const { names } = nameVoices(voices, [fala(5, 10, "Bruno")]);
-  assert.deepEqual(Object.fromEntries(names), { 0: "Interlocutor 1", 1: "Bruno", 2: "Interlocutor 2" });
+  assert.deepEqual(Object.fromEntries(names), { 0: "Pessoa 1", 1: "Bruno", 2: "Pessoa 2" });
 });
 
 test("nameVoices sem legenda nenhuma ainda separa as vozes", () => {
   const { names } = nameVoices([seg(0, 5, 0), seg(5, 10, 1)], []);
-  assert.deepEqual([...names.values()], ["Interlocutor 1", "Interlocutor 2"]);
+  assert.deepEqual([...names.values()], ["Pessoa 1", "Pessoa 2"]);
 });
 
 // O modelo às vezes parte uma pessoa em duas vozes. As duas são ela.
@@ -208,7 +208,7 @@ test("nameVoices junta numa pessoa as duas vozes em que o modelo a partiu", () =
 // evidência de quem ela é.
 test("nameVoices não batiza uma voz com coincidência irrisória", () => {
   const { names } = nameVoices([seg(0, 600, 0)], [fala(100, 100.5, "Ana")]);
-  assert.equal(names.get(0), "Interlocutor 1");
+  assert.equal(names.get(0), "Pessoa 1");
 });
 
 test("nameVoices lida com legenda aberta até o fim da gravação", () => {
@@ -218,7 +218,7 @@ test("nameVoices lida com legenda aberta até o fim da gravação", () => {
 
 test("attachSpeakers usa os intervalos do modelo quando eles vêm", () => {
   const voices = [seg(0, 5, 0), seg(5, 10, 1)];
-  const names = new Map([[0, "Ana"], [1, "Interlocutor 1"]]);
+  const names = new Map([[0, "Ana"], [1, "Pessoa 1"]]);
   const transcript = {
     chunks: [
       { timestamp: [0, 5], text: "oi" },
@@ -228,5 +228,5 @@ test("attachSpeakers usa os intervalos do modelo quando eles vêm", () => {
   // As legendas dizem outra coisa — e são ignoradas.
   const events = [ev(0, "Bruno", "start"), ev(10, "Bruno", "stop")];
   const out = attachSpeakers(transcript, events, T0, { intervals: voiceIntervals(voices, names) });
-  assert.deepEqual(out.segments.map((s) => s.speakers), [["Ana"], ["Interlocutor 1"]]);
+  assert.deepEqual(out.segments.map((s) => s.speakers), [["Ana"], ["Pessoa 1"]]);
 });

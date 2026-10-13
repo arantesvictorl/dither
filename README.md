@@ -15,7 +15,7 @@ se você preferir, apontando pra uma API de transcrição da sua escolha.
   numa API (OpenAI, Groq, Together, Azure, ou um servidor seu)
 - Identifica quem está falando com o **NVIDIA Nemotron 3 Diarization**, um
   modelo que ouve o áudio gravado e separa até 8 vozes. Os nomes vêm das
-  legendas do Meet, quando existem; senão, as vozes viram "Interlocutor 1, 2…"
+  legendas do Meet, quando existem; senão, as vozes viram "Pessoa 1, 2…"
 - Sessões persistidas em IndexedDB, com página de leitura + player de áudio
 - Exporta transcrição em `.txt` e áudio em `.webm`
 - Atalho de teclado pra iniciar/parar (padrão `Alt+Shift+R`, configurável em
@@ -47,7 +47,7 @@ diz qual arquivo falta e não salva. Sem internet, salva assim mesmo.
 Nas duas primeiras, as vozes saem anônimas e **as legendas do Meet dão os nomes**:
 cada voz fica com o nome da legenda com que mais coincide, já descontando o atraso
 das legendas (descoberto sozinho, de 0 a 2,5 s). Voz sem legenda vira
-"Interlocutor N". Se a diarização falhar, a transcrição não se perde: volta para as
+"Pessoa N". Se a diarização falhar, a transcrição não se perde: volta para as
 legendas.
 
 Dá pra combinar à vontade — Whisper local + diarização na API, API + modelo local.
@@ -57,7 +57,7 @@ texto e vozes juntos. Em envios longos (o áudio é dividido em pedaços de ~13 
 as vozes de um pedaço são casadas com as do anterior pelo trecho de 5 s que eles
 têm em comum.
 
-Com qualquer uma das duas numa API, o selo do popup passa a dizer `VIA API`.
+Com qualquer uma das duas numa API, o selo do popup passa de `LOCAL` para `API`.
 
 **Transcrever numa API.** Em vez do WebGPU, manda o áudio pra um serviço que fale o
 formato da OpenAI (`POST {base}/audio/transcriptions`). Não é uma integração por
@@ -79,7 +79,7 @@ Dois avisos que a tela dá e valem repetir aqui:
 
 - **Usar uma API manda o áudio da reunião pra fora** — inclusive a parte em que as
   outras pessoas falam, que não escolheram isso. O selo do popup deixa de dizer
-  `NO-CLOUD` e passa a dizer `VIA API`.
+  `LOCAL` e passa a dizer `API`.
 - **Na OpenAI, só o `whisper-1` devolve timestamp por trecho.** Os
   `gpt-4o-transcribe` respondem só com o texto corrido, e sem timestamp a extensão
   não consegue dizer quem falou o quê.

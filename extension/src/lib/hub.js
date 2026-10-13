@@ -68,11 +68,11 @@ export async function checkRepo(repo, kind, precision, { fetchImpl = fetch } = {
   try {
     res = await fetchImpl(`${HUB}/api/models/${repo}`);
   } catch (err) {
-    return { ok: null, error: "Não foi possível consultar o Hugging Face." };
+    return { ok: null, error: "Não deu para verificar agora (sem internet?). Dá para salvar assim mesmo." };
   }
   // O Hub responde 401 (não 404) pra repo inexistente quando não há login.
   if (res.status === 404 || res.status === 401) return { ok: false, notFound: true, missing: [] };
-  if (!res.ok) return { ok: null, error: `O Hugging Face respondeu ${res.status}.` };
+  if (!res.ok) return { ok: null, error: `O Hugging Face não respondeu (erro ${res.status}). Dá para salvar assim mesmo.` };
   return assessRepo(await res.json(), kind, precision);
 }
 
@@ -102,13 +102,13 @@ export async function searchModels(kind, query, { fetchImpl = fetch } = {}) {
 /** A mensagem pra tela, a partir do veredito. */
 export function describeCheck(result, kind) {
   if (result.ok === null) return result.error;
-  if (result.notFound) return "Esse repositório não existe no Hugging Face (ou é privado).";
-  if (result.gated) return "Esse repositório exige login e aceite de termos no Hugging Face — a extensão não consegue baixá-lo.";
+  if (result.notFound) return "Repositório não encontrado (ou é privado).";
+  if (result.gated) return "Esse repositório pede login no Hugging Face, e a extensão não consegue baixá-lo.";
   if (result.missing.length) {
     const hint = kind === DIARIZATION
-      ? " O modelo de diarização precisa do layout de NealCaren/Nemotron-3-Diarization-ONNX."
-      : " Tente outra precisão ou um repo da onnx-community.";
-    return `Faltam arquivos: ${result.missing.join(", ")}.${hint}`;
+      ? " Ele precisa ter os mesmos arquivos do NealCaren/Nemotron-3-Diarization-ONNX."
+      : " Tente outra precisão ou um modelo da onnx-community.";
+    return `Não serve: faltam ${result.missing.join(", ")}.${hint}`;
   }
-  return "Encontrado no Hugging Face, com todos os arquivos necessários.";
+  return "Encontrado. Tem tudo o que precisa.";
 }

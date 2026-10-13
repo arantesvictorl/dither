@@ -49,7 +49,7 @@ test("resolveSpeakers deixa vazio um turno inteiro sem âncora", () => {
   assert.deepEqual(resolveSpeakers([{ start: 0, end: 3, speakers: [] }, { start: 3, end: 6, speakers: [] }]), [[], []]);
 });
 
-test("formatTranscript herda dentro do turno e marca '?' no turno sem voz", () => {
+test("formatTranscript herda dentro do turno e marca 'Não identificado' no turno sem voz", () => {
   const session = {
     meetName: "Alinhamento",
     startedAt: Date.UTC(2026, 0, 5, 12, 0),
@@ -65,7 +65,7 @@ test("formatTranscript herda dentro do turno e marca '?' no turno sem voz", () =
   const out = formatTranscript(session);
   assert.match(out, /\] Ana: oi/);
   assert.match(out, /\] Ana: continuo eu/);
-  assert.match(out, /\] \?: quem fala agora\?/);
+  assert.match(out, /\] Não identificado: quem fala agora\?/);
 });
 
 test("filenameFor limpa acento e espaço do nome da reunião", () => {

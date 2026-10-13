@@ -38,7 +38,7 @@ export function buildIntervals(speakerEvents, sessionStartMs) {
 // compensar põe a fala de quem respondeu rápido na conta de quem perguntou. Em vez
 // de chutar um número, testa-se uma grade de atrasos e fica o que mais casa.
 
-export const UNKNOWN_VOICE_PREFIX = "Interlocutor ";
+export const UNKNOWN_VOICE_PREFIX = "Pessoa ";
 const CAPTION_LAGS_SEC = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5];
 // Abaixo disto de coincidência, um nome não é atribuído: uma legenda solta de um
 // segundo não basta pra batizar uma voz.
@@ -113,7 +113,7 @@ function matchVoices(voiceSpans, nameSpans) {
  * `nameIntervals`: `[{ start, end, speaker }]` — o que `buildIntervals` devolve.
  *
  * Devolve `{ names: Map(voz → nome), lagSec }`. Toda voz que falou ganha um nome:
- * a da legenda, ou "Interlocutor N" (N pela ordem de chegada entre as sem nome) —
+ * a da legenda, ou "Pessoa N" (N pela ordem de chegada entre as sem nome) —
  * honesto e estável, nunca um nome inventado.
  */
 export function nameVoices(voiceSegments, nameIntervals, { durationSec = null } = {}) {

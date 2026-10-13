@@ -19,7 +19,7 @@ import { getSettings } from "./lib/settings.js";
 const WATCHDOG_ALARM = "meeting-watchdog";
 
 const rec = createRecordingState({
-  onMeetingEnded: () => autoStop("Reunião terminou"),
+  onMeetingEnded: () => autoStop("A reunião terminou"),
 });
 
 // Estado que não é da Sessão: progresso do modelo, atalho atual, timers do ícone.
@@ -159,9 +159,9 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
   // não existe nem resolve; sem mic ali significa que o Meet não abriu device.
   const micNote = captureMic && !res.micOk
     ? (MW_BROWSER === "firefox"
-        ? "SEM microfone (o Meet não está transmitindo microfone nesta aba)."
-        : "SEM microfone (permita o acesso pelo popup da extensão).")
-    : "A reunião está sendo gravada localmente.";
+        ? "Sua voz não está sendo gravada: o Meet não está usando o microfone nesta aba."
+        : "Sua voz não está sendo gravada. Permita o microfone clicando no ícone da extensão.")
+    : "Para parar, clique no ícone da extensão.";
   notify("Gravação iniciada", micNote);
   startBadgeLoop();
   chrome.alarms.create(WATCHDOG_ALARM, { periodInMinutes: 1 });
@@ -194,15 +194,15 @@ async function stopRecording(reason = null) {
   console.log(`[meet-whisper] stopRecording: captura parada (autoTranscribe=${autoTranscribe})`);
   if (autoTranscribe) {
     capture.transcribe(sid);
-    notify("Gravação parada", "Transcrição iniciada (rodando no browser).");
+    notify("Gravação encerrada", "Transcrevendo agora. Você recebe um aviso quando terminar.");
   } else {
-    notify("Gravação parada", "Áudio salvo. Transcreva pelo popup quando quiser.");
+    notify("Gravação encerrada", "O áudio está salvo. Para transcrever, clique no ícone da extensão.");
   }
   return { ok: true, sessionId: sid };
 }
 
 async function autoStop(title) {
-  notify(title, "Gravação parada automaticamente.");
+  notify(title, "A gravação foi encerrada.");
   return stopRecording("auto").catch((e) => console.error("[meet-whisper] auto-stop failed:", e));
 }
 
@@ -250,10 +250,10 @@ async function maybeAutoStart(tabId) {
   const needsGesture = /has not been invoked|invoked for the current page/i.test(res.error || "");
   const gesture = shortcut ? `use ${shortcut} ou clique no ícone da extensão` : "clique no ícone da extensão";
   notify(
-    "Pronto pra gravar",
+    "Pronto para gravar",
     needsGesture
-      ? `O navegador exige um gesto seu para gravar esta aba — ${gesture}.`
-      : `Não deu pra iniciar sozinho: ${res.error || "erro desconhecido"}`
+      ? `O Chrome só deixa gravar depois de um clique seu: ${gesture}.`
+      : `Não deu para começar sozinho (${res.error || "erro desconhecido"}). Clique no ícone da extensão.`
   );
   startReadyBadge();
 }
@@ -290,7 +290,7 @@ function startBadgeLoop() {
     const elapsed = fmtHMS(rec.elapsedSec());
     chrome.action.setTitle({
       title: rec.isStalled()
-        ? `Meet Whisper — Gravando ${elapsed} (atenção: salvamento atrasado)`
+        ? `Meet Whisper — Gravando ${elapsed} (o áudio não está sendo salvo, confira a aba)`
         : `Meet Whisper — Gravando ${elapsed}`,
     });
   }, 1000);
@@ -317,7 +317,7 @@ function fmtHMS(totalSec) {
 function startReadyBadge() {
   if (readyBadgeTimer || rec.isRecording()) return;
   chrome.action.setBadgeBackgroundColor({ color: "#1a73e8" });
-  chrome.action.setTitle({ title: "Meet Whisper — clique pra iniciar gravação" });
+  chrome.action.setTitle({ title: "Meet Whisper — clique para gravar" });
   let on = true;
   chrome.action.setBadgeText({ text: "●" });
   readyBadgeTimer = setInterval(() => {
@@ -349,12 +349,12 @@ function notify(title, message) {
 
 async function onCaptureLost() {
   await restored();
-  if (rec.isRecording()) await autoStop("Captura interrompida");
+  if (rec.isRecording()) await autoStop("O som da aba parou de chegar");
 }
 
 async function onMicLost() {
   await restored();
-  if (rec.isRecording()) notify("Microfone desconectado", "A gravação continua só com o áudio da aba.");
+  if (rec.isRecording()) notify("Microfone desconectado", "A gravação continua, mas só com o som da reunião.");
 }
 
 async function onChunkAck() {
@@ -370,11 +370,11 @@ function onModelProgress(progress) {
 }
 
 function onTranscriptionDone() {
-  notify("Transcrição pronta", "Abra o popup para ver o resultado.");
+  notify("Transcrição pronta", "Clique no ícone da extensão para ler.");
 }
 
 function onTranscriptionFailed(error) {
-  notify("Transcrição falhou", error || "Erro desconhecido.");
+  notify("A transcrição falhou", error ? `${error} — dá para tentar de novo pelo ícone da extensão.` : "Dá para tentar de novo pelo ícone da extensão.");
 }
 
 capture.init({ onCaptureLost, onMicLost, onChunkAck, onModelProgress, onTranscriptionDone, onTranscriptionFailed });
@@ -415,7 +415,7 @@ serve(BACKGROUND, {
 
   meetingEnded: async (msg, sender) => {
     await restored();
-    if (rec.isRecordingTab(sender.tab?.id)) await autoStop("Reunião terminou");
+    if (rec.isRecordingTab(sender.tab?.id)) await autoStop("A reunião terminou");
   },
 
   // A captura viu tudo morrer por baixo (aba travou, MediaRecorder errou):
@@ -511,7 +511,7 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(async () => {
     void chrome.runtime.lastError;
     await restored();
-    if (rec.isRecordingTab(tabId)) await autoStop("Conexão com a aba perdida");
+    if (rec.isRecordingTab(tabId)) await autoStop("A aba do Meet parou de responder");
   });
 });
 
@@ -543,7 +543,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   rec.forgetTab(tabId);
   meetMicByTab.delete(tabId);
   clearAutoStartDone(tabId);
-  if (wasRecording) await autoStop("Aba do Meet fechada");
+  if (wasRecording) await autoStop("A aba do Meet foi fechada");
 });
 
 // Navegou pra fora da reunião (o Meet troca de URL ao sair da call em alguns
@@ -556,7 +556,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   // Outra URL é outra reunião (ou o fim desta): o início automático volta a
   // valer nesta aba — é assim que a segunda call do dia grava sozinha também.
   clearAutoStartDone(tabId);
-  if (leftMeeting) await autoStop("Saiu da reunião");
+  if (leftMeeting) await autoStop("Você saiu da reunião");
 });
 
 // O tick do watchdog que sobrevive ao SW dormir: acorda, reidrata e checa se os

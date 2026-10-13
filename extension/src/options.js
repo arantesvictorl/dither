@@ -46,14 +46,14 @@ function fillSelects() {
   for (const m of LOCAL_MODELS) {
     model.appendChild(new Option(m.label, m.id));
   }
-  model.appendChild(new Option("Outro modelo do Hugging Face…", CUSTOM_MODEL));
+  model.appendChild(new Option("Outro, do Hugging Face…", CUSTOM_MODEL));
 
   for (const p of PRECISIONS) $("precision").appendChild(new Option(p.label, p.id));
   for (const p of PROVIDERS) $("provider").appendChild(new Option(p.label, p.id));
   for (const [id, label] of LANGUAGES) $("language").appendChild(new Option(label, id));
   const dModel = $("diarize-model-select");
   for (const m of LOCAL_DIARIZE_MODELS) dModel.appendChild(new Option(m.label, m.id));
-  dModel.appendChild(new Option("Outro modelo do Hugging Face…", CUSTOM_MODEL));
+  dModel.appendChild(new Option("Outro, do Hugging Face…", CUSTOM_MODEL));
   for (const p of DIARIZE_PRECISIONS) $("diarize-precision").appendChild(new Option(p.label, p.id));
   for (const p of DIARIZE_PROVIDERS) $("diarize-provider").appendChild(new Option(p.label, p.id));
   for (const f of DIARIZE_FORMATS) $("diarize-format").appendChild(new Option(f.label, f.id));
@@ -162,7 +162,7 @@ function render() {
   // Os gpt-4o-transcribe não retornam timestamps, e sem eles o align.js não tem
   // como cruzar os trechos com as Falas — a transcrição sai sem quem falou.
   $("api-model-note").textContent = preset.id === "openai"
-    ? "Use whisper-1 ou gpt-4o-transcribe-diarize: os outros gpt-4o-transcribe não retornam timestamps, e sem eles não dá para identificar quem falou."
+    ? "Use whisper-1 ou gpt-4o-transcribe-diarize. Os outros não informam quando cada frase foi dita, e aí não dá para saber quem falou."
     : "";
 
   const datalist = $("api-model-options");
@@ -172,13 +172,13 @@ function render() {
   // O erro mais fácil de cometer aqui é colar a rota inteira e receber 404 sem
   // explicação. Mostrar a URL final resolve isso antes de acontecer.
   const url = endpointOf($("base-url").value || preset.baseUrl);
-  $("endpoint-preview").textContent = url ? `Endpoint: POST ${url}` : "";
+  $("endpoint-preview").textContent = url ? `Vai chamar ${url}` : "";
 
   $("autosave-details").hidden = !$("autosave-enabled").checked;
   // O campo é livre e a pasta é saneada na hora de salvar ("C:\x" vira "x"):
   // mostrar o caminho final evita a surpresa de procurar arquivo onde não está.
   const folder = sanitizeFolder($("autosave-folder").value);
-  $("autosave-preview").textContent = `Salva em: Downloads/${downloadPath(folder, "2026-08-12_14h30_Reuniao.txt")}`;
+  $("autosave-preview").textContent = `Exemplo: Downloads/${downloadPath(folder, "2026-08-12_14h30_Daily.txt")}`;
 }
 
 function renderDiarization() {
@@ -207,10 +207,10 @@ function renderDiarization() {
   const form = fromForm();
   $("diarize-shared-note").textContent = method === API
     ? diarizesInTranscription(form)
-      ? "Mesmo serviço e modelo da transcrição: o áudio é enviado uma vez só, e a resposta traz o texto e quem falou."
+      ? "É o mesmo serviço e modelo da transcrição, então o áudio vai uma vez só."
       : form.engine === API
-        ? "Serviço ou modelo diferente da transcrição: o áudio é enviado duas vezes, uma para cada."
-        : "A transcrição continua local; só a diarização usa a API."
+        ? "Como é diferente do serviço da transcrição, o áudio vai duas vezes (e é cobrado duas vezes)."
+        : "O texto continua sendo feito neste computador. Só a separação de vozes usa a API."
     : "";
 }
 
@@ -262,13 +262,13 @@ async function hubCheck(kind) {
   const repo = $(f.input).value.trim();
   const precision = f.precision();
   if (!REPO.test(repo)) {
-    el.textContent = repo ? 'Use o formato "organização/modelo".' : "";
+    el.textContent = repo ? "Use o formato organização/modelo." : "";
     el.className = "help hub-check";
     return null;
   }
   const key = `${repo}|${precision}`;
   if (hubVerdict[kind]?.key === key) return hubVerdict[kind].result;
-  el.textContent = "Conferindo no Hugging Face…";
+  el.textContent = "Verificando…";
   el.className = "help hub-check";
   const result = await checkRepo(repo, kind, precision);
   hubVerdict[kind] = { key, result };
@@ -364,7 +364,7 @@ async function onSave() {
   $("autosave-folder").value = current.autoSave.folder;
   render();
   setStatus(
-    granted ? "Salvo." : "Salvo. Sem autorização para esse endereço, a conexão pode falhar.",
+    granted ? "Salvo." : "Salvo, mas sem permissão para acessar esse endereço. A conexão pode falhar.",
     granted ? "ok" : "err"
   );
 }
@@ -385,7 +385,7 @@ async function onTest(target = "transcription") {
   const res = await probe(next, { target });
   btn.disabled = false;
 
-  if (res.ok) setStatus(`Conectado. O serviço respondeu em ${res.ms} ms.`, "ok");
+  if (res.ok) setStatus(`Funcionou. Resposta em ${res.ms} ms.`, "ok");
   else setStatus(res.error, "err");
 }
 
@@ -399,8 +399,8 @@ initThemeToggle($("theme-btn"));
 // recusado. No Firefox a captura acontece dentro da página e não há esse pedágio.
 $("auto-start-note").textContent =
   MW_BROWSER === "firefox"
-    ? "A gravação começa uns segundos depois de você entrar na call. Parar na mão não faz ela recomeçar — a próxima reunião grava de novo."
-    : "O Chrome só deixa capturar o áudio de uma aba depois de um clique no ícone da extensão: sem esse clique, a gravação automática é recusada e vira um aviso. Funciona quando você já usou a extensão naquela aba.";
+    ? "Começa alguns segundos depois que você entra. Se você parar, ela só volta na próxima reunião."
+    : "O Chrome só deixa gravar uma aba depois que você clica no ícone da extensão nela. Sem esse clique, aparece um aviso pedindo.";
 
 for (const id of [
   "engine-local", "engine-api", "model-select", "precision", "provider",

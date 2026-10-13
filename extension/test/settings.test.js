@@ -260,10 +260,10 @@ test("normalize aceita repo próprio de diarização", () => {
 });
 
 test("problemsWith reclama de repo de diarização malformado e de API incompleta", () => {
-  assert.match(problemsWith({ diarization: { local: { model: "sem-barra" } } })[0], /diarização/);
+  assert.match(problemsWith({ diarization: { local: { model: "sem-barra" } } })[0], /Quem falou/);
   const p = problemsWith({ diarization: { method: API, api: { provider: "custom" } } });
-  assert.ok(p.some((x) => /URL da API de diarização/.test(x)));
-  assert.ok(p.some((x) => /key da diarização/.test(x)));
+  assert.ok(p.some((x) => /Quem falou”, falta a URL/.test(x)));
+  assert.ok(p.some((x) => /Quem falou”, falta a chave/.test(x)));
 });
 
 test("resolveDiarizeApi usa o preset e herda a key do mesmo serviço da transcrição", () => {
