@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   LOCAL, API, DEFAULT_MODEL,
   normalize, resolveApi, endpointOf, authHeadersFor, isoLanguage, problemsWith, isUsable, dtypeFor,
-  sanitizeFolder, downloadPath,
+  sanitizeFolder, downloadPath, MEET_DIARIZATION, DEFAULT_DIARIZE_MODEL, diarizerRuntime, diarizeWeightsFor,
+  resolveDiarizeApi, diarizesInTranscription, sendsAudioOut,
 } from "../src/lib/settings.js";
 
 test("normalize devolve os defaults quando não há nada salvo", () => {
@@ -225,4 +226,106 @@ test("downloadPath junta pasta e arquivo — e sem pasta vai direto pra Download
 
 test("normalize saneia a pasta do autoSave ao entrar", () => {
   assert.equal(normalize({ autoSave: { folder: "C:\\Reuniões" } }).autoSave.folder, "C/Reuniões");
+});
+
+// === Diarização ===
+
+test("normalize liga a diarização por modelo local por padrão", () => {
+  const s = normalize();
+  assert.equal(s.diarization.method, LOCAL);
+  assert.equal(s.diarization.local.model, DEFAULT_DIARIZE_MODEL);
+  assert.equal(s.diarization.local.precision, "auto");
+  assert.equal(s.diarization.api.provider, "openai");
+});
+
+test("normalize preserva legendas e API, e descarta lixo", () => {
+  assert.equal(normalize({ diarization: { method: MEET_DIARIZATION } }).diarization.method, MEET_DIARIZATION);
+  assert.equal(normalize({ diarization: { method: API } }).diarization.method, API);
+  const s = normalize({ diarization: { method: "pyannote-9000", local: { model: "", precision: "fp64" } } });
+  assert.equal(s.diarization.method, LOCAL);
+  assert.equal(s.diarization.local.model, DEFAULT_DIARIZE_MODEL);
+  assert.equal(s.diarization.local.precision, "auto");
+});
+
+// O formato da primeira versão (`method: "nemotron-3"`, precisão na raiz).
+test("normalize migra a configuração de diarização antiga", () => {
+  const s = normalize({ diarization: { method: "nemotron-3", precision: "int8" } });
+  assert.equal(s.diarization.method, LOCAL);
+  assert.equal(s.diarization.local.precision, "int8");
+});
+
+test("normalize aceita repo próprio de diarização", () => {
+  const s = normalize({ diarization: { local: { model: " eu/meu-sortformer " } } });
+  assert.equal(s.diarization.local.model, "eu/meu-sortformer");
+});
+
+test("problemsWith reclama de repo de diarização malformado e de API incompleta", () => {
+  assert.match(problemsWith({ diarization: { local: { model: "sem-barra" } } })[0], /Quem falou/);
+  const p = problemsWith({ diarization: { method: API, api: { provider: "custom" } } });
+  assert.ok(p.some((x) => /Quem falou”, falta a URL/.test(x)));
+  assert.ok(p.some((x) => /Quem falou”, falta a chave/.test(x)));
+});
+
+test("resolveDiarizeApi usa o preset e herda a key do mesmo serviço da transcrição", () => {
+  const api = resolveDiarizeApi({
+    api: { provider: "openai", apiKey: "sk-transcricao" },
+    diarization: { method: API, api: { provider: "openai" } },
+  });
+  assert.equal(api.baseUrl, "https://api.openai.com/v1");
+  assert.equal(api.model, "gpt-4o-transcribe-diarize");
+  assert.equal(api.format, "openai");
+  assert.equal(api.apiKey, "sk-transcricao");
+});
+
+test("resolveDiarizeApi não empresta a key pra outro serviço", () => {
+  const api = resolveDiarizeApi({
+    api: { provider: "openai", apiKey: "sk-openai" },
+    diarization: { method: API, api: { provider: "together" } },
+  });
+  assert.equal(api.apiKey, "");
+  assert.equal(api.format, "together");
+});
+
+test("resolveDiarizeApi: URL própria escolhe o formato", () => {
+  const api = resolveDiarizeApi({
+    diarization: { method: API, api: { provider: "custom", baseUrl: "http://localhost:8000/v1", model: "whisperx", format: "together" } },
+  });
+  assert.equal(api.format, "together");
+  assert.equal(api.model, "whisperx");
+});
+
+test("diarizesInTranscription: mesmo serviço e modelo = uma chamada só", () => {
+  const base = {
+    engine: API,
+    api: { provider: "openai", model: "gpt-4o-transcribe-diarize", apiKey: "k" },
+    diarization: { method: API, api: { provider: "openai" } },
+  };
+  assert.equal(diarizesInTranscription(base), true);
+  assert.equal(diarizesInTranscription({ ...base, api: { ...base.api, model: "whisper-1" } }), false);
+  assert.equal(diarizesInTranscription({ ...base, engine: LOCAL }), false);
+});
+
+test("sendsAudioOut: a diarização numa API também manda o áudio pra fora", () => {
+  assert.equal(sendsAudioOut({}), false);
+  assert.equal(sendsAudioOut({ diarization: { method: API } }), true);
+  assert.equal(sendsAudioOut({ engine: API, diarization: { method: MEET_DIARIZATION } }), true);
+});
+
+test("diarizeWeightsFor: automática precisa dos dois pesos", () => {
+  assert.deepEqual(diarizeWeightsFor("auto"), ["fp32", "int8"]);
+  assert.deepEqual(diarizeWeightsFor("int8"), ["int8"]);
+});
+
+test("diarizerRuntime: automática usa fp32 na GPU e int8 sem ela", () => {
+  assert.deepEqual(diarizerRuntime("auto", true), { weights: "fp32", device: "webgpu" });
+  assert.deepEqual(diarizerRuntime("auto", false), { weights: "int8", device: "wasm" });
+});
+
+// int8 é quantização dinâmica, que o WebGPU do ORT não roda: ir pra GPU só custaria cópia.
+test("diarizerRuntime: int8 fica sempre no processador", () => {
+  assert.deepEqual(diarizerRuntime("int8", true), { weights: "int8", device: "wasm" });
+});
+
+test("diarizerRuntime: fp32 sem GPU ainda roda, no processador", () => {
+  assert.deepEqual(diarizerRuntime("fp32", false), { weights: "fp32", device: "wasm" });
 });

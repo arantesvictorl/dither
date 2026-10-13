@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Meet Whisper — Configurações</title>
+    <title>Configurações — Meet Whisper</title>
     <link rel="stylesheet" href="theme.css" />
     <style>
       body {
@@ -52,6 +52,9 @@
 
       /* === ESCOLHA DE MOTOR (cards de rádio) === */
       .engines { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+      .engines.three { grid-template-columns: 1fr 1fr 1fr; margin-bottom: 4px; }
+      .field .help.hub-check.ok { color: var(--ok); }
+      .field .help.hub-check.err { color: var(--rec); }
       .engine {
         position: relative; display: block; cursor: pointer;
         background: var(--surface-2); border: 1px solid var(--line);
@@ -177,7 +180,7 @@
       button.secondary:disabled { opacity: 0.5; cursor: not-allowed; }
 
       @media (max-width: 640px) {
-        .engines { grid-template-columns: 1fr; }
+        .engines, .engines.three { grid-template-columns: 1fr; }
         .row { flex-direction: column; }
         .row .shrink { flex: 1; }
       }
@@ -197,21 +200,21 @@
           <button id="theme-btn" class="theme-btn" type="button"></button>
         </div>
 
-        <!-- MOTOR -->
+        <!-- TRANSCRIÇÃO -->
         <div class="section">
-          <div class="section-label">MOTOR DE TRANSCRIÇÃO</div>
-          <div class="section-desc">Onde o áudio da reunião é transcrito.</div>
+          <div class="section-label">TRANSCRIÇÃO</div>
+          <div class="section-desc">Onde o áudio vira texto.</div>
           <div class="engines">
             <label class="engine">
               <input type="radio" name="engine" value="local" id="engine-local" />
               <div class="engine-top">
                 <span class="engine-radio" aria-hidden="true"></span>
-                <span class="engine-name">No seu computador</span>
-                <span class="engine-tag ok">NO-CLOUD</span>
+                <span class="engine-name">Neste computador</span>
+                <span class="engine-tag ok">PRIVADO</span>
               </div>
               <div class="engine-desc">
-                Whisper em WebGPU. O áudio não sai daqui e funciona offline.
-                Exige uma GPU boa.
+                Usa a placa de vídeo. Nada sai do computador e funciona sem
+                internet depois do primeiro download.
               </div>
             </label>
             <label class="engine">
@@ -222,10 +225,17 @@
                 <span class="engine-tag warn">ENVIA O ÁUDIO</span>
               </div>
               <div class="engine-desc">
-                Mais rápido e roda em qualquer máquina. Cobra por minuto
-                transcrito.
+                Mais rápido e funciona em qualquer computador. Você paga por
+                minuto de áudio.
               </div>
             </label>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="language">Idioma da reunião</label>
+              <select id="language"></select>
+            </div>
           </div>
 
           <div class="field">
@@ -234,18 +244,17 @@
               <span>Transcrever assim que a gravação terminar</span>
             </label>
             <span class="help">
-              Desligado, a reunião fica só gravada e você transcreve pelo popup
-              quando quiser — útil para não ocupar a máquina no meio do
-              expediente.
+              Desmarcado, a gravação fica guardada e você transcreve depois,
+              pelo ícone da extensão.
             </span>
           </div>
         </div>
 
-        <!-- LOCAL -->
+        <!-- MODELO LOCAL -->
         <div class="section" id="local-section">
-          <div class="section-label">MODELO LOCAL</div>
+          <div class="section-label">MODELO</div>
           <div class="section-desc">
-            Baixado do Hugging Face no primeiro uso e guardado no cache do navegador.
+            Baixado do Hugging Face na primeira transcrição e guardado no navegador.
           </div>
 
           <div class="field">
@@ -256,11 +265,13 @@
 
           <div class="field" id="model-custom-field" hidden>
             <label for="model-custom">Repositório no Hugging Face</label>
-            <input type="text" id="model-custom" class="mono" placeholder="onnx-community/whisper-large-v3-turbo" spellcheck="false" />
+            <input type="text" id="model-custom" class="mono" list="model-options" placeholder="onnx-community/whisper-large-v3-turbo" spellcheck="false" autocomplete="off" />
+            <datalist id="model-options"></datalist>
             <span class="help">
-              Precisa ter pesos em ONNX. Os modelos de
-              <span class="mono">onnx-community</span> funcionam.
+              Comece a digitar para ver sugestões. Precisa ser um Whisper em
+              ONNX; os da <span class="mono">onnx-community</span> funcionam.
             </span>
+            <span class="help hub-check" id="model-check"></span>
           </div>
 
           <div class="field">
@@ -270,12 +281,11 @@
           </div>
         </div>
 
-        <!-- API -->
+        <!-- API DE TRANSCRIÇÃO -->
         <div class="section" id="api-section" hidden>
-          <div class="section-label">API DE TRANSCRIÇÃO</div>
+          <div class="section-label">SERVIÇO</div>
           <div class="section-desc">
-            Funciona com qualquer serviço compatível com a API da OpenAI —
-            Groq, Together, Azure, LM Studio, vLLM ou um servidor seu.
+            Qualquer serviço compatível com a API de transcrição da OpenAI.
           </div>
 
           <div class="field">
@@ -291,14 +301,12 @@
           </div>
 
           <div class="field">
-            <label for="api-key">API key</label>
+            <label for="api-key">Chave da API</label>
             <div class="key-row">
               <input type="password" id="api-key" class="mono" placeholder="sk-…" autocomplete="off" spellcheck="false" />
               <button type="button" class="ghost-btn" id="key-toggle">Mostrar</button>
             </div>
-            <span class="help">
-              Guardada só neste computador, fora da sincronização do Chrome.
-            </span>
+            <span class="help">Fica só neste computador. Não vai para a sua conta Google.</span>
           </div>
 
           <div class="row">
@@ -309,42 +317,128 @@
               <span class="help" id="api-model-note"></span>
             </div>
             <div class="field shrink">
-              <label for="upload-limit">Limite por envio</label>
+              <label for="upload-limit">Tamanho por envio</label>
               <input type="number" id="upload-limit" min="1" max="500" step="1" />
-              <span class="help">MB. Áudios maiores são divididos.</span>
+              <span class="help">Em MB. Reuniões maiores vão em partes.</span>
             </div>
           </div>
 
           <div class="notice">
             <span class="ic" aria-hidden="true">▲</span>
             <span class="txt">
-              <strong>O áudio da reunião é enviado para esse serviço</strong> — inclusive a
-              fala das outras pessoas. Confira a política de retenção de dados do provedor
-              antes de gravar assunto sensível.
+              <strong>O áudio da reunião vai para esse serviço</strong>, incluindo
+              a voz das outras pessoas. Se o assunto for sensível, veja antes o
+              que o serviço faz com os dados.
             </span>
           </div>
         </div>
 
-        <!-- IDIOMA -->
+        <!-- QUEM FALOU -->
         <div class="section">
-          <div class="section-label">IDIOMA</div>
+          <div class="section-label">QUEM FALOU</div>
           <div class="section-desc">
-            Definir o idioma evita erros na detecção automática.
+            Como cada fala ganha um nome. Os nomes vêm das legendas do Meet;
+            quem não aparecer nelas vira “Pessoa 1”, “Pessoa 2”…
           </div>
-          <div class="field">
-            <label for="language">Idioma da reunião</label>
-            <select id="language"></select>
+          <div class="engines three">
+            <label class="engine">
+              <input type="radio" name="diarize" value="local" id="diarize-local" />
+              <div class="engine-top">
+                <span class="engine-radio" aria-hidden="true"></span>
+                <span class="engine-name">Neste computador</span>
+                <span class="engine-tag ok">PRIVADO</span>
+              </div>
+              <div class="engine-desc">Um modelo ouve a gravação e separa as vozes.</div>
+            </label>
+            <label class="engine">
+              <input type="radio" name="diarize" value="api" id="diarize-api" />
+              <div class="engine-top">
+                <span class="engine-radio" aria-hidden="true"></span>
+                <span class="engine-name">Numa API</span>
+                <span class="engine-tag warn">ENVIA O ÁUDIO</span>
+              </div>
+              <div class="engine-desc">O serviço devolve quem falou junto com o texto.</div>
+            </label>
+            <label class="engine">
+              <input type="radio" name="diarize" value="meet" id="diarize-meet" />
+              <div class="engine-top">
+                <span class="engine-radio" aria-hidden="true"></span>
+                <span class="engine-name">Só as legendas</span>
+              </div>
+              <div class="engine-desc">Não baixa nada, mas erra mais quando as falas são rápidas.</div>
+            </label>
+          </div>
+
+          <div id="diarize-local-fields">
+            <div class="field">
+              <label for="diarize-model-select">Modelo</label>
+              <select id="diarize-model-select"></select>
+              <span class="help" id="diarize-model-note"></span>
+            </div>
+            <div class="field" id="diarize-model-custom-field" hidden>
+              <label for="diarize-model-custom">Repositório no Hugging Face</label>
+              <input type="text" id="diarize-model-custom" class="mono" list="diarize-model-options" placeholder="NealCaren/Nemotron-3-Diarization-ONNX" spellcheck="false" autocomplete="off" />
+              <datalist id="diarize-model-options"></datalist>
+              <span class="help">
+                Precisa ter os mesmos arquivos do
+                <span class="mono">NealCaren/Nemotron-3-Diarization-ONNX</span>.
+              </span>
+              <span class="help hub-check" id="diarize-model-check"></span>
+            </div>
+            <div class="field">
+              <label for="diarize-precision">Processamento</label>
+              <select id="diarize-precision"></select>
+              <span class="help" id="diarize-precision-note"></span>
+            </div>
+          </div>
+
+          <div id="diarize-api-fields" hidden>
+            <div class="field">
+              <label for="diarize-provider">Serviço</label>
+              <select id="diarize-provider"></select>
+              <span class="help" id="diarize-provider-note"></span>
+            </div>
+            <div class="field">
+              <label for="diarize-base-url">URL da API</label>
+              <input type="text" id="diarize-base-url" class="mono" placeholder="https://api.openai.com/v1" spellcheck="false" />
+            </div>
+            <div class="field">
+              <label for="diarize-api-key">Chave da API</label>
+              <div class="key-row">
+                <input type="password" id="diarize-api-key" class="mono" placeholder="sk-…" autocomplete="off" spellcheck="false" />
+                <button type="button" class="ghost-btn" id="diarize-key-toggle">Mostrar</button>
+              </div>
+              <span class="help">Pode deixar vazio se for o mesmo serviço da transcrição.</span>
+            </div>
+            <div class="row">
+              <div class="field">
+                <label for="diarize-api-model">Modelo</label>
+                <input type="text" id="diarize-api-model" class="mono" list="diarize-api-model-options" placeholder="gpt-4o-transcribe-diarize" spellcheck="false" />
+                <datalist id="diarize-api-model-options"></datalist>
+              </div>
+              <div class="field" id="diarize-format-field" hidden>
+                <label for="diarize-format">Formato da resposta</label>
+                <select id="diarize-format"></select>
+              </div>
+            </div>
+            <div class="field"><span class="help" id="diarize-shared-note"></span></div>
+            <div class="notice">
+              <span class="ic" aria-hidden="true">▲</span>
+              <span class="txt">
+                <strong>O áudio da reunião vai para esse serviço</strong>, incluindo
+                a voz das outras pessoas.
+              </span>
+            </div>
           </div>
         </div>
 
         <!-- GRAVAÇÃO -->
         <div class="section">
           <div class="section-label">GRAVAÇÃO</div>
-          <div class="section-desc">Quando a gravação começa.</div>
           <div class="field">
             <label class="check">
               <input type="checkbox" id="auto-start" />
-              <span>Gravar sozinho ao entrar numa reunião</span>
+              <span>Começar a gravar quando eu entrar numa reunião</span>
             </label>
             <span class="help" id="auto-start-note"></span>
           </div>
@@ -354,28 +448,25 @@
         <div class="section">
           <div class="section-label">ARQUIVOS</div>
           <div class="section-desc">
-            Onde as reuniões são salvas — nos botões de download e no salvamento
-            automático. As gravações continuam guardadas no navegador de
-            qualquer forma.
+            As gravações ficam guardadas no navegador. Aqui você escolhe para
+            onde vão os arquivos quando são baixados.
           </div>
 
           <div class="field">
-            <label for="autosave-folder">Pasta das reuniões (dentro de Downloads)</label>
+            <label for="autosave-folder">Pasta dentro de Downloads</label>
             <input type="text" id="autosave-folder" class="mono" placeholder="MeetWhisper" spellcheck="false" />
             <span class="help" id="autosave-preview"></span>
             <span class="help">
-              O navegador só deixa gravar dentro da pasta de Downloads — dá pra
-              usar subpastas (<span class="mono">Trabalho/Reuniões</span>). Para
-              guardar em outro lugar do computador, aponte um atalho (link
-              simbólico) de dentro de Downloads para a pasta desejada. Vazio =
-              direto em Downloads.
+              Aceita subpastas, como <span class="mono">Trabalho/Reuniões</span>.
+              Deixe vazio para salvar direto em Downloads. O navegador não permite
+              salvar fora de Downloads.
             </span>
           </div>
 
           <div class="field">
             <label class="check">
               <input type="checkbox" id="autosave-enabled" />
-              <span>Salvar os arquivos sozinho ao final de cada reunião</span>
+              <span>Baixar os arquivos sozinho quando a reunião terminar</span>
             </label>
           </div>
 
@@ -395,7 +486,8 @@
 
         <div class="footer">
           <span class="status" id="status"></span>
-          <button type="button" class="secondary" id="test-btn" hidden>Testar conexão</button>
+          <button type="button" class="secondary" id="test-btn" hidden>Testar transcrição</button>
+          <button type="button" class="secondary" id="diarize-test-btn" hidden>Testar separação de vozes</button>
           <button type="button" class="primary" id="save-btn">Salvar</button>
         </div>
       </div>

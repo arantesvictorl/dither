@@ -16,10 +16,12 @@
 
 import {
   LOCAL, API, LOCAL_MODELS, PRECISIONS, PROVIDERS, DEFAULTS,
-  getSettings, saveSettings, normalize, providerById, resolveApi, endpointOf, problemsWith,
-  sanitizeFolder, downloadPath,
+  LOCAL_DIARIZE_MODELS, DIARIZE_PRECISIONS, DIARIZE_PROVIDERS, DIARIZE_FORMATS,
+  getSettings, saveSettings, normalize, providerById, diarizeProviderById, resolveApi, resolveDiarizeApi,
+  endpointOf, problemsWith, diarizesInTranscription, sanitizeFolder, downloadPath,
 } from "./lib/settings.js";
 import { probe } from "./lib/stt-api.js";
+import { TRANSCRIPTION, DIARIZATION, checkRepo, searchModels, describeCheck } from "./lib/hub.js";
 import { initThemeToggle } from "./lib/theme.js";
 
 const $ = (id) => document.getElementById(id);
@@ -44,11 +46,17 @@ function fillSelects() {
   for (const m of LOCAL_MODELS) {
     model.appendChild(new Option(m.label, m.id));
   }
-  model.appendChild(new Option("Outro modelo do Hugging Face…", CUSTOM_MODEL));
+  model.appendChild(new Option("Outro, do Hugging Face…", CUSTOM_MODEL));
 
   for (const p of PRECISIONS) $("precision").appendChild(new Option(p.label, p.id));
   for (const p of PROVIDERS) $("provider").appendChild(new Option(p.label, p.id));
   for (const [id, label] of LANGUAGES) $("language").appendChild(new Option(label, id));
+  const dModel = $("diarize-model-select");
+  for (const m of LOCAL_DIARIZE_MODELS) dModel.appendChild(new Option(m.label, m.id));
+  dModel.appendChild(new Option("Outro, do Hugging Face…", CUSTOM_MODEL));
+  for (const p of DIARIZE_PRECISIONS) $("diarize-precision").appendChild(new Option(p.label, p.id));
+  for (const p of DIARIZE_PROVIDERS) $("diarize-provider").appendChild(new Option(p.label, p.id));
+  for (const f of DIARIZE_FORMATS) $("diarize-format").appendChild(new Option(f.label, f.id));
 }
 
 // === Formulário ⇄ Configurações ===
@@ -62,6 +70,18 @@ function toForm(s) {
   $("model-select").value = known ? s.local.model : CUSTOM_MODEL;
   $("model-custom").value = known ? "" : s.local.model;
   $("precision").value = s.local.precision;
+
+  const d = s.diarization;
+  $(`diarize-${d.method}`).checked = true;
+  const knownD = LOCAL_DIARIZE_MODELS.some((m) => m.id === d.local.model);
+  $("diarize-model-select").value = knownD ? d.local.model : CUSTOM_MODEL;
+  $("diarize-model-custom").value = knownD ? "" : d.local.model;
+  $("diarize-precision").value = d.local.precision;
+  $("diarize-provider").value = d.api.provider;
+  $("diarize-base-url").value = d.api.baseUrl;
+  $("diarize-api-key").value = d.api.apiKey;
+  $("diarize-api-model").value = d.api.model;
+  $("diarize-format").value = d.api.format;
 
   $("provider").value = s.api.provider;
   $("base-url").value = s.api.baseUrl;
@@ -89,6 +109,20 @@ function fromForm() {
     local: {
       model: picked === CUSTOM_MODEL ? $("model-custom").value : picked,
       precision: $("precision").value,
+    },
+    diarization: {
+      method: document.querySelector('input[name="diarize"]:checked')?.value,
+      local: {
+        model: $("diarize-model-select").value === CUSTOM_MODEL ? $("diarize-model-custom").value : $("diarize-model-select").value,
+        precision: $("diarize-precision").value,
+      },
+      api: {
+        provider: $("diarize-provider").value,
+        baseUrl: $("diarize-base-url").value,
+        apiKey: $("diarize-api-key").value,
+        model: $("diarize-api-model").value,
+        format: $("diarize-format").value,
+      },
     },
     api: {
       provider: $("provider").value,
@@ -119,6 +153,8 @@ function render() {
   $("model-note").textContent = LOCAL_MODELS.find((m) => m.id === picked)?.note || "";
   $("precision-note").textContent = PRECISIONS.find((p) => p.id === $("precision").value)?.note || "";
 
+  renderDiarization();
+
   const preset = providerById($("provider").value);
   $("provider-note").textContent = preset.note;
   $("base-url").placeholder = preset.baseUrl || "https://seu-servidor/v1";
@@ -126,7 +162,7 @@ function render() {
   // Os gpt-4o-transcribe não retornam timestamps, e sem eles o align.js não tem
   // como cruzar os trechos com as Falas — a transcrição sai sem quem falou.
   $("api-model-note").textContent = preset.id === "openai"
-    ? "Use whisper-1: os modelos gpt-4o-transcribe não retornam timestamps, e sem eles não dá para identificar quem falou."
+    ? "Use whisper-1 ou gpt-4o-transcribe-diarize. Os outros não informam quando cada frase foi dita, e aí não dá para saber quem falou."
     : "";
 
   const datalist = $("api-model-options");
@@ -136,13 +172,126 @@ function render() {
   // O erro mais fácil de cometer aqui é colar a rota inteira e receber 404 sem
   // explicação. Mostrar a URL final resolve isso antes de acontecer.
   const url = endpointOf($("base-url").value || preset.baseUrl);
-  $("endpoint-preview").textContent = url ? `Endpoint: POST ${url}` : "";
+  $("endpoint-preview").textContent = url ? `Vai chamar ${url}` : "";
 
   $("autosave-details").hidden = !$("autosave-enabled").checked;
   // O campo é livre e a pasta é saneada na hora de salvar ("C:\x" vira "x"):
   // mostrar o caminho final evita a surpresa de procurar arquivo onde não está.
   const folder = sanitizeFolder($("autosave-folder").value);
-  $("autosave-preview").textContent = `Salva em: Downloads/${downloadPath(folder, "2026-08-12_14h30_Reuniao.txt")}`;
+  $("autosave-preview").textContent = `Exemplo: Downloads/${downloadPath(folder, "2026-08-12_14h30_Daily.txt")}`;
+}
+
+function renderDiarization() {
+  const method = document.querySelector('input[name="diarize"]:checked')?.value;
+  $("diarize-local-fields").hidden = method !== LOCAL;
+  $("diarize-api-fields").hidden = method !== API;
+  $("diarize-test-btn").hidden = method !== API;
+
+  const picked = $("diarize-model-select").value;
+  $("diarize-model-custom-field").hidden = picked !== CUSTOM_MODEL;
+  $("diarize-model-note").textContent = LOCAL_DIARIZE_MODELS.find((m) => m.id === picked)?.note || "";
+  $("diarize-precision-note").textContent =
+    DIARIZE_PRECISIONS.find((p) => p.id === $("diarize-precision").value)?.note || "";
+
+  const preset = diarizeProviderById($("diarize-provider").value);
+  $("diarize-provider-note").textContent = preset.note;
+  $("diarize-base-url").placeholder = preset.baseUrl || "https://seu-servidor/v1";
+  $("diarize-api-model").placeholder = preset.model || "nome-do-modelo";
+  // Presets já sabem o dialeto; só a URL própria precisa dizer qual fala.
+  $("diarize-format-field").hidden = Boolean(preset.format);
+  const datalist = $("diarize-api-model-options");
+  datalist.innerHTML = "";
+  for (const m of preset.models) datalist.appendChild(new Option(m));
+
+  // Uma chamada só, quando dá: dizer isso evita a pessoa achar que paga duas vezes.
+  const form = fromForm();
+  $("diarize-shared-note").textContent = method === API
+    ? diarizesInTranscription(form)
+      ? "É o mesmo serviço e modelo da transcrição, então o áudio vai uma vez só."
+      : form.engine === API
+        ? "Como é diferente do serviço da transcrição, o áudio vai duas vezes (e é cobrado duas vezes)."
+        : "O texto continua sendo feito neste computador. Só a separação de vozes usa a API."
+    : "";
+}
+
+// === Hugging Face: busca e conferência ===
+//
+// Os dois campos de "outro modelo" buscam no Hub enquanto se digita (o datalist
+// vira a lista de sugestões) e conferem o repo quando ele fica completo: os
+// arquivos que a extensão vai pedir existem nessa precisão? Repo errado aqui é
+// melhor que repo errado no fim de uma reunião de uma hora.
+
+const HUB_FIELDS = {
+  [TRANSCRIPTION]: {
+    input: "model-custom", list: "model-options", check: "model-check", select: "model-select",
+    precision: () => $("precision").value,
+  },
+  [DIARIZATION]: {
+    input: "diarize-model-custom", list: "diarize-model-options", check: "diarize-model-check", select: "diarize-model-select",
+    precision: () => $("diarize-precision").value,
+  },
+};
+
+const REPO = /^[\w.-]+\/[\w.-]+$/;
+const hubVerdict = { [TRANSCRIPTION]: null, [DIARIZATION]: null }; // último resultado, por repo+precisão
+const timers = {};
+
+function debounce(key, ms, fn) {
+  clearTimeout(timers[key]);
+  timers[key] = setTimeout(fn, ms);
+}
+
+async function hubSearch(kind) {
+  const f = HUB_FIELDS[kind];
+  const q = $(f.input).value.trim();
+  const results = await searchModels(kind, q);
+  // O campo pode ter mudado enquanto a busca voava.
+  if ($(f.input).value.trim() !== q) return;
+  const list = $(f.list);
+  list.innerHTML = "";
+  for (const m of results) list.appendChild(new Option(m.id, m.id));
+}
+
+async function hubCheck(kind) {
+  const f = HUB_FIELDS[kind];
+  const el = $(f.check);
+  if ($(f.select).value !== CUSTOM_MODEL) {
+    el.textContent = "";
+    return null;
+  }
+  const repo = $(f.input).value.trim();
+  const precision = f.precision();
+  if (!REPO.test(repo)) {
+    el.textContent = repo ? "Use o formato organização/modelo." : "";
+    el.className = "help hub-check";
+    return null;
+  }
+  const key = `${repo}|${precision}`;
+  if (hubVerdict[kind]?.key === key) return hubVerdict[kind].result;
+  el.textContent = "Verificando…";
+  el.className = "help hub-check";
+  const result = await checkRepo(repo, kind, precision);
+  hubVerdict[kind] = { key, result };
+  if (`${$(f.input).value.trim()}|${f.precision()}` === key) {
+    el.textContent = describeCheck(result, kind);
+    el.className = `help hub-check ${result.ok ? "ok" : result.ok === false ? "err" : ""}`;
+  }
+  return result;
+}
+
+function wireHubField(kind) {
+  const f = HUB_FIELDS[kind];
+  $(f.input).addEventListener("input", () => {
+    debounce(`search-${kind}`, 300, () => hubSearch(kind));
+    debounce(`check-${kind}`, 700, () => hubCheck(kind));
+  });
+  $(f.input).addEventListener("change", () => hubCheck(kind));
+  $(f.select).addEventListener("change", () => {
+    if ($(f.select).value === CUSTOM_MODEL) {
+      hubSearch(kind);
+      hubCheck(kind);
+    }
+  });
 }
 
 // === Permissão de host ===
@@ -188,7 +337,26 @@ async function onSave() {
     setStatus(problems[0], "err");
     return;
   }
-  const granted = next.engine === API ? await requestHostPermission(resolveApi(next).baseUrl) : true;
+
+  // Repo próprio é conferido no Hub antes de salvar. Só bloqueia o que é
+  // CERTEZA de quebrar (não existe, falta arquivo, exige login); sem rede, salva.
+  for (const [kind, used] of [
+    [TRANSCRIPTION, next.engine === LOCAL],
+    [DIARIZATION, next.diarization.method === LOCAL],
+  ]) {
+    if (!used) continue;
+    const result = await hubCheck(kind);
+    if (result?.ok === false) {
+      setStatus(describeCheck(result, kind), "err");
+      return;
+    }
+  }
+
+  const urls = [];
+  if (next.engine === API) urls.push(resolveApi(next).baseUrl);
+  if (next.diarization.method === API) urls.push(resolveDiarizeApi(next).baseUrl);
+  let granted = true;
+  for (const url of urls) granted = (await requestHostPermission(url)) && granted;
 
   current = await saveSettings(next);
   // A pasta salva é a saneada ("C:\Reuniões" virou "Reuniões"): devolver ao
@@ -196,26 +364,28 @@ async function onSave() {
   $("autosave-folder").value = current.autoSave.folder;
   render();
   setStatus(
-    granted ? "Salvo." : "Salvo. Sem autorização para esse endereço, a conexão pode falhar.",
+    granted ? "Salvo." : "Salvo, mas sem permissão para acessar esse endereço. A conexão pode falhar.",
     granted ? "ok" : "err"
   );
 }
 
-async function onTest() {
+async function onTest(target = "transcription") {
   const next = fromForm();
   const problems = problemsWith(next);
   if (problems.length) {
     setStatus(problems[0], "err");
     return;
   }
-  await requestHostPermission(resolveApi(next).baseUrl);
+  const api = target === "diarization" ? resolveDiarizeApi(next) : resolveApi(next);
+  await requestHostPermission(api.baseUrl);
 
-  $("test-btn").disabled = true;
+  const btn = $(target === "diarization" ? "diarize-test-btn" : "test-btn");
+  btn.disabled = true;
   setStatus("Testando…", "busy");
-  const res = await probe(next);
-  $("test-btn").disabled = false;
+  const res = await probe(next, { target });
+  btn.disabled = false;
 
-  if (res.ok) setStatus(`Conectado. O serviço respondeu em ${res.ms} ms.`, "ok");
+  if (res.ok) setStatus(`Funcionou. Resposta em ${res.ms} ms.`, "ok");
   else setStatus(res.error, "err");
 }
 
@@ -229,29 +399,43 @@ initThemeToggle($("theme-btn"));
 // recusado. No Firefox a captura acontece dentro da página e não há esse pedágio.
 $("auto-start-note").textContent =
   MW_BROWSER === "firefox"
-    ? "A gravação começa uns segundos depois de você entrar na call. Parar na mão não faz ela recomeçar — a próxima reunião grava de novo."
-    : "O Chrome só deixa capturar o áudio de uma aba depois de um clique no ícone da extensão: sem esse clique, a gravação automática é recusada e vira um aviso. Funciona quando você já usou a extensão naquela aba.";
+    ? "Começa alguns segundos depois que você entra. Se você parar, ela só volta na próxima reunião."
+    : "O Chrome só deixa gravar uma aba depois que você clica no ícone da extensão nela. Sem esse clique, aparece um aviso pedindo.";
 
 for (const id of [
   "engine-local", "engine-api", "model-select", "precision", "provider",
+  "diarize-local", "diarize-api", "diarize-meet", "diarize-model-select", "diarize-precision", "diarize-provider",
   "autosave-enabled", "autosave-transcript", "autosave-audio",
 ]) {
   $(id).addEventListener("change", render);
 }
 $("base-url").addEventListener("input", render);
+$("api-model").addEventListener("input", render);
+$("diarize-base-url").addEventListener("input", render);
+$("diarize-api-model").addEventListener("input", render);
+// Trocar a precisão muda os arquivos exigidos: confere de novo.
+$("precision").addEventListener("change", () => hubCheck(TRANSCRIPTION));
+$("diarize-precision").addEventListener("change", () => hubCheck(DIARIZATION));
+wireHubField(TRANSCRIPTION);
+wireHubField(DIARIZATION);
 $("autosave-folder").addEventListener("input", render);
 
-$("key-toggle").addEventListener("click", () => {
-  const input = $("api-key");
-  const hidden = input.type === "password";
-  input.type = hidden ? "text" : "password";
-  $("key-toggle").textContent = hidden ? "Ocultar" : "Mostrar";
-});
+for (const [toggle, field] of [["key-toggle", "api-key"], ["diarize-key-toggle", "diarize-api-key"]]) {
+  $(toggle).addEventListener("click", () => {
+    const input = $(field);
+    const hidden = input.type === "password";
+    input.type = hidden ? "text" : "password";
+    $(toggle).textContent = hidden ? "Ocultar" : "Mostrar";
+  });
+}
 
 $("save-btn").addEventListener("click", onSave);
-$("test-btn").addEventListener("click", onTest);
+$("test-btn").addEventListener("click", () => onTest("transcription"));
+$("diarize-test-btn").addEventListener("click", () => onTest("diarization"));
 
 getSettings().then((s) => {
   current = s;
   toForm(s);
+  hubCheck(TRANSCRIPTION);
+  hubCheck(DIARIZATION);
 });

@@ -20,7 +20,7 @@ async function main() {
   initThemeToggle($("theme-btn"));
   const session = sid ? await getSession(sid) : null;
   if (!session) {
-    $("segments").innerHTML = `<div class="empty">Sessão não encontrada.</div>`;
+    $("segments").innerHTML = `<div class="empty">Gravação não encontrada. Ela pode ter sido apagada.</div>`;
     return;
   }
   // O texto mora na store de transcripts desde a v2; tudo abaixo (segments,
@@ -46,7 +46,7 @@ async function main() {
   renderSummary();
 
   if (SEGS.length === 0) {
-    $("segments").innerHTML = `<div class="empty">Transcrição ainda não está pronta.</div>`;
+    $("segments").innerHTML = `<div class="empty">Esta gravação ainda não foi transcrita. Use “Transcrever” no ícone da extensão.</div>`;
   } else {
     renderSegments();
   }
@@ -125,7 +125,7 @@ function renderMeta(session) {
   ];
   if (TOTAL) parts.push(fmtClock(TOTAL));
   const paxCount = Object.keys(colorOf).length || (session.uniqueSpeakerCount ?? 0);
-  if (paxCount) parts.push(`${paxCount} ${paxCount === 1 ? "PARTICIPANTE" : "PARTICIPANTES"}`);
+  if (paxCount) parts.push(`${paxCount} ${paxCount === 1 ? "PESSOA" : "PESSOAS"}`);
 
   let html = parts.map((p, i) => (i ? `<span class="sep"></span>` : "") + `<span>${escapeHtml(p)}</span>`).join("");
   if (session.meetUrl) {
@@ -219,7 +219,7 @@ function renderDistribution() {
     donut.classList.remove("hovering");
     sliceEls.forEach((s) => s.classList.remove("on"));
     legendRows.forEach((r2) => r2.classList.remove("on"));
-    topEl.textContent = "VOZES";
+    topEl.textContent = "PESSOAS";
     mainEl.textContent = String(shares.length);
     mainEl.classList.remove("pct");
   };
@@ -243,7 +243,7 @@ function renderSummary() {
   const words = SEGS.reduce((a, s) => a + (s.text ? s.text.trim().split(/\s+/).filter(Boolean).length : 0), 0);
   const rows = [
     ["Palavras", words.toLocaleString("pt-BR")],
-    ["Trechos", String(SEGS.length)],
+    ["Falas", String(SEGS.length)],
     ["Duração", fmtClock(TOTAL)],
   ];
   $("summary").innerHTML = rows
@@ -281,7 +281,7 @@ function renderSegments() {
   );
 
   if (visible.length === 0) {
-    container.innerHTML = `<div class="empty">Nenhum trecho para “${escapeHtml(state.query)}”.</div>`;
+    container.innerHTML = `<div class="empty">Nada encontrado para “${escapeHtml(state.query)}”.</div>`;
     return;
   }
 
@@ -313,7 +313,7 @@ function renderSegments() {
       sp.textContent = turn.label;
     } else {
       sp.className = "speaker unknown";
-      sp.textContent = "Voz não identificada";
+      sp.textContent = "Não identificado";
     }
     bodyEl.appendChild(sp);
 

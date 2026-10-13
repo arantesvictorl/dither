@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { encodeWav, planWindows, toChunks, transcribeViaApi, probe, OVERLAP_SEC } from "../src/lib/stt-api.js";
+import {
+  encodeWav, planWindows, toChunks, transcribeViaApi, diarizeViaApi, probe, speakerTurns, linkWindowVoices, OVERLAP_SEC,
+} from "../src/lib/stt-api.js";
 import { API } from "../src/lib/settings.js";
 
 const SAMPLE_RATE = 16000;
@@ -187,7 +189,7 @@ test("transcribeViaApi desiste na hora quando a key é recusada", async () => {
   const { calls, fetchImpl } = fakeFetch(() => jsonResponse({ error: { message: "bad key" } }, 401));
   await assert.rejects(
     () => transcribeViaApi(new Float32Array(SAMPLE_RATE), SAMPLE_RATE, settings(), { fetchImpl, sleep: noSleep }),
-    /API key foi recusada/
+    /chave da API foi recusada/
   );
   assert.equal(calls.length, 1);
 });
@@ -213,5 +215,130 @@ test("probe devolve o erro em português quando a key não presta", async () => 
   const { fetchImpl } = fakeFetch(() => jsonResponse({ error: { message: "invalid api key" } }, 401));
   const res = await probe(settings(), { fetchImpl });
   assert.equal(res.ok, false);
-  assert.match(res.error, /API key foi recusada/);
+  assert.match(res.error, /chave da API foi recusada/);
+});
+
+// === Diarização ===
+
+test("speakerTurns lê o diarized_json da OpenAI", () => {
+  const json = {
+    segments: [
+      { id: "1", speaker: "A", start: 0, end: 2, text: "oi", type: "transcript.text.segment" },
+      { id: "2", speaker: "B", start: 2, end: 4, text: "olá", type: "transcript.text.segment" },
+    ],
+  };
+  assert.deepEqual(speakerTurns(json, 10), [
+    { start: 10, end: 12, label: "A" },
+    { start: 12, end: 14, label: "B" },
+  ]);
+});
+
+test("speakerTurns lê os speaker_segments da Together", () => {
+  const json = {
+    segments: [{ start: 0, end: 4, text: "oi olá" }],
+    speaker_segments: [
+      { id: 0, speaker_id: "SPEAKER_00", start: 0, end: 2, text: "oi", words: [] },
+      { id: 1, speaker_id: "SPEAKER_01", start: 2, end: 4, text: "olá", words: [] },
+    ],
+  };
+  assert.deepEqual(speakerTurns(json).map((t) => t.label), ["SPEAKER_00", "SPEAKER_01"]);
+});
+
+// Um verbose_json comum (whisper-1) não tem quem falou: não inventa nada.
+test("speakerTurns devolve vazio quando o serviço não diarizou", () => {
+  assert.deepEqual(speakerTurns({ segments: [{ start: 0, end: 2, text: "oi" }] }), []);
+});
+
+// O "A" de uma janela não é o "A" da próxima: o serviço numera de novo a cada
+// envio. Quem decide é a coincidência no trecho sobreposto.
+test("linkWindowVoices reconhece a mesma pessoa em janelas vizinhas pelo trecho em comum", () => {
+  const voices = linkWindowVoices([
+    { start: 0, end: 100, turns: [{ start: 0, end: 50, label: "A" }, { start: 50, end: 100, label: "B" }] },
+    // Na janela 2, quem continua falando (era "B") virou "A", e a nova pessoa virou "B".
+    { start: 95, end: 200, turns: [{ start: 95, end: 150, label: "A" }, { start: 150, end: 200, label: "B" }] },
+  ]);
+  assert.deepEqual(voices, [
+    { start: 0, end: 50, voice: 0 },
+    { start: 50, end: 97.5, voice: 1 },
+    { start: 97.5, end: 150, voice: 1 },
+    { start: 150, end: 200, voice: 2 },
+  ]);
+});
+
+test("linkWindowVoices numera por ordem de chegada numa janela só", () => {
+  const voices = linkWindowVoices([
+    { start: 0, end: 10, turns: [{ start: 5, end: 10, label: "SPEAKER_00" }, { start: 0, end: 5, label: "SPEAKER_01" }] },
+  ]);
+  assert.deepEqual(voices, [
+    { start: 0, end: 5, voice: 0 },
+    { start: 5, end: 10, voice: 1 },
+  ]);
+});
+
+test("transcribeViaApi pede diarized_json e chunking automático no dialeto da OpenAI", async () => {
+  const { calls, fetchImpl } = fakeFetch(() =>
+    jsonResponse({ text: "oi", segments: [{ speaker: "A", start: 0, end: 1, text: "oi" }] })
+  );
+  const out = await transcribeViaApi(new Float32Array(SAMPLE_RATE), SAMPLE_RATE, settings(), {
+    diarize: "openai",
+    fetchImpl,
+    sleep: noSleep,
+  });
+  const form = calls[0].init.body;
+  assert.equal(form.get("response_format"), "diarized_json");
+  assert.equal(form.get("chunking_strategy"), "auto");
+  assert.equal(out.chunks[0].text, "oi");
+  assert.deepEqual(out.voices, [{ start: 0, end: 1, voice: 0 }]);
+});
+
+// Escolher gpt-4o-transcribe-diarize só pra transcrever ainda precisa de
+// diarized_json: o modelo recusa verbose_json.
+test("transcribeViaApi usa diarized_json com modelo de diarização mesmo sem pedir quem falou", async () => {
+  const { calls, fetchImpl } = fakeFetch(() => jsonResponse({ text: "", segments: [] }));
+  await transcribeViaApi(new Float32Array(SAMPLE_RATE), SAMPLE_RATE, settings({ model: "gpt-4o-transcribe-diarize" }), {
+    fetchImpl,
+    sleep: noSleep,
+  }).catch(() => {});
+  assert.equal(calls[0].init.body.get("response_format"), "diarized_json");
+});
+
+test("transcribeViaApi sem diarização não devolve vozes", async () => {
+  const { fetchImpl } = fakeFetch(() => jsonResponse({ text: "oi", segments: [{ start: 0, end: 1, text: "oi" }] }));
+  const out = await transcribeViaApi(new Float32Array(SAMPLE_RATE), SAMPLE_RATE, settings(), { fetchImpl, sleep: noSleep });
+  assert.equal(out.voices, undefined);
+});
+
+test("diarizeViaApi usa a API de diarização, com diarize=true no dialeto da Together", async () => {
+  const { calls, fetchImpl } = fakeFetch(() =>
+    jsonResponse({
+      text: "oi olá",
+      segments: [],
+      speaker_segments: [
+        { speaker_id: "SPEAKER_00", start: 0, end: 0.5, text: "oi" },
+        { speaker_id: "SPEAKER_01", start: 0.5, end: 1, text: "olá" },
+      ],
+    })
+  );
+  const s = {
+    ...settings(),
+    diarization: { method: "api", api: { provider: "together", apiKey: "tg" } },
+  };
+  const out = await diarizeViaApi(new Float32Array(SAMPLE_RATE), SAMPLE_RATE, s, { fetchImpl, sleep: noSleep });
+  assert.match(calls[0].url, /api\.together\.ai\/v1\/audio\/transcriptions$/);
+  assert.equal(calls[0].init.headers.Authorization, "Bearer tg");
+  const form = calls[0].init.body;
+  assert.equal(form.get("diarize"), "true");
+  assert.equal(form.get("response_format"), "verbose_json");
+  assert.equal(form.get("model"), "openai/whisper-large-v3");
+  assert.equal(out.voices, 2);
+  assert.deepEqual(out.segments.map((v) => v.voice), [0, 1]);
+});
+
+test("probe com target diarização testa a API de diarização com os parâmetros dela", async () => {
+  const { calls, fetchImpl } = fakeFetch(() => jsonResponse({ text: "", segments: [] }));
+  const s = { ...settings(), diarization: { method: "api", api: { provider: "openai", apiKey: "sk" } } };
+  const res = await probe(s, { fetchImpl, target: "diarization" });
+  assert.equal(res.ok, true);
+  assert.match(calls[0].url, /api\.openai\.com/);
+  assert.equal(calls[0].init.body.get("response_format"), "diarized_json");
 });
