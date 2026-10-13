@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   LOCAL, API, DEFAULT_MODEL,
   normalize, resolveApi, endpointOf, authHeadersFor, isoLanguage, problemsWith, isUsable, dtypeFor,
-  sanitizeFolder, downloadPath,
+  sanitizeFolder, downloadPath, DEFAULT_DIARIZER, MEET_DIARIZATION, diarizerById, diarizerRuntime,
 } from "../src/lib/settings.js";
 
 test("normalize devolve os defaults quando não há nada salvo", () => {
@@ -225,4 +225,34 @@ test("downloadPath junta pasta e arquivo — e sem pasta vai direto pra Download
 
 test("normalize saneia a pasta do autoSave ao entrar", () => {
   assert.equal(normalize({ autoSave: { folder: "C:\\Reuniões" } }).autoSave.folder, "C/Reuniões");
+});
+
+// === Diarização ===
+
+test("normalize liga a diarização por modelo por padrão", () => {
+  const s = normalize();
+  assert.equal(s.diarization.method, DEFAULT_DIARIZER);
+  assert.equal(s.diarization.precision, "auto");
+  assert.ok(diarizerById(DEFAULT_DIARIZER)?.repo);
+});
+
+test("normalize preserva a escolha das legendas do Meet e descarta lixo", () => {
+  assert.equal(normalize({ diarization: { method: MEET_DIARIZATION } }).diarization.method, MEET_DIARIZATION);
+  const s = normalize({ diarization: { method: "pyannote-9000", precision: "fp64" } });
+  assert.equal(s.diarization.method, DEFAULT_DIARIZER);
+  assert.equal(s.diarization.precision, "auto");
+});
+
+test("diarizerRuntime: automática usa fp32 na GPU e int8 sem ela", () => {
+  assert.deepEqual(diarizerRuntime("auto", true), { weights: "fp32", device: "webgpu" });
+  assert.deepEqual(diarizerRuntime("auto", false), { weights: "int8", device: "wasm" });
+});
+
+// int8 é quantização dinâmica, que o WebGPU do ORT não roda: ir pra GPU só custaria cópia.
+test("diarizerRuntime: int8 fica sempre no processador", () => {
+  assert.deepEqual(diarizerRuntime("int8", true), { weights: "int8", device: "wasm" });
+});
+
+test("diarizerRuntime: fp32 sem GPU ainda roda, no processador", () => {
+  assert.deepEqual(diarizerRuntime("fp32", false), { weights: "fp32", device: "wasm" });
 });

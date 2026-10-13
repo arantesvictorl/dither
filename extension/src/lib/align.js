@@ -25,6 +25,128 @@ export function buildIntervals(speakerEvents, sessionStartMs) {
   return intervals;
 }
 
+// === Vozes do modelo → nomes ===
+//
+// O modelo de diarização (lib/sortformer.js) sabe QUANDO cada voz fala, com
+// precisão de 10 ms, mas não sabe QUEM ela é: as vozes saem como 0, 1, 2… por
+// ordem de chegada. As legendas do Meet sabem quem é, mas erram o quando. Os dois
+// se completam: cruzando os intervalos, cada voz fica com o nome da legenda com
+// que mais coincide.
+//
+// O atraso da legenda é sistemático: o texto aparece depois de a pessoa falar
+// (~0,5 a 2 s, o tempo do reconhecimento nos servidores do Google). Comparar sem
+// compensar põe a fala de quem respondeu rápido na conta de quem perguntou. Em vez
+// de chutar um número, testa-se uma grade de atrasos e fica o que mais casa.
+
+export const UNKNOWN_VOICE_PREFIX = "Interlocutor ";
+const CAPTION_LAGS_SEC = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5];
+// Abaixo disto de coincidência, um nome não é atribuído: uma legenda solta de um
+// segundo não basta pra batizar uma voz.
+const MIN_NAME_OVERLAP_SEC = 1;
+// Uma voz só herda um nome se ao menos esta fração da fala dela estiver coberta
+// por aquele nome — senão é um casamento por exclusão, não por evidência.
+const MIN_NAME_SHARE = 0.2;
+// O modelo às vezes parte uma pessoa em duas vozes (trocou de microfone, foi
+// pro corredor). Voz que sobrou sem nome, mas cuja fala é majoritariamente de
+// alguém já nomeado, é essa pessoa.
+const ADOPT_NAME_SHARE = 0.5;
+
+// Soma das sobreposições entre duas listas de intervalos [start, end] ordenadas por início.
+function overlapSec(a, b) {
+  let total = 0;
+  let j0 = 0;
+  for (const x of a) {
+    while (j0 < b.length && b[j0][1] <= x[0]) j0++;
+    for (let j = j0; j < b.length && b[j][0] < x[1]; j++) {
+      total += Math.max(0, Math.min(x[1], b[j][1]) - Math.max(x[0], b[j][0]));
+    }
+  }
+  return total;
+}
+
+function groupBy(items, keyOf, toSpan) {
+  const out = new Map();
+  for (const it of items) {
+    const k = keyOf(it);
+    if (!out.has(k)) out.set(k, []);
+    out.get(k).push(toSpan(it));
+  }
+  for (const spans of out.values()) spans.sort((p, q) => p[0] - q[0]);
+  return out;
+}
+
+// Casamento guloso 1:1 pelo maior tempo em comum. Devolve Map(voz → nome) e o
+// tempo total casado (a nota usada pra escolher o atraso).
+function matchVoices(voiceSpans, nameSpans) {
+  const voiceTotal = new Map([...voiceSpans].map(([v, spans]) => [v, spans.reduce((t, [a, b]) => t + b - a, 0)]));
+  const pairs = [];
+  for (const [voice, vs] of voiceSpans) {
+    for (const [name, ns] of nameSpans) {
+      const sec = overlapSec(vs, ns);
+      if (sec > 0) pairs.push({ voice, name, sec, share: sec / (voiceTotal.get(voice) || 1) });
+    }
+  }
+  pairs.sort((p, q) => q.sec - p.sec);
+
+  const names = new Map();
+  const taken = new Set();
+  let score = 0;
+  for (const p of pairs) {
+    if (names.has(p.voice) || taken.has(p.name)) continue;
+    if (p.sec < MIN_NAME_OVERLAP_SEC || p.share < MIN_NAME_SHARE) continue;
+    names.set(p.voice, p.name);
+    taken.add(p.name);
+    score += p.sec;
+  }
+  for (const p of pairs) {
+    if (names.has(p.voice) || p.share < ADOPT_NAME_SHARE || p.sec < MIN_NAME_OVERLAP_SEC) continue;
+    names.set(p.voice, p.name);
+    score += p.sec;
+  }
+  return { names, score };
+}
+
+/**
+ * Dá nome às vozes do modelo a partir dos intervalos das legendas.
+ *
+ * `voiceSegments`: `[{ start, end, voice }]` (segundos, relógio do áudio).
+ * `nameIntervals`: `[{ start, end, speaker }]` — o que `buildIntervals` devolve.
+ *
+ * Devolve `{ names: Map(voz → nome), lagSec }`. Toda voz que falou ganha um nome:
+ * a da legenda, ou "Interlocutor N" (N pela ordem de chegada entre as sem nome) —
+ * honesto e estável, nunca um nome inventado.
+ */
+export function nameVoices(voiceSegments, nameIntervals, { durationSec = null } = {}) {
+  const voiceSpans = groupBy(voiceSegments, (s) => s.voice, (s) => [s.start, s.end]);
+  const horizon = durationSec ?? Math.max(0, ...voiceSegments.map((s) => s.end));
+
+  let best = { names: new Map(), score: 0, lagSec: 0 };
+  if (nameIntervals.length) {
+    for (const lag of CAPTION_LAGS_SEC) {
+      // A legenda chega atrasada: o intervalo real começou `lag` segundos antes.
+      const shifted = groupBy(
+        nameIntervals,
+        (it) => it.speaker,
+        (it) => [Math.max(0, it.start - lag), Math.min(it.end, horizon) - lag]
+      );
+      const m = matchVoices(voiceSpans, shifted);
+      if (m.score > best.score) best = { ...m, lagSec: lag };
+    }
+  }
+
+  const names = new Map();
+  let unknown = 0;
+  for (const voice of [...voiceSpans.keys()].sort((a, b) => a - b)) {
+    names.set(voice, best.names.get(voice) ?? `${UNKNOWN_VOICE_PREFIX}${++unknown}`);
+  }
+  return { names, lagSec: best.lagSec };
+}
+
+/** Os intervalos do modelo no formato que `assignSpeakers` consome. */
+export function voiceIntervals(voiceSegments, names) {
+  return voiceSegments.map((s) => ({ start: s.start, end: s.end, speaker: names.get(s.voice) }));
+}
+
 const SECONDARY_SPEAKER_MIN_RATIO = 0.2;
 
 // As vozes que falam no trecho, da que mais fala pra que menos. Vozes
@@ -133,8 +255,10 @@ function dedupNearby(segments, { windowSec = STRIDE_SEC, threshold = DUP_MIN_RAT
   return out;
 }
 
-export function attachSpeakers(transcript, speakerEvents, sessionStartMs, { durationSec = null } = {}) {
-  const intervals = buildIntervals(speakerEvents, sessionStartMs);
+// `intervals`, quando vem, substitui as Falas das legendas: é por onde entram as
+// vozes do modelo de diarização (já nomeadas por `nameVoices`).
+export function attachSpeakers(transcript, speakerEvents, sessionStartMs, { durationSec = null, intervals = null } = {}) {
+  intervals ??= buildIntervals(speakerEvents, sessionStartMs);
 
   // O Whisper entrega o último trecho com `timestamp: [start, null]` quando não
   // emite o timestamp de fechamento. Sem clampar, esse trecho fica com duração

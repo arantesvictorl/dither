@@ -295,6 +295,16 @@ function renderModel(p) {
   const textEl = $("model-text");
   const bar = $("model-bar");
 
+  // O modelo de diarização roda local nos dois motores — inclusive com API —,
+  // então o progresso dele passa na frente de tudo.
+  if (p?.what === "diarizer") {
+    const pct = Math.round(p.progress || 0);
+    textEl.textContent = p.status === "download" ? `baixando diarizador ${pct}%` : `separando vozes ${pct}%`;
+    bar.style.width = `${pct}%`;
+    bar.style.background = "var(--accent)";
+    return;
+  }
+
   // Numa API não há modelo pra baixar: ou está configurada, ou falta terminar.
   // O progresso, quando existe, é o envio dos pedaços de áudio.
   if (settings?.engine === API) {

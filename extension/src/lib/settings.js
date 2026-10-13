@@ -70,6 +70,67 @@ export function dtypeFor(precision) {
   return { encoder_model: "fp16", decoder_model_merged: "q4" }; // auto
 }
 
+// === Quem falou (diarização) ===
+//
+// Duas fontes, e a diferença é de onde vem a informação:
+//
+//   meet       — as legendas do Meet (DOM). Dão o NOME certo, mas o tempo é o da
+//                legenda aparecer: atrasa, pisca, e some quando ninguém liga as
+//                legendas ou o seletor muda.
+//   nemotron-3 — um modelo que ouve o ÁUDIO gravado e separa as vozes. Tempo
+//                preciso e independente do DOM, mas as vozes saem anônimas (voz
+//                0, 1, 2…). As legendas, quando existem, só emprestam os nomes.
+//
+// O modelo roda local mesmo com o motor de transcrição em API: o áudio não sai
+// da máquina por causa dele.
+export const MEET_DIARIZATION = "meet";
+
+export const DIARIZERS = [
+  {
+    id: "nemotron-3",
+    label: "NVIDIA Nemotron 3 Diarization",
+    note: "Separa até 8 vozes ouvindo o áudio. Baixa ~100 MB (CPU) ou ~400 MB (GPU) no primeiro uso.",
+    // Conversão ONNX do nvidia/Nemotron-3-Diarization (licença OpenMDW-1.1).
+    // O layout dos arquivos é contrato com `sortformer.js` — por isso não é campo livre.
+    repo: "NealCaren/Nemotron-3-Diarization-ONNX",
+    files: {
+      embed: "embed.onnx",
+      fp32: "step.onnx",
+      int8: "step_int8.onnx",
+      melFilters: "mel_filters.bin",
+      silence: "silence_embeds.bin",
+    },
+  },
+  {
+    id: MEET_DIARIZATION,
+    label: "Legendas do Meet",
+    note: "Não baixa nada, mas depende do DOM do Meet e erra os tempos das falas.",
+  },
+];
+
+export const DEFAULT_DIARIZER = "nemotron-3";
+
+export function diarizerById(id) {
+  return DIARIZERS.find((d) => d.id === id) || null;
+}
+
+export const DIARIZE_PRECISIONS = [
+  { id: "auto", label: "Automática", note: "fp32 na GPU (WebGPU) quando houver; int8 no processador quando não." },
+  { id: "fp32", label: "fp32 (GPU)", note: "Mais rápido com WebGPU. Baixa ~400 MB." },
+  { id: "int8", label: "int8 (processador)", note: "Baixa ~100 MB e não usa a GPU, mas é bem mais lento." },
+];
+
+// Qual arquivo abrir e onde rodar. O int8 é quantização dinâmica (MatMulInteger),
+// que o WebGPU do ONNX Runtime não implementa: na GPU ele cairia pro processador
+// nó a nó, pagando cópia sem ganhar nada. Então int8 é sempre WASM, e fp32 só vale
+// a pena com GPU.
+export function diarizerRuntime(precision, hasGpu) {
+  const wantsGpu = precision === "fp32" || (precision !== "int8" && hasGpu);
+  if (wantsGpu && hasGpu) return { weights: "fp32", device: "webgpu" };
+  if (precision === "fp32") return { weights: "fp32", device: "wasm" };
+  return { weights: "int8", device: "wasm" };
+}
+
 // === Motor remoto ===
 
 // Todos falam o mesmo dialeto: `POST {baseUrl}/audio/transcriptions`, multipart
@@ -146,6 +207,7 @@ export const DEFAULTS = {
   // ninguém ter pedido é o tipo de surpresa que ninguém quer numa reunião.
   autoStart: false,
   local: { model: DEFAULT_MODEL, precision: "auto" },
+  diarization: { method: DEFAULT_DIARIZER, precision: "auto" },
   api: { provider: "openai", baseUrl: "", model: "", apiKey: "", uploadLimitMb: 24 },
   autoSave: { enabled: false, folder: "MeetWhisper", audio: true, transcript: true },
 };
@@ -216,6 +278,10 @@ export function normalize(raw = {}) {
     local: {
       model: String(raw?.local?.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL,
       precision: PRECISIONS.some((p) => p.id === raw?.local?.precision) ? raw.local.precision : "auto",
+    },
+    diarization: {
+      method: DIARIZERS.some((d) => d.id === raw?.diarization?.method) ? raw.diarization.method : DEFAULT_DIARIZER,
+      precision: DIARIZE_PRECISIONS.some((p) => p.id === raw?.diarization?.precision) ? raw.diarization.precision : "auto",
     },
     api: {
       provider: provider.id,

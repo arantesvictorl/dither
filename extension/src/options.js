@@ -15,7 +15,7 @@
 // travar o usuário.
 
 import {
-  LOCAL, API, LOCAL_MODELS, PRECISIONS, PROVIDERS, DEFAULTS,
+  LOCAL, API, LOCAL_MODELS, PRECISIONS, PROVIDERS, DEFAULTS, DIARIZERS, DIARIZE_PRECISIONS, MEET_DIARIZATION,
   getSettings, saveSettings, normalize, providerById, resolveApi, endpointOf, problemsWith,
   sanitizeFolder, downloadPath,
 } from "./lib/settings.js";
@@ -49,6 +49,8 @@ function fillSelects() {
   for (const p of PRECISIONS) $("precision").appendChild(new Option(p.label, p.id));
   for (const p of PROVIDERS) $("provider").appendChild(new Option(p.label, p.id));
   for (const [id, label] of LANGUAGES) $("language").appendChild(new Option(label, id));
+  for (const d of DIARIZERS) $("diarizer").appendChild(new Option(d.label, d.id));
+  for (const p of DIARIZE_PRECISIONS) $("diarize-precision").appendChild(new Option(p.label, p.id));
 }
 
 // === Formulário ⇄ Configurações ===
@@ -62,6 +64,8 @@ function toForm(s) {
   $("model-select").value = known ? s.local.model : CUSTOM_MODEL;
   $("model-custom").value = known ? "" : s.local.model;
   $("precision").value = s.local.precision;
+  $("diarizer").value = s.diarization.method;
+  $("diarize-precision").value = s.diarization.precision;
 
   $("provider").value = s.api.provider;
   $("base-url").value = s.api.baseUrl;
@@ -89,6 +93,10 @@ function fromForm() {
     local: {
       model: picked === CUSTOM_MODEL ? $("model-custom").value : picked,
       precision: $("precision").value,
+    },
+    diarization: {
+      method: $("diarizer").value,
+      precision: $("diarize-precision").value,
     },
     api: {
       provider: $("provider").value,
@@ -118,6 +126,12 @@ function render() {
   $("model-custom-field").hidden = picked !== CUSTOM_MODEL;
   $("model-note").textContent = LOCAL_MODELS.find((m) => m.id === picked)?.note || "";
   $("precision-note").textContent = PRECISIONS.find((p) => p.id === $("precision").value)?.note || "";
+
+  const diarizer = $("diarizer").value;
+  $("diarizer-note").textContent = DIARIZERS.find((d) => d.id === diarizer)?.note || "";
+  $("diarize-precision-field").hidden = diarizer === MEET_DIARIZATION;
+  $("diarize-precision-note").textContent =
+    DIARIZE_PRECISIONS.find((p) => p.id === $("diarize-precision").value)?.note || "";
 
   const preset = providerById($("provider").value);
   $("provider-note").textContent = preset.note;
@@ -233,7 +247,7 @@ $("auto-start-note").textContent =
     : "O Chrome só deixa capturar o áudio de uma aba depois de um clique no ícone da extensão: sem esse clique, a gravação automática é recusada e vira um aviso. Funciona quando você já usou a extensão naquela aba.";
 
 for (const id of [
-  "engine-local", "engine-api", "model-select", "precision", "provider",
+  "engine-local", "engine-api", "model-select", "precision", "provider", "diarizer", "diarize-precision",
   "autosave-enabled", "autosave-transcript", "autosave-audio",
 ]) {
   $(id).addEventListener("change", render);

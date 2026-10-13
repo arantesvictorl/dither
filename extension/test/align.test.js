@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildIntervals, assignSpeakers, attachSpeakers, textOverlap } from "../src/lib/align.js";
+import {
+  buildIntervals, assignSpeakers, attachSpeakers, textOverlap, nameVoices, voiceIntervals,
+} from "../src/lib/align.js";
 
 const T0 = 1_000_000; // início da sessão, em ms
 const ev = (sec, speaker, type) => ({ ts_ms: T0 + sec * 1000, speaker, type });
@@ -158,4 +160,73 @@ test("attachSpeakers atribui o locutor sobre o intervalo já fundido", () => {
   assert.equal(segments.length, 1);
   assert.equal(segments[0].end, 10);
   assert.deepEqual(segments[0].speakers, ["Bruno", "Ana"]);
+});
+
+// === Vozes do modelo → nomes ===
+
+const seg = (start, end, voice) => ({ start, end, voice });
+const fala = (start, end, speaker) => ({ start, end, speaker });
+
+test("nameVoices dá a cada voz o nome da legenda com que mais coincide", () => {
+  const voices = [seg(0, 10, 0), seg(10, 20, 1), seg(20, 30, 0)];
+  const captions = [fala(0, 10, "Ana"), fala(10, 20, "Bruno"), fala(20, 30, "Ana")];
+  const { names } = nameVoices(voices, captions);
+  assert.deepEqual(Object.fromEntries(names), { 0: "Ana", 1: "Bruno" });
+});
+
+// A legenda aparece depois da fala. Sem compensar, as trocas rápidas de turno
+// caem na conta de quem falou antes.
+test("nameVoices descobre o atraso das legendas", () => {
+  const voices = [seg(0, 4, 0), seg(4, 6, 1), seg(6, 10, 0), seg(10, 12, 1)];
+  const lag = 1.5;
+  const captions = voices.map((v) => fala(v.start + lag, v.end + lag, v.voice ? "Bruno" : "Ana"));
+  const { names, lagSec } = nameVoices(voices, captions);
+  assert.equal(lagSec, 1.5);
+  assert.deepEqual(Object.fromEntries(names), { 0: "Ana", 1: "Bruno" });
+});
+
+test("nameVoices chama de Interlocutor N, por ordem de chegada, quem a legenda não cobre", () => {
+  const voices = [seg(0, 5, 0), seg(5, 10, 1), seg(10, 15, 2)];
+  const { names } = nameVoices(voices, [fala(5, 10, "Bruno")]);
+  assert.deepEqual(Object.fromEntries(names), { 0: "Interlocutor 1", 1: "Bruno", 2: "Interlocutor 2" });
+});
+
+test("nameVoices sem legenda nenhuma ainda separa as vozes", () => {
+  const { names } = nameVoices([seg(0, 5, 0), seg(5, 10, 1)], []);
+  assert.deepEqual([...names.values()], ["Interlocutor 1", "Interlocutor 2"]);
+});
+
+// O modelo às vezes parte uma pessoa em duas vozes. As duas são ela.
+test("nameVoices junta numa pessoa as duas vozes em que o modelo a partiu", () => {
+  const voices = [seg(0, 20, 0), seg(20, 25, 1), seg(25, 35, 2)];
+  const captions = [fala(0, 25, "Ana"), fala(25, 35, "Bruno")];
+  const { names } = nameVoices(voices, captions);
+  assert.deepEqual(Object.fromEntries(names), { 0: "Ana", 1: "Ana", 2: "Bruno" });
+});
+
+// Uma legenda de meio segundo por cima de uma voz que fala 10 minutos não é
+// evidência de quem ela é.
+test("nameVoices não batiza uma voz com coincidência irrisória", () => {
+  const { names } = nameVoices([seg(0, 600, 0)], [fala(100, 100.5, "Ana")]);
+  assert.equal(names.get(0), "Interlocutor 1");
+});
+
+test("nameVoices lida com legenda aberta até o fim da gravação", () => {
+  const { names } = nameVoices([seg(0, 30, 0)], [fala(0, Infinity, "Ana")], { durationSec: 30 });
+  assert.equal(names.get(0), "Ana");
+});
+
+test("attachSpeakers usa os intervalos do modelo quando eles vêm", () => {
+  const voices = [seg(0, 5, 0), seg(5, 10, 1)];
+  const names = new Map([[0, "Ana"], [1, "Interlocutor 1"]]);
+  const transcript = {
+    chunks: [
+      { timestamp: [0, 5], text: "oi" },
+      { timestamp: [5, 10], text: "tudo bem?" },
+    ],
+  };
+  // As legendas dizem outra coisa — e são ignoradas.
+  const events = [ev(0, "Bruno", "start"), ev(10, "Bruno", "stop")];
+  const out = attachSpeakers(transcript, events, T0, { intervals: voiceIntervals(voices, names) });
+  assert.deepEqual(out.segments.map((s) => s.speakers), [["Ana"], ["Interlocutor 1"]]);
 });

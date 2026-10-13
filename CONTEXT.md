@@ -67,6 +67,26 @@ mais frágil — congela em segundo plano e erra o nome com eco.
 
 Quem está mutado (sem falar) não gera legenda nem indicador, então não aparece.
 
+### Vozes (diarização pelo áudio)
+
+O DOM erra o *quando*: a legenda aparece de 0,5 a 2 s depois da fala, pisca nas
+pausas e some quando o seletor muda. Por isso, depois da transcrição, um modelo
+de diarização ouve o áudio gravado (`lib/sortformer.js` + `lib/diarizer.js`, o
+**Nemotron 3 Diarization** da NVIDIA em ONNX) e separa as **vozes**: intervalos
+`{ start, end, voice }` em segundos do áudio, com `voice` = 0, 1, 2… por ordem de
+chegada. Até 8 vozes.
+
+Uma voz é anônima. Quem dá o nome é `nameVoices` (`lib/align.js`): cruza os
+intervalos de cada voz com os das legendas e fica com o nome que mais coincide
+(1:1, guloso). Antes, descobre o **atraso da legenda**, testando uma grade de
+0 a 2,5 s e escolhendo o que mais casa. Voz sem nome vira "Interlocutor N";
+voz que o modelo partiu em duas herda o nome da pessoa que cobre a maior parte
+dela.
+
+O resultado substitui os intervalos das legendas em `attachSpeakers`. Se o modelo
+falhar, a Sessão registra o erro (`diarizationError`) e o alinhamento volta a usar
+só as legendas. A transcrição nunca se perde por causa da diarização.
+
 O caminho por **áudio WebRTC** (`src/meet-probe.js` + `lib/diarize.js`) foi
 investigado e implementado, mas é **plano B**: as legendas o tornaram desnecessário
 (dão o nome certo e já resolvem o segundo plano). Ficou no repo, fora do build. Ver

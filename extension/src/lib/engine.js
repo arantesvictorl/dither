@@ -9,9 +9,10 @@
 import { getChunkBlobs, getFirstChunkTs, getSession, updateSession, getSpeakers } from "./db.js";
 import { transcribe, blobToMonoFloat32, ensureModel, onProgress } from "./whisper.js";
 import { transcribeViaApi } from "./stt-api.js";
-import { attachSpeakers } from "./align.js";
+import { attachSpeakers, buildIntervals, nameVoices, voiceIntervals } from "./align.js";
+import { diarize } from "./diarizer.js";
 import { markTranscribing, markTranscribed, markFailed } from "./session.js";
-import { API, getSettings, resolveApi } from "./settings.js";
+import { API, MEET_DIARIZATION, getSettings, resolveApi } from "./settings.js";
 import { autoSaveAudio, autoSaveTranscript } from "./autosave.js";
 
 export const CHUNK_MS = 5000;
@@ -43,9 +44,7 @@ export function createEngine({ emit, saveFile = null }) {
   //
   // Fica registrado na Sessão qual motor rodou: seis meses depois, olhando uma
   // transcrição ruim, a primeira pergunta é "isso saiu de qual modelo?".
-  async function runEngine(sid, audio, sampleRate) {
-    const settings = await getSettings();
-
+  async function runEngine(sid, audio, sampleRate, settings) {
     if (settings.engine === API) {
       const api = resolveApi(settings);
       console.log(`[meet-whisper] transcribing via API: ${api.provider} / ${api.model}`);
@@ -59,6 +58,38 @@ export function createEngine({ emit, saveFile = null }) {
     await updateSession(sid, { engine: "local", engineModel: settings.local.model, engineProvider: null });
     await ensureModel(settings.local);
     return transcribe(audio, { language: settings.language, local: settings.local });
+  }
+
+  // Quem falou quando. Com o modelo, as vozes vêm do áudio e as legendas só
+  // emprestam os nomes; sem ele (ou se ele falhar), as legendas fazem tudo, como
+  // sempre fizeram. Falha no modelo NUNCA derruba a transcrição: o texto já está
+  // pronto a essa altura, e perder a reunião por causa de rótulo seria absurdo.
+  async function speakerIntervals(sid, audio, settings, speakerEvents, startMs, durationSec) {
+    const fromCaptions = buildIntervals(speakerEvents, startMs);
+    if (settings.diarization.method === MEET_DIARIZATION) {
+      await updateSession(sid, { diarization: MEET_DIARIZATION });
+      return fromCaptions;
+    }
+    try {
+      const diar = await diarize(audio, settings.diarization, {
+        onProgress: (p) => emit("modelProgress", { progress: p }),
+      });
+      const { names, lagSec } = nameVoices(diar.segments, fromCaptions, { durationSec });
+      console.log(`[meet-whisper] vozes → nomes (legenda ${lagSec}s atrasada):`, Object.fromEntries(names));
+      await updateSession(sid, {
+        diarization: settings.diarization.method,
+        diarizationModel: `${diar.model}/${diar.file}`,
+        diarizationDevice: diar.device,
+        voiceCount: diar.voices,
+        voiceNames: Object.fromEntries(names),
+        captionLagSec: lagSec,
+      });
+      return voiceIntervals(diar.segments, names);
+    } catch (err) {
+      console.error("[meet-whisper] diarização pelo modelo falhou, usando as legendas:", err);
+      await updateSession(sid, { diarization: MEET_DIARIZATION, diarizationError: String(err) });
+      return fromCaptions;
+    }
   }
 
   async function runTranscription(sid) {
@@ -86,7 +117,8 @@ export function createEngine({ emit, saveFile = null }) {
 
       await updateSession(sid, { audioDurationSec: durationSec, audioRMS: rms, audioPeak: peak });
 
-      const raw = await runEngine(sid, audio, sampleRate);
+      const settings = await getSettings();
+      const raw = await runEngine(sid, audio, sampleRate, settings);
 
       const session = await getSession(sid);
       const startMs = await audioClockOf(sid, session);
@@ -98,10 +130,11 @@ export function createEngine({ emit, saveFile = null }) {
       const uniqueSpeakers = new Set(speakerEvents.map((e) => e.speaker));
       console.log(`[meet-whisper] speaker events captured: ${speakerEvents.length}, unique speakers: ${[...uniqueSpeakers].join(", ") || "(none)"}`);
       if (speakerEvents.length === 0) {
-        console.warn("[meet-whisper] ZERO speaker events. Provável causa: mic do Meet mutado durante toda a gravação (Meet não emite indicador de fala quando mutado).");
+        console.warn("[meet-whisper] ZERO speaker events. Provável causa: legendas desligadas ou seletor do Meet mudou. Sem elas, o modelo de diarização ainda separa as vozes, mas sem nome.");
       }
       await updateSession(sid, { speakerEventCount: speakerEvents.length, uniqueSpeakerCount: uniqueSpeakers.size });
-      const aligned = attachSpeakers(raw, speakerEvents, startMs, { durationSec });
+      const intervals = await speakerIntervals(sid, audio, settings, speakerEvents, startMs, durationSec);
+      const aligned = attachSpeakers(raw, speakerEvents, startMs, { durationSec, intervals });
 
       await markTranscribed(sid, aligned);
       emit("transcriptionDone", { id: sid });

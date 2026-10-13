@@ -13,7 +13,9 @@ se você preferir, apontando pra uma API de transcrição da sua escolha.
 - Transcrição via `whisper-large-v3-turbo` rodando em WebGPU no próprio browser
 - Tela de configurações: troca o modelo do Hugging Face ou manda transcrever
   numa API (OpenAI, Groq, Together, Azure, ou um servidor seu)
-- Identifica quem está falando observando o DOM do Meet
+- Identifica quem está falando com o **NVIDIA Nemotron 3 Diarization**, um
+  modelo que ouve o áudio gravado e separa até 8 vozes. Os nomes vêm das
+  legendas do Meet, quando existem; senão, as vozes viram "Interlocutor 1, 2…"
 - Sessões persistidas em IndexedDB, com página de leitura + player de áudio
 - Exporta transcrição em `.txt` e áudio em `.webm`
 - Atalho de teclado pra iniciar/parar (padrão `Alt+Shift+R`, configurável em
@@ -27,6 +29,25 @@ Botão de engrenagem no popup. Duas escolhas moram lá:
 GPU boa). Dá pra trocar por `whisper-small`, `base` ou `tiny` — ou digitar qualquer
 repo do Hugging Face com pesos ONNX. Trocar de modelo baixa o novo na próxima
 transcrição; o antigo continua no cache do browser.
+
+**Quem falou.** O padrão é o modelo de diarização
+[Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization)
+(NVIDIA, set/2026, 100M parâmetros), na conversão ONNX
+[`NealCaren/Nemotron-3-Diarization-ONNX`](https://huggingface.co/NealCaren/Nemotron-3-Diarization-ONNX).
+Ele roda depois da transcrição, neste computador, mesmo quando a transcrição vai
+para uma API:
+
+- Com WebGPU, baixa os pesos em fp32 (~400 MB) e roda na GPU. Sem GPU, ou se você
+  escolher "int8", baixa ~100 MB e roda no processador (mais lento).
+- O modelo diz *quando* cada voz fala, com precisão de 10 ms, mas não sabe os
+  nomes. Eles vêm das legendas do Meet: cada voz fica com o nome da legenda com
+  que mais coincide, já descontando o atraso das legendas (descoberto
+  automaticamente, de 0 a 2,5 s). Uma voz que não coincide com nenhuma legenda
+  vira "Interlocutor N".
+- Se o modelo falhar (download bloqueado, falta de memória), a transcrição não
+  se perde: ela usa só as legendas, como antes.
+
+Dá para voltar ao método antigo (só as legendas do Meet) nas Configurações.
 
 **Transcrever numa API.** Em vez do WebGPU, manda o áudio pra um serviço que fale o
 formato da OpenAI (`POST {base}/audio/transcriptions`). Não é uma integração por
@@ -138,7 +159,9 @@ extension/
 │       ├── db.js           IndexedDB
 │       ├── whisper.js      motor local: pipeline transformers.js em WebGPU
 │       ├── stt-api.js      motor remoto: cliente do formato OpenAI (mesmo shape de saída)
-│       ├── align.js        cruza trechos da transcrição com eventos de fala
+│       ├── sortformer.js   o Nemotron 3 Diarization: mel, cache de falantes, inferência (puro)
+│       ├── diarizer.js     baixa o modelo de diarização e roda no ONNX Runtime
+│       ├── align.js        cruza trechos com falas; dá nome às vozes do modelo
 │       └── transcript.js   rótulo de fala, formatação, nome de arquivo
 ├── test/                   node --test, sem dependências
 ├── dist/                   bundles do esbuild (gerado)
