@@ -12,7 +12,7 @@ import capture from "mw-capture";
 import { beginRecord, markStopped, markFailed, createRecordingState } from "./lib/session.js";
 import { serve, callTab, BACKGROUND, HEARTBEAT_PORT } from "./lib/bus.js";
 import { isMeetingUrl } from "./lib/meet.js";
-import { getSettings } from "./lib/settings.js";
+import { getSettings, onSettingsChanged } from "./lib/settings.js";
 
 // Backup do watchdog da Sessão: o setInterval dela morre com o service worker e
 // os heartbeats morrem com o content script. O alarm sobrevive aos dois.
@@ -26,6 +26,59 @@ const rec = createRecordingState({
 let modelProgress = null;
 let shortcut = "";
 let warmRequested = false;
+
+// === Um clique no ícone inicia a gravação ===
+// O clique no ícone é o único gesto de mouse que o Chrome aceita como invocação
+// pro tabCapture — gastá-lo abrindo o popup custava um segundo clique. Na aba
+// da reunião ociosa, o popup sai do caminho (setPopup vazio POR ABA) e o clique
+// vira o início da gravação; gravando, fora de call ou em qualquer outra aba, o
+// popup continua sendo a UI de sempre. O heartbeat (1/s) é quem reconcilia.
+let oneClickStart = true; // cache da preferência; o heartbeat lê a cada tick
+const popupBlankByTab = new Map(); // tabId → popup desativado? (só pra não repetir setPopup)
+
+// O clique direto só pode substituir o popup quando gravar dali sai COMPLETO.
+// Sem permissão de mic, o popup é justamente quem leva o usuário pra aba de
+// permissão (o prompt não ancora em popup): tirá-lo do caminho numa instalação
+// nova daria uma gravação sem a voz de quem gravou, e a aba de permissão nunca
+// apareceria. Cache curto porque a resposta muda quando o usuário autoriza —
+// e volta a mudar se ele revogar, então não vira latch.
+const MIC_PERM_TTL_MS = 5000;
+let micPerm = null; // { state, at }
+
+async function micPermissionFresh() {
+  if (micPerm && Date.now() - micPerm.at < MIC_PERM_TTL_MS) return micPerm.state;
+  const state = await Promise.resolve(capture.micPermission()).catch(() => "unknown");
+  micPerm = { state, at: Date.now() };
+  return state;
+}
+
+// Gravar de um clique só é honesto quando o mic está desligado (nada a
+// autorizar) ou a permissão já foi concedida.
+async function oneClickReady() {
+  const { captureMic = true } = await chrome.storage.local.get("captureMic");
+  if (!captureMic) return true;
+  return (await micPermissionFresh()) === "granted";
+}
+
+function openMicPermissionTab() {
+  if (MW_BROWSER === "firefox") return; // lá o mic vem da página do Meet
+  chrome.tabs.create({ url: chrome.runtime.getURL("mic-permission.html") });
+}
+
+function syncActionPopup(tabId, wantBlank) {
+  if (tabId == null || popupBlankByTab.get(tabId) === wantBlank) return;
+  popupBlankByTab.set(tabId, wantBlank);
+  chrome.action.setPopup({ tabId, popup: wantBlank ? "" : "popup.html" }).catch(() => {});
+}
+
+onSettingsChanged((s) => {
+  oneClickStart = s.oneClickStart;
+  // Desligou: devolve o popup em toda aba que estava com ele desativado, na
+  // hora — sem esperar o próximo heartbeat de cada uma.
+  if (!oneClickStart) {
+    for (const tabId of [...popupBlankByTab.keys()]) syncActionPopup(tabId, false);
+  }
+});
 
 // O mic que o Meet transmite em cada aba ({ label, muted }), reportado pelo
 // probe via content script. Volátil de propósito: o heartbeat repõe em 1s
@@ -94,6 +147,9 @@ function restored() {
         const commands = await chrome.commands.getAll();
         shortcut = commands.find((c) => c.name === "toggle-recording")?.shortcut || "";
       } catch {}
+      try {
+        ({ oneClickStart } = await getSettings());
+      } catch {}
     })();
   }
   return restorePromise;
@@ -154,6 +210,9 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
   }
   Promise.resolve(capture.warm()).catch(() => {});
   callTab(tabId, "recordingStarted", { startedAt });
+  // Gravando, o clique no ícone volta a abrir o popup (é onde se para) — na
+  // hora, sem esperar o próximo heartbeat reconciliar.
+  syncActionPopup(tabId, false);
 
   // No Firefox o mic vem de dentro da página do Meet — permissão da extensão
   // não existe nem resolve; sem mic ali significa que o Meet não abriu device.
@@ -255,6 +314,10 @@ async function maybeAutoStart(tabId) {
       ? `O Chrome só deixa gravar depois de um clique seu: ${gesture}.`
       : `Não deu para começar sozinho (${res.error || "erro desconhecido"}). Clique no ícone da extensão.`
   );
+  // O aviso DENTRO da página, na hora — mais visível que a notificação do
+  // sistema, e diz o gesto que falta. Botão clicável não existe de propósito:
+  // clique na página não conta como invocação pro tabCapture.
+  if (needsGesture) callTab(tabId, "readyNudge");
   startReadyBadge();
 }
 
@@ -503,6 +566,13 @@ chrome.runtime.onConnect.addListener((port) => {
     try {
       port.postMessage({ recording: hb.recording, anyRecording: hb.anyRecording, shortcut });
     } catch {} // a aba fechou entre a mensagem e a resposta
+
+    // Em call, nada gravando (em nenhuma aba — segunda gravação não existe) e
+    // mic resolvido: o clique no ícone desta aba grava direto. Qualquer outra
+    // situação devolve o popup. Depois do postMessage: o sinal de vida não
+    // espera a consulta de permissão.
+    const idleInCall = oneClickStart && msg.inCall && !hb.anyRecording;
+    syncActionPopup(tabId, idleInCall && (await oneClickReady()));
   });
 
   // Só o content script morrendo derruba o port deste lado (o SW que morre leva
@@ -516,6 +586,26 @@ chrome.runtime.onConnect.addListener((port) => {
 });
 
 // === Eventos do Chrome ===
+
+// Clique no ícone com o popup desativado — ou seja, aba de reunião ociosa com o
+// 1-clique ligado. O clique É a invocação que o tabCapture exige, então a
+// gravação começa aqui mesmo, sem popup no meio.
+chrome.action.onClicked.addListener(async (tab) => {
+  await restored();
+  if (rec.isRecording()) return; // corrida rara: o heartbeat ainda não devolveu o popup
+  if (!tab || !isMeetingUrl(tab.url)) return;
+  const { captureMic = true, micDeviceId = null } = await chrome.storage.local.get(["captureMic", "micDeviceId"]);
+  // A permissão pode ter sumido entre o último heartbeat e este clique (revogada
+  // nas configurações do navegador): gravar mudo seria pior do que não gravar,
+  // então manda pra aba de permissão — que é o caminho que o popup daria.
+  if (captureMic && (await micPermissionFresh()) !== "granted") {
+    notify("Permissão de microfone", "Autorize o microfone pra gravar a sua voz — abrimos a página numa aba.");
+    openMicPermissionTab();
+    return;
+  }
+  const res = await startRecording(tab.id, tab.url, captureMic, micDeviceId).catch((e) => ({ ok: false, error: String(e) }));
+  if (!res.ok) notify("Não deu pra iniciar", res.error || "Erro desconhecido.");
+});
 
 // Atalho de teclado: conta como "invocação" da extensão, então o tabCapture
 // funciona sem precisar abrir o popup. Só vale pra aba ativa.
@@ -543,6 +633,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   rec.forgetTab(tabId);
   meetMicByTab.delete(tabId);
   clearAutoStartDone(tabId);
+  popupBlankByTab.delete(tabId);
   if (wasRecording) await autoStop("A aba do Meet foi fechada");
 });
 
@@ -556,6 +647,9 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   // Outra URL é outra reunião (ou o fim desta): o início automático volta a
   // valer nesta aba — é assim que a segunda call do dia grava sozinha também.
   clearAutoStartDone(tabId);
+  // O Chrome zera o setPopup por aba na navegação; o espelho segue junto (senão
+  // o syncActionPopup acharia que o popup ainda está desativado e não repunha).
+  popupBlankByTab.delete(tabId);
   if (leftMeeting) await autoStop("Você saiu da reunião");
 });
 

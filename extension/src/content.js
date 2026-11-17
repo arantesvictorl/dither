@@ -195,17 +195,32 @@ function start() {
       if (meetMic) post(BACKGROUND, "meetMicMuted", { muted: meetMic.muted });
     },
     recordingStopped: () => setRecording(false),
+    // O início automático foi recusado pelo Chrome (falta o gesto): mostra o
+    // aviso NA PÁGINA, na hora, dizendo qual gesto falta. Um botão clicável não
+    // resolveria — clique dentro da página não conta como invocação pro
+    // tabCapture; o que este aviso faz é apontar o gesto que conta.
+    readyNudge: () => {
+      maybeShowNudge(true, shortcut
+        ? `Auto-gravação: o Chrome exige um gesto seu — use ${shortcut} ou clique no ícone da extensão`
+        : "Auto-gravação: o Chrome exige um gesto seu — clique no ícone da extensão");
+    },
   });
 
   // === Aviso "pronto pra gravar" ===
   // tabCapture exige um gesto no ícone/atalho da extensão, então não dá pra
   // iniciar sozinho. O aviso aparece uma vez por reunião e some sozinho.
-  function maybeShowNudge() {
-    try {
-      if (sessionStorage.getItem(NUDGE_KEY) === location.href) return;
-      sessionStorage.setItem(NUDGE_KEY, location.href);
-    } catch {}
-    if (document.getElementById("mw-nudge")) return;
+  function maybeShowNudge(force = false, customText = null) {
+    if (!force) {
+      try {
+        if (sessionStorage.getItem(NUDGE_KEY) === location.href) return;
+        sessionStorage.setItem(NUDGE_KEY, location.href);
+      } catch {}
+      if (document.getElementById("mw-nudge")) return;
+    } else {
+      // Forçado (auto-start recusado): substitui o aviso genérico se ele já
+      // estiver na tela — a mensagem específica importa mais.
+      document.getElementById("mw-nudge")?.remove();
+    }
 
     const el = document.createElement("div");
     el.id = "mw-nudge";
@@ -220,9 +235,9 @@ function start() {
     ].join(";");
 
     const text = document.createElement("span");
-    text.textContent = shortcut
+    text.textContent = customText || (shortcut
       ? `Meet Whisper: para gravar esta reunião, clique no ícone da extensão ou use ${shortcut}.`
-      : "Meet Whisper: para gravar esta reunião, clique no ícone da extensão.";
+      : "Meet Whisper: para gravar esta reunião, clique no ícone da extensão.");
 
     const close = document.createElement("button");
     close.textContent = "✕";

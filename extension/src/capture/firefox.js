@@ -153,4 +153,10 @@ export default {
   warm() {
     return engine.warmModel();
   },
+
+  /** A extensão não abre mic nenhum aqui — o probe clona o track que o Meet já
+   *  transmite, com a permissão que o Meet tem. Nada a autorizar. */
+  async micPermission() {
+    return "granted";
+  },
 };

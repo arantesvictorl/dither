@@ -262,6 +262,11 @@ export const DEFAULTS = {
   // Gravar sozinho ao entrar na reunião. Desligado por padrão: gravar sem
   // ninguém ter pedido é o tipo de surpresa que ninguém quer numa reunião.
   autoStart: false,
+  // Na aba da reunião ociosa, o clique no ícone grava direto em vez de abrir o
+  // popup. Ligado por padrão: é o que o aviso "clique no ícone pra gravar"
+  // sempre prometeu — e no Chrome o clique é justamente o gesto que o
+  // tabCapture exige, então gastá-lo abrindo o popup custava um segundo clique.
+  oneClickStart: true,
   local: { model: DEFAULT_MODEL, precision: "auto" },
   diarization: {
     method: LOCAL,
@@ -335,6 +340,7 @@ export function normalize(raw = {}) {
     language: String(raw?.language || DEFAULTS.language).trim() || DEFAULTS.language,
     autoTranscribe: Boolean(raw?.autoTranscribe ?? DEFAULTS.autoTranscribe),
     autoStart: Boolean(raw?.autoStart ?? DEFAULTS.autoStart),
+    oneClickStart: Boolean(raw?.oneClickStart ?? DEFAULTS.oneClickStart),
     local: {
       model: String(raw?.local?.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL,
       precision: PRECISIONS.some((p) => p.id === raw?.local?.precision) ? raw.local.precision : "auto",

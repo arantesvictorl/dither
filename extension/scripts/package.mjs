@@ -20,6 +20,7 @@ const filesToCopy = [
   "manifest.json",
   "popup.html",
   "offscreen.html",
+  "mic-permission.html",
   "viewer.html",
   "options.html",
   "theme.css",

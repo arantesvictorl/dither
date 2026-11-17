@@ -65,6 +65,7 @@ function toForm(s) {
   $(s.engine === API ? "engine-api" : "engine-local").checked = true;
   $("auto-transcribe").checked = s.autoTranscribe;
   $("auto-start").checked = s.autoStart;
+  $("one-click-start").checked = s.oneClickStart;
 
   const known = LOCAL_MODELS.some((m) => m.id === s.local.model);
   $("model-select").value = known ? s.local.model : CUSTOM_MODEL;
@@ -106,6 +107,7 @@ function fromForm() {
     language: $("language").value,
     autoTranscribe: $("auto-transcribe").checked,
     autoStart: $("auto-start").checked,
+    oneClickStart: $("one-click-start").checked,
     local: {
       model: picked === CUSTOM_MODEL ? $("model-custom").value : picked,
       precision: $("precision").value,

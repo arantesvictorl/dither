@@ -59,7 +59,7 @@ async function initMicUI() {
   micAllowBtn.addEventListener("click", async () => {
     const mic = await ensurePermission();
     if (mic.ok) await refreshMicDevices();
-    else showMicPermissionHelp(mic.error);
+    else openMicPermissionTab(); // o prompt não ancora em popup — a aba resolve
   });
 
   // No Firefox o mic é capturado DENTRO da página do Meet (clone do track que o
@@ -143,6 +143,12 @@ function openMicSettings() {
   chrome.tabs.create({ url: `chrome://settings/content/siteDetails?site=chrome-extension://${id}` });
 }
 
+// A aba dedicada de permissão (mic-permission.html). Abrir a aba fecha o popup
+// sozinho — é o comportamento certo: o próximo passo do usuário está lá.
+function openMicPermissionTab() {
+  chrome.tabs.create({ url: chrome.runtime.getURL("mic-permission.html") });
+}
+
 async function onAction() {
   const status = await call(BACKGROUND, "status");
   if (status?.recording) {
@@ -167,10 +173,12 @@ async function onAction() {
     btn.textContent = "Pedindo o microfone…";
     const mic = await ensurePermission();
     if (!mic.ok) {
-      console.warn("[meet-whisper] popup: permissão de mic negada:", mic.error);
-      showMicPermissionHelp(mic.error);
-      btn.disabled = false;
-      btn.textContent = "Iniciar gravação";
+      // O Chrome não ancora o balão de permissão num popup de extensão: o gUM
+      // daqui falha SEM mostrar nada — pro usuário, a extensão só "piscou".
+      // A saída é pedir numa aba da extensão, onde o prompt aparece; concedida
+      // lá, vale pra origem inteira (o offscreen grava).
+      console.warn("[meet-whisper] popup: permissão de mic indisponível aqui:", mic.error);
+      openMicPermissionTab();
       return;
     }
     // Permissão pode ter acabado de ser concedida — garante o select populado

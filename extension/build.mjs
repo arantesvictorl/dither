@@ -76,7 +76,9 @@ const targetConfig = {
     // time — o ramo morto sai do bundle, então o Chrome nunca carrega código
     // de Firefox (e vice-versa).
     define: { MW_BROWSER: '"chrome"' },
-    entryPoints: { ...sharedEntries, offscreen: "src/offscreen.js" },
+    // mic-permission só existe no Chrome: é a aba que ancora o prompt de mic
+    // que o popup não consegue mostrar. No Firefox o mic vem da página do Meet.
+    entryPoints: { ...sharedEntries, offscreen: "src/offscreen.js", "mic-permission": "src/mic-permission.js" },
   },
   firefox: {
     outdir: join(FIREFOX_ROOT, "dist"),

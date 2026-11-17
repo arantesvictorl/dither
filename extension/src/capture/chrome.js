@@ -84,4 +84,12 @@ export default {
   warm() {
     return ensureOffscreen().then(() => post(OFFSCREEN, "warmModel"));
   },
+
+  // Quem grava o mic é o offscreen, então é a permissão DELE que importa — e o
+  // service worker não tem navigator.mediaDevices pra perguntar sozinho.
+  async micPermission() {
+    await ensureOffscreen();
+    const res = await call(OFFSCREEN, "micPermission");
+    return res?.state || "unknown";
+  },
 };
