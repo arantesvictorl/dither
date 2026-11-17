@@ -16,7 +16,9 @@ const targets = process.argv.includes("--all")
     ? ["firefox"]
     : ["chrome"];
 
-const FIREFOX_ROOT = "dist-firefox";
+// MW_FIREFOX_OUT: outra pasta de saída pro build do Firefox — pra testar um build
+// sem tocar na pasta que um Firefox pode estar usando como add-on temporário.
+const FIREFOX_ROOT = process.env.MW_FIREFOX_OUT || "dist-firefox";
 
 async function copyOrtRuntime(dst) {
   const src = "node_modules/onnxruntime-web/dist";
@@ -65,6 +67,8 @@ const sharedEntries = {
   "mic-probe": "src/mic-probe.js",
   viewer: "src/viewer.js",
   options: "src/options.js",
+  // Worker da diarização: carregado por URL (new Worker), não por <script>.
+  "diarize-worker": "src/diarize-worker.js",
 };
 
 const targetConfig = {

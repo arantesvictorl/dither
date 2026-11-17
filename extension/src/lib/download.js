@@ -7,10 +7,12 @@
 // rejeita se o navegador interrompeu — é o que o salvamento automático usa pra
 // saber se de fato salvou. Quem só quer disparar (o botão do viewer) ignora.
 
-export function downloadBlob(blob, filename) {
+// `replace`: sobrescreve o arquivo de mesmo nome em vez de criar "nome (1)" — é
+// o que um re-salvamento da MESMA sessão quer (transcrição refeita).
+export function downloadBlob(blob, filename, { replace = false } = {}) {
   const url = URL.createObjectURL(blob);
   return chrome.downloads
-    .download({ url, filename, saveAs: false })
+    .download({ url, filename, saveAs: false, conflictAction: replace ? "overwrite" : "uniquify" })
     .then(
       (downloadId) =>
         new Promise((resolve, reject) => {

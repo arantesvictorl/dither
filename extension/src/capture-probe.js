@@ -11,9 +11,10 @@
 // esbarrar em Xray. A ponte (capture-bridge.js) repassa pro background, que
 // persiste no IndexedDB da extensão.
 //
-// O mudo é espelhado AQUI, direto do track de envio (poll de 250ms sobre
-// `enabled`) — sem viagem de mensagem até o background e de volta, como o
-// Chrome precisa fazer.
+// O ramo do mic é o PRÓPRIO track que o Meet transmite (não um clone dele), e
+// segue o sender: quando o Meet troca o track (outro device, o device padrão do
+// sistema mudou, reconexão), a gravação troca junto. O mudo vem de graça: track
+// desabilitado pelo Meet = silêncio no mix, sem espelho nenhum.
 //
 // Mesmo padrão de hook do mic-probe.js: envolve o construtor preservando
 // protótipo e instanceof, porque o Meet checa os dois. Os dois hooks convivem —
@@ -43,19 +44,36 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
 
   const CHUNK_MS = 5000;
   const MIX_POLL_MS = 1000;
-  const MIC_MIRROR_MS = 250;
+  const MIC_FOLLOW_MS = 250;
+  const LEVEL_SAMPLE_MS = 1000;
+  const LEVEL_REPORT_EVERY = 5; // amostras por relatório (um a cada ~5 s, junto dos chunks)
+  const RESUME_TIMEOUT_MS = 1500;
 
   let ctx = null;
   let dest = null;
   let recorder = null;
   let mixTimer = null;
-  let micMirrorTimer = null;
-  let micTrack = null; // o track que ENTRA no mix (clone do sender ou gUM próprio)
+  let micFollowTimer = null;
+  let levelTimer = null;
   let connected = new Map(); // track.id → MediaStreamAudioSourceNode
   let chunkIndex = 0;
   let sending = 0;
   let mimeUsed = "";
   let lossReported = false;
+
+  // O ramo do mic. `track` é o que entra no mix: o track de envio do Meet
+  // (`own=false`) ou, sem envio nenhum, um getUserMedia nosso (`own=true`).
+  let mic = null; // { track, own, nodes: [AudioNode] }
+  let wantMic = false;
+  let micMutedHint = false; // o mudo do Meet pro getUserMedia próprio (sem sender pra seguir)
+  let micSwitches = 0;
+
+  // Medidores (só leitura, não vão pro arquivo): o nível do mic e o do resto da
+  // reunião, em dBFS, pro background cruzar com as legendas e avisar quando o
+  // Meet mostra gente falando e nada chega na gravação.
+  let micMeter = null;
+  let remoteMeter = null;
+  let levelBuf = [];
 
   function send(payload) {
     window.postMessage({ __meetWhisper: EVENT_TAG, ...payload }, "*");
@@ -68,7 +86,13 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
     return [...pcs];
   }
 
+  // O track que o Meet está transmitindo. Pode haver mais de um sender de áudio
+  // vivo (conexão velha que ainda não fechou, reconexão): o que vale é o de uma
+  // conexão de pé, habilitado — é ele que os participantes estão ouvindo. Na
+  // falta, qualquer um vivo (mutado, o que dá silêncio, que é o certo).
   function senderAudioTrack() {
+    let fallback = null;
+    let best = null;
     for (const pc of livePCs()) {
       let senders;
       try {
@@ -76,12 +100,31 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
       } catch {
         continue;
       }
+      const up = pc.connectionState === "connected" || pc.connectionState === "connecting";
       for (const s of senders) {
         const t = s.track;
-        if (t && t.kind === "audio" && t.readyState === "live") return t;
+        if (!t || t.kind !== "audio" || t.readyState !== "live") continue;
+        if (up && t.enabled && !t.muted) return t;
+        if (up && !best) best = t;
+        if (!fallback) fallback = t;
       }
     }
-    return null;
+    return best || fallback;
+  }
+
+  function newMeter() {
+    const an = ctx.createAnalyser();
+    an.fftSize = 2048;
+    return { an, buf: new Float32Array(an.fftSize) };
+  }
+
+  function meterDb(m) {
+    if (!m) return null;
+    m.an.getFloatTimeDomainData(m.buf);
+    let sum = 0;
+    for (const v of m.buf) sum += v * v;
+    const rms = Math.sqrt(sum / m.buf.length);
+    return rms > 0 ? Math.round(20 * Math.log10(rms)) : -120;
   }
 
   // Participantes entram e saem no meio da gravação: o poll pluga cada track de
@@ -101,6 +144,7 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
         try {
           const src = ctx.createMediaStreamSource(new MediaStream([t]));
           src.connect(dest);
+          src.connect(remoteMeter.an);
           connected.set(t.id, src);
           t.addEventListener("ended", () => {
             try {
@@ -115,24 +159,88 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
     }
   }
 
-  // O ramo do mic. Preferência: CLONE do track que o Meet transmite — é
-  // literalmente o áudio que os participantes ouvem (mesmo device, mesmo
-  // processamento), sem reabrir device nenhum (nada de Bluetooth caindo pra
-  // HFP). O clone não herda o `enabled` do original, então o mudo do Meet é
-  // espelhado por poll. Sem track de envio (reunião sem mic), cai pro
-  // getUserMedia da própria página — a permissão do Meet já cobre.
+  function detachMic() {
+    if (!mic) return;
+    for (const n of mic.nodes) {
+      try {
+        n.disconnect();
+      } catch {}
+    }
+    if (mic.own) {
+      try {
+        mic.track.stop(); // gUM nosso: parar não afeta o Meet
+      } catch {}
+    }
+    mic = null;
+  }
+
+  // Pluga um track no ramo do mic, trocando o que estiver lá. O track do Meet
+  // entra como está: desabilitado (mudo) ele já soa como silêncio, e nada aqui o
+  // para — quem é dono dele é o Meet.
+  function attachMic(track, own) {
+    detachMic();
+    const src = ctx.createMediaStreamSource(new MediaStream([track]));
+    // High-pass ~85 Hz só no ramo do mic: corta rumble/HVAC/DC/plosiva — faixa
+    // sem fonema que só alimenta alucinação do Whisper em trechos sem fala.
+    const highpass = ctx.createBiquadFilter();
+    highpass.type = "highpass";
+    highpass.frequency.value = 85;
+    src.connect(highpass);
+    highpass.connect(dest);
+    highpass.connect(micMeter.an);
+    mic = { track, own, nodes: [src, highpass] };
+    track.addEventListener("ended", () => {
+      if (mic?.track !== track) return; // já trocado: o fim do antigo é esperado
+      console.warn("[meet-whisper] o track do mic terminou; procurando o novo");
+      followMic(true);
+    });
+  }
+
+  // O que mantém o ramo do mic no track certo. O Meet troca o track do sender
+  // quando o device muda (escolhido na reunião, ou o padrão do sistema mudou),
+  // ao reconectar, ou ao soltar o mic — e uma gravação que ficasse presa no
+  // track antigo gravaria silêncio pelo resto da reunião enquanto os outros
+  // continuam ouvindo você.
+  function followMic(endedNow = false) {
+    if (!wantMic || !ctx) return;
+    const cur = senderAudioTrack();
+    if (cur) {
+      if (mic && !mic.own && mic.track === cur) return;
+      const from = mic ? (mic.own ? "mic próprio" : mic.track.label || "track anterior") : "nenhum";
+      attachMic(cur, false);
+      if (micSwitches++ > 0 || from !== "nenhum") {
+        console.log(`[meet-whisper] probe: mic agora segue o track do Meet (${cur.label || "sem nome"}; antes: ${from})`);
+        send({ type: "micSwitched", label: cur.label || null, from });
+      }
+      return;
+    }
+    // Sem track de envio vivo: o Meet soltou o mic (pros participantes é
+    // silêncio). O getUserMedia próprio é a exceção — fica, com o mudo que a
+    // extensão sabe.
+    if (mic?.own) {
+      mic.track.enabled = !micMutedHint;
+      return;
+    }
+    if (mic && (endedNow || mic.track.readyState === "ended")) {
+      detachMic();
+      send({ type: "micLost" });
+    }
+  }
+
+  // Sem track de envio no começo (reunião sem mic, ou a gravação começou antes
+  // de o Meet anexar o track), cai pro getUserMedia da própria página — a
+  // permissão do Meet já cobre. O follow troca pro track do Meet assim que ele
+  // aparecer.
   async function setupMic({ captureMic, meetMicLabel, meetMicMuted }) {
-    if (!captureMic) return { micOk: false, micLabel: null };
+    wantMic = Boolean(captureMic);
+    micMutedHint = Boolean(meetMicMuted);
+    micSwitches = 0;
+    if (!wantMic) return { micOk: false, micLabel: null };
 
     const sender = senderAudioTrack();
     if (sender) {
-      micTrack = sender.clone();
-      micTrack.enabled = sender.enabled && !sender.muted && !meetMicMuted;
-      micMirrorTimer = setInterval(() => {
-        const cur = senderAudioTrack();
-        if (micTrack) micTrack.enabled = cur ? cur.enabled && !cur.muted : false;
-      }, MIC_MIRROR_MS);
-      connectMic(micTrack);
+      attachMic(sender, false);
+      micSwitches = 1;
       return { micOk: true, micLabel: sender.label || null };
     }
 
@@ -146,30 +254,31 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
         } catch {}
       }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: constraints, video: false });
-      micTrack = stream.getAudioTracks()[0] || null;
-      if (!micTrack) return { micOk: false, micLabel: null };
-      micTrack.enabled = !meetMicMuted;
-      connectMic(micTrack);
-      return { micOk: true, micLabel: micTrack.label || null };
+      const track = stream.getAudioTracks()[0] || null;
+      if (!track) return { micOk: false, micLabel: null };
+      track.enabled = !micMutedHint;
+      attachMic(track, true);
+      return { micOk: true, micLabel: track.label || null };
     } catch (e) {
       console.warn("[meet-whisper] mic da página não abriu:", e);
       return { micOk: false, micLabel: null };
     }
   }
 
-  function connectMic(track) {
-    const src = ctx.createMediaStreamSource(new MediaStream([track]));
-    // High-pass ~85 Hz só no ramo do mic: corta rumble/HVAC/DC/plosiva — faixa
-    // sem fonema que só alimenta alucinação do Whisper em trechos sem fala.
-    const highpass = ctx.createBiquadFilter();
-    highpass.type = "highpass";
-    highpass.frequency.value = 85;
-    src.connect(highpass);
-    highpass.connect(dest);
-    track.addEventListener("ended", () => {
-      console.warn("[meet-whisper] mic desconectado durante a gravação");
-      send({ type: "micLost" });
+  // Uma amostra por segundo de cada medidor; a cada LEVEL_REPORT_EVERY sai um
+  // relatório. `micLive` diz se há track de mic habilitado no ramo — mutado, o
+  // silêncio do mic é o esperado e não é motivo de aviso.
+  function sampleLevels() {
+    levelBuf.push({
+      ts: Date.now(),
+      mic: meterDb(micMeter),
+      remote: meterDb(remoteMeter),
+      micLive: Boolean(mic && mic.track.readyState === "live" && mic.track.enabled && !mic.track.muted),
     });
+    if (levelBuf.length >= LEVEL_REPORT_EVERY) {
+      send({ type: "levels", samples: levelBuf });
+      levelBuf = [];
+    }
   }
 
   function pickMime() {
@@ -205,16 +314,30 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
     // sampleRate fixo, como no offscreen do Chrome: um device que caia pra taxa
     // baixa depois não pode contaminar o contexto da gravação inteira.
     ctx = new AudioContext({ sampleRate: 48000 });
-    try {
-      await ctx.resume(); // a página já teve gesto (entrar na call): resume passa
-    } catch {}
+    // Sem nenhum clique na página (entrou na call sem clicar em nada), o Firefox
+    // deixa o contexto suspenso e o resume() só resolve no primeiro gesto —
+    // esperar por ele travava o start até a ponte desistir. Falha rápido, com
+    // o motivo e a saída.
+    await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, RESUME_TIMEOUT_MS))]);
+    if (ctx.state !== "running") {
+      try {
+        await ctx.close();
+      } catch {}
+      ctx = null;
+      return { ok: false, error: "o Firefox só libera o áudio depois de um clique na página do Meet: clique na reunião e inicie de novo" };
+    }
     dest = ctx.createMediaStreamDestination();
     dest.channelCount = 2;
+    micMeter = newMeter();
+    remoteMeter = newMeter();
+    levelBuf = [];
 
     updateMix();
     mixTimer = setInterval(updateMix, MIX_POLL_MS);
 
-    const mic = await setupMic(msg);
+    const micRes = await setupMic(msg);
+    micFollowTimer = setInterval(followMic, MIC_FOLLOW_MS);
+    levelTimer = setInterval(sampleLevels, LEVEL_SAMPLE_MS);
 
     mimeUsed = pickMime();
     const opts = { audioBitsPerSecond: 96_000 };
@@ -238,10 +361,10 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
     recorder.start(CHUNK_MS);
     console.log(
       `[meet-whisper] probe: gravando (pcs=${pcs.size}, tracks remotos=${connected.size}, ` +
-        `mic=${mic.micOk ? mic.micLabel || "ok" : "NÃO"}, mime=${mimeUsed || "(default)"})`
+        `mic=${micRes.micOk ? micRes.micLabel || "ok" : "NÃO"}${mic?.own ? " (getUserMedia próprio)" : ""}, mime=${mimeUsed || "(default)"})`
     );
     // O t=0 do áudio — mesmo relógio de parede da extensão (mesma máquina).
-    return { ok: true, micOk: mic.micOk, micLabel: mic.micLabel, audioStartedAt: Date.now() };
+    return { ok: true, micOk: micRes.micOk, micLabel: micRes.micLabel, audioStartedAt: Date.now() };
   }
 
   async function stop() {
@@ -261,18 +384,21 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
 
     clearInterval(mixTimer);
     mixTimer = null;
-    clearInterval(micMirrorTimer);
-    micMirrorTimer = null;
+    clearInterval(micFollowTimer);
+    micFollowTimer = null;
+    clearInterval(levelTimer);
+    levelTimer = null;
+    levelBuf = [];
     for (const src of connected.values()) {
       try {
         src.disconnect();
       } catch {}
     }
     connected = new Map();
-    try {
-      micTrack?.stop(); // clone ou gUM nosso: parar não afeta o track do Meet
-    } catch {}
-    micTrack = null;
+    wantMic = false;
+    detachMic();
+    micMeter = null;
+    remoteMeter = null;
     try {
       await ctx?.close();
     } catch {}
@@ -282,21 +408,44 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
     console.log(`[meet-whisper] probe: captura parada (${chunkIndex} chunks no total)`);
   }
 
+  let pendingStart = null;
+
   window.addEventListener("message", async (e) => {
     if (e.source !== window || e.data?.__meetWhisper !== CONTROL_TAG) return;
     const { action, reqId } = e.data;
     if (action === "start") {
       let res;
+      pendingStart = start(e.data);
       try {
-        res = await start(e.data);
+        res = await pendingStart;
       } catch (err) {
         try {
           await stop();
         } catch {}
         res = { ok: false, error: String(err) };
+      } finally {
+        pendingStart = null;
       }
       send({ type: "started", reqId, ...res });
+    } else if (action === "micMuted") {
+      // O mudo do Meet, pro caso do getUserMedia próprio (sem track do Meet pra
+      // seguir). Com o track do Meet no ramo, o mudo já vem nele.
+      micMutedHint = Boolean(e.data.muted);
+      if (mic?.own) mic.track.enabled = !micMutedHint;
+    } else if (action === "rearmMic") {
+      // O background viu sua fala nas legendas e nada no ramo do mic: pluga de
+      // novo o que o Meet estiver transmitindo agora.
+      if (ctx && wantMic) {
+        const cur = senderAudioTrack();
+        console.warn(`[meet-whisper] probe: religando o mic (${cur ? cur.label || "track do Meet" : "sem track do Meet"})`);
+        if (cur) attachMic(cur, false);
+        else followMic(true);
+      }
     } else if (action === "stop") {
+      // Um stop no meio do start (a ponte desistiu de esperar) espera ele
+      // terminar: parar antes deixaria o recorder nascer depois, órfão, e todo
+      // start seguinte nesta aba responderia "já gravando".
+      await pendingStart?.catch(() => {});
       try {
         await stop();
       } catch (err) {

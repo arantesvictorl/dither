@@ -273,7 +273,7 @@ export const DEFAULTS = {
     local: { model: DEFAULT_DIARIZE_MODEL, precision: "auto" },
     api: { provider: "openai", baseUrl: "", model: "", apiKey: "", format: "openai" },
   },
-  api: { provider: "openai", baseUrl: "", model: "", apiKey: "", uploadLimitMb: 24 },
+  api: { provider: "openai", baseUrl: "", model: "", apiKey: "", uploadLimitMb: 24, speakers: "auto" },
   autoSave: { enabled: false, folder: "MeetWhisper", audio: true, transcript: true },
 };
 
@@ -326,6 +326,31 @@ export function downloadPath(folder, filename) {
 // isso é campo, não constante — e é em MB porque é assim que os provedores
 // documentam o limite deles.
 const MIN_UPLOAD_MB = 1;
+
+// === Transcrição que já diz quem falou ===
+//
+// Alguns modelos de transcrição devolvem o falante de cada palavra na mesma
+// chamada. Com um deles, "Quem falou" não precisa de configuração nenhuma: a
+// reunião vai inteira (comprimida) e volta com o texto e as vozes.
+//
+// `api.speakers` decide: "on", "off", ou "auto" — que liga pros modelos em que
+// isso foi visto funcionando. A lista é de nomes de modelo, não de serviços: o
+// mesmo modelo aparece com prefixos diferentes em cada roteador.
+//   scribe            — ElevenLabs Scribe v2 (no OpenRouter: `elevenlabs/scribe-v2`)
+//   mai-transcribe-2+ — Microsoft MAI Transcribe (`microsoft/mai-transcribe-2`); o 1.5
+//                       não separa vozes nem devolve horários
+//   diarize           — `gpt-4o-transcribe-diarize` da OpenAI
+// Dos 30 modelos de transcrição do OpenRouter em nov/2026, só os dois primeiros
+// aceitaram `diarize=true` (docs/modelos-openrouter.md). Errar aqui não quebra
+// nada: o modelo que recusa o pedido é atendido sem ele (ver stt-api.js).
+export const SPEAKER_MODES = ["auto", "on", "off"];
+// "scribe" só como nome próprio: solto, casaria com todo "…-tran*scribe*".
+const BUILT_IN_SPEAKERS = /(?:^|[^a-z])scribe|mai-transcribe-[2-9]|diarize/i;
+
+/** O modelo é dos que sabidamente devolvem quem falou junto da transcrição? */
+export function modelHasSpeakers(model) {
+  return BUILT_IN_SPEAKERS.test(String(model || ""));
+}
 const MAX_UPLOAD_MB = 500;
 
 // Preenche o que falta sem sobrescrever o que veio. Um storage escrito por uma
@@ -356,6 +381,7 @@ export function normalize(raw = {}) {
       uploadLimitMb: Number.isFinite(uploadMb)
         ? Math.min(MAX_UPLOAD_MB, Math.max(MIN_UPLOAD_MB, Math.round(uploadMb)))
         : DEFAULTS.api.uploadLimitMb,
+      speakers: SPEAKER_MODES.includes(raw?.api?.speakers) ? raw.api.speakers : "auto",
     },
     autoSave: normalizeAutoSave(raw?.autoSave),
   };
@@ -413,6 +439,18 @@ export function resolveApi(settings) {
   };
 }
 
+/**
+ * A transcrição já vem com quem falou? Aí a diarização separada (modelo local,
+ * outra API, legendas) não é usada — só entra se a resposta vier sem as vozes.
+ */
+export function builtInSpeakers(settings) {
+  const s = normalize(settings);
+  if (s.engine !== API) return false;
+  if (s.api.speakers === "on") return true;
+  if (s.api.speakers === "off") return false;
+  return modelHasSpeakers(resolveApi(s).model);
+}
+
 // A API de diarização resolvida. Key vazia + mesmo serviço da transcrição = usa a
 // key de lá: ninguém quer colar a mesma chave da OpenAI duas vezes.
 export function resolveDiarizeApi(settings) {
@@ -446,7 +484,8 @@ export function diarizesInTranscription(settings) {
 // tem que parar de dizer NO-CLOUD.
 export function sendsAudioOut(settings) {
   const s = normalize(settings);
-  return s.engine === API || s.diarization.method === API;
+  // Com a transcrição dizendo quem falou, a diarização separada nem roda.
+  return s.engine === API || (s.diarization.method === API && !builtInSpeakers(s));
 }
 
 // A URL final. Aceita as formas em que as pessoas de fato colam uma base:

@@ -9,15 +9,32 @@ se você preferir, apontando pra uma API de transcrição da sua escolha.
 - Captura áudio da aba do Meet + microfone, mixados
 - Seletor de microfone (por padrão prefere o mic embutido — usar o mic de um
   fone Bluetooth derruba o fone pra qualidade de chamada mono no sistema todo)
-- Para sozinha quando a reunião termina (ou quando a aba fecha/navega)
+- Para sozinha quando a reunião termina (ou quando a aba fecha/navega). Se a
+  barra da call some sem a tela de fim (reconexão, troca de layout), espera 45 s
+  antes de parar, para que uma queda curta não parta a reunião em vários arquivos
+- Avisa quando a gravação fica muda com a reunião de pé (Firefox): se as
+  legendas mostram você falando e o mic não chega no arquivo, religa o mic e
+  avisa; se mostram os outros falando e o som deles não chega, avisa
+- Mantém o background do Firefox acordado enquanto transcreve (o Firefox o
+  encerra depois de 30 s sem atividade de extensão, o que cortava transcrições
+  longas no meio) e retoma sozinha a transcrição interrompida, se ela começou
+  nas últimas 24 h; as mais antigas ficam como "falhou", com o botão de tentar
+  de novo
 - Transcrição via `whisper-large-v3-turbo` rodando em WebGPU no próprio browser
 - Tela de configurações: troca o modelo do Hugging Face ou manda transcrever
   numa API (OpenAI, Groq, Together, Azure, ou um servidor seu)
 - Identifica quem está falando com o **NVIDIA Nemotron 3 Diarization**, um
   modelo que ouve o áudio gravado e separa até 8 vozes. Os nomes vêm das
-  legendas do Meet, quando existem; senão, as vozes viram "Pessoa 1, 2…"
+  legendas do Meet, quando existem; senão, as vozes viram "Pessoa 1, 2…".
+  Cada trecho sai com um nome só e, quando a API devolve horário por palavra, é
+  partido onde quem fala muda. Num benchmark contra as transcrições do Gemini,
+  97,9% das palavras saíram com o nome certo, contra 87% antes (ver
+  [CONTEXT.md](CONTEXT.md))
 - Sessões persistidas em IndexedDB, com página de leitura + player de áudio
 - Exporta transcrição em `.txt` e áudio em `.webm`
+- "Transcrever de novo" refaz a transcrição de uma reunião já pronta (depois de
+  trocar de modelo ou de API) e substitui o `.txt`; se a refeita falhar, a
+  transcrição anterior continua valendo
 - Atalho de teclado pra iniciar/parar (padrão `Alt+Shift+R`, configurável em
   `chrome://extensions/shortcuts`)
 
@@ -72,8 +89,45 @@ provedor — é um formato só, então basta URL + API key + nome do modelo:
 | Seu servidor | `http://localhost:8000/v1` | o que ele expuser | — |
 
 Serve pra Speaches, LM Studio, vLLM, whisper.cpp (com `--inference-path`) ou um
-proxy da sua empresa. O botão **Testar conexão** manda meio segundo de áudio e
+proxy da sua empresa.
+
+O áudio vai em pedaços de no máximo **Tamanho por envio** (WAV 16 kHz mono, cerca
+de 1,9 MB por minuto). Se o serviço recusar um pedaço por tamanho (HTTP 413), a
+extensão parte o pedaço ao meio e segue com o resto nesse tamanho novo, até o
+mínimo de 60 s. Isso acontece mesmo abaixo do limite configurado em roteadores
+como o OpenRouter, que mandam cada pedido para um provedor com um teto
+diferente. Um envio sem resposta em 10 min é tentado de novo. O botão **Testar conexão** manda meio segundo de áudio e
 prova, de uma vez, que a URL existe, que a key vale e que o modelo é aceito.
+
+**Modelos que já dizem quem falou.** Alguns modelos de transcrição devolvem o
+falante de cada palavra na mesma chamada. Com um deles, basta configurar a
+transcrição: a seção "Quem falou" não é usada.
+
+| Modelo (no OpenRouter, `https://openrouter.ai/api/v1`) | Custo aprox. | Quem falou |
+|---|---|---|
+| `openai/whisper-large-v3-turbo` | US$ 0,012/h | Não: vem da seção "Quem falou" |
+| `microsoft/mai-transcribe-2` | US$ 0,10/h | Sim, na mesma chamada |
+| `elevenlabs/scribe-v2` | US$ 0,22/h | Sim, na mesma chamada |
+
+A extensão reconhece esses modelos pelo nome (`scribe`, `mai-transcribe`,
+`diarize`); para outro modelo que também devolva os falantes, escolha "Sim" em
+**Este modelo já diz quem falou?**. Nesse modo o áudio vai comprimido (Opus mono
+a 24 kbps, ~11 MB por hora), a reunião inteira numa chamada quando tem até
+40 min, e em pedaços iguais de até 40 min quando é mais longa. O limite é o
+tempo de resposta do serviço: no OpenRouter, o Scribe v2 devolveu 45 min em 44 s
+e estourou com 66 min numa chamada. Se um pedaço não couber ou não der tempo,
+ele é partido ao meio. Os nomes continuam vindo das legendas do Meet. Se a
+resposta vier sem os falantes, vale o que estiver em "Quem falou".
+
+Modelo que não aceita parte do pedido (separar falantes, horário por palavra, ou
+o formato com horários) responde com erro 400 dizendo o quê; a extensão refaz o
+pedido sem essa parte em vez de falhar. O que cada um dos 30 modelos de
+transcrição do OpenRouter devolve está em
+[docs/modelos-openrouter.md](docs/modelos-openrouter.md).
+
+Medido em nov/2026 contra as transcrições do Gemini (palavras com o nome
+certo): MAI Transcribe 2, 98,4% em 4 reuniões; Scribe v2, 98,3% em 2; Whisper +
+Nemotron local, 98,2% nas mesmas 4.
 
 Dois avisos que a tela dá e valem repetir aqui:
 
@@ -160,8 +214,11 @@ extension/
 │   ├── popup.js            UI da extensão
 │   ├── viewer.js           página de leitura da transcrição
 │   ├── options.js          tela de configurações
+│   ├── diarize-worker.js   a diarização fora da thread principal (não trava o navegador)
 │   └── lib/
 │       ├── session.js      a Sessão: transições, watchdog de fim de reunião, estado da gravação
+│       ├── silence.js      a Gravação muda: legendas com fala × nível de cada ramo
+│       ├── recovery.js     o que retomar quando o background renasce (Firefox)
 │       ├── settings.js     as Configurações: motor, modelo, credencial, idioma
 │       ├── meet.js         adapter do DOM do Meet (seletores, nome de participante, falas)
 │       ├── mic.js          qual microfone abrir e por quê (Bluetooth = HFP = escuta mono)
@@ -169,8 +226,10 @@ extension/
 │       ├── db.js           IndexedDB
 │       ├── whisper.js      motor local: pipeline transformers.js em WebGPU
 │       ├── stt-api.js      motor remoto: cliente do formato OpenAI (transcrição e diarização)
+│       ├── opus-ogg.js     comprime o áudio em Ogg Opus pra mandar a reunião inteira numa chamada
 │       ├── sortformer.js   o Nemotron 3 Diarization: mel, cache de falantes, inferência (puro)
 │       ├── diarizer.js     baixa o modelo de diarização e roda no ONNX Runtime
+│       ├── diarize-client.js  roda a diarização num Web Worker (src/diarize-worker.js)
 │       ├── hub.js          busca no Hugging Face e confere os arquivos de um repo
 │       ├── align.js        cruza trechos com falas; dá nome às vozes do modelo
 │       └── transcript.js   rótulo de fala, formatação, nome de arquivo
@@ -178,6 +237,12 @@ extension/
 ├── dist/                   bundles do esbuild (gerado)
 └── icons/                  gerados por scripts/gen-icons.mjs a partir de source.png
 ```
+
+`diarize-server/` é um servidor opcional, em Docker, que faz só a separação de
+vozes (pyannote community-1 na placa de vídeo) e responde no formato que a
+extensão já usa para "Quem falou → Numa API". Ele só carrega o modelo na GPU
+quando chega um pedido e o descarrega depois de 5 min parado. Ver
+[diarize-server/README.md](diarize-server/README.md).
 
 Ver [CONTEXT.md](CONTEXT.md) pro vocabulário do domínio.
 

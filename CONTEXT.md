@@ -5,8 +5,10 @@ ou falta escrevê-lo.
 
 ## Reunião
 
-Uma call do Google Meet. Identificada pela URL no formato `xxx-yyyy-zzz`
-(`isMeetingUrl`, em `lib/meet.js`). Tem um **nome** — o título que o Meet mostra
+Uma call do Google Meet. Identificada pelo **código** `xxx-yyyy-zzz` na URL,
+com ou sem o prefixo `/meet/` que o Meet usa desde out/2026 (`meetingCode` e
+`isMeetingUrl`, em `lib/meet.js`). As duas URLs são a mesma reunião: o Meet
+alterna entre elas ao entrar na call. Tem um **nome** — o título que o Meet mostra
 — que pode não existir: quando a reunião não foi batizada, o Meet usa o próprio
 código, e aí o nome é `null`.
 
@@ -29,6 +31,50 @@ recording → stopped → transcribing → done
 Nenhum contexto escreve `status` na mão — as transições são funções nomeadas
 (`beginRecord`, `markStopped`, `markTranscribing`, `markTranscribed`,
 `markFailed`).
+
+`markStopped` guarda dois campos: `stopReason` (`manual`/`auto`) e
+`stopDetail`, o gatilho em texto ("a aba saiu da call (tela de fim da
+reunião)", "o content script da aba morreu…", "watchdog: …"). Uma gravação que
+parou no meio da reunião precisa contar qual gatilho disparou.
+
+**Diário da captura** (`captureEvents` na Sessão, `appendCaptureEvent`): o que
+aconteceu com a captura durante a gravação. São eventos raros, com no máximo 200 por Sessão:
+`micSwitched` (a gravação passou a seguir outro track do Meet), `micLost`,
+`silence`/`silenceWarned` (ver Gravação muda), `backgroundRestarted`,
+`recovered`.
+
+**Recuperação** (`lib/recovery.js`, só no Firefox, onde o motor mora no mesmo
+contexto que o background). Quando a event page renasce (navegador fechado logo
+depois da reunião, processo de extensões derrubado, extensão atualizada), o que
+ficou pela metade é retomado: Sessão em `transcribing` volta a transcrever, e
+Sessão em `recording` que não é a gravação atual é encerrada, salva e
+transcrita. Duas regras impedem surpresas. Com mais de 24 h, a Sessão vira
+`failed` ou `stopped` e só é transcrita se o usuário pedir, porque uma
+atualização da extensão não pode disparar uma leva de envios pagos. E na
+terceira retomada vira `failed`, para não entrar num laço de morre-e-retoma. No
+Chrome o motor vive no offscreen, que sobrevive ao service worker, e retomar dali
+duplicaria a transcrição.
+
+Uma Sessão pronta pode ser **transcrita de novo** ("Transcrever de novo" no
+popup). Se a refeita falhar, a Sessão volta a `done` com a transcrição que já
+tinha (`markRetranscribeFailed`), e o erro fica em `error`.
+
+**Acordado enquanto trabalha** (Firefox, `capture/firefox.js`). O Firefox
+encerra a event page depois de 30 s sem atividade de extensão, e só contam
+eventos recebidos e chamadas de API que vão ao processo pai. Rede, IndexedDB,
+decodificar áudio e rodar modelo não contam. Um envio de 24 MB ou a
+decodificação de uma reunião longa passam de 30 s, e a página morria no meio da
+transcrição: foi isso que deixou a maioria das Sessões presas em
+`transcribing`. Enquanto o motor trabalha, um pulso chama
+`runtime.getPlatformInfo()` a cada 10 s. Se mesmo assim a página morrer, a
+Recuperação retoma: "recente" é medido por `transcribeStartedAt` (quando a
+transcrição começou), não pela data da reunião.
+
+O motor roda **uma transcrição por Sessão de cada vez**: dois pedidos juntos
+(automático + clique, recuperação + clique) seriam dois envios pagos e dois
+`.txt` ("nome (1).txt"). Uma Sessão que já foi transcrita antes
+(`transcriptSavedAt`, ou `finishedAt` nas mais antigas) e é transcrita de novo
+sobrescreve o arquivo.
 
 **Gravação viva** é a parte da Sessão que só existe enquanto se grava: a aba, o
 relógio, as falas ativas e o watchdog. Não é persistida além do mínimo que
@@ -76,7 +122,12 @@ do áudio, com `voice` = 0, 1, 2… por ordem de chegada. Quem ouve é escolhido
 Configurações, à parte do Motor de transcrição:
 
 - **local** — um modelo do Hugging Face no ONNX Runtime (`lib/sortformer.js` +
-  `lib/diarizer.js`). Padrão: o **Nemotron 3 Diarization** da NVIDIA, até 8 vozes.
+  `lib/diarizer.js`), rodando num **Web Worker** (`src/diarize-worker.js`,
+  chamado por `lib/diarize-client.js`). O modelo prende a thread em que roda do
+  começo ao fim, e no Firefox a thread do background é a do processo de todas
+  as extensões do navegador: rodando ali, o bloqueador de anúncios parava de
+  responder e nenhuma página carregava enquanto a transcrição durava (medido:
+  o background levava segundos para responder; no worker, 6 ms). Padrão: o **Nemotron 3 Diarization** da NVIDIA, até 8 vozes.
   O repo é escolhível, mas precisa do layout de arquivos `SORTFORMER_FILES` — cada
   conversão do Nemotron no Hub tem um layout diferente, e `lib/hub.js` confere
   antes de salvar.
@@ -88,7 +139,31 @@ Configurações, à parte do Motor de transcrição:
   vizinhas pelo trecho sobreposto. Mesmo serviço e modelo da transcrição =
   uma chamada só (`diarizesInTranscription`). Manda o áudio pra fora, e o selo
   do popup diz isso (`sendsAudioOut`).
+  `diarize-server/` é um servidor próprio nesse formato (dialeto Together):
+  pyannote community-1 na GPU da máquina, sem transcrever. Como a extensão manda
+  janelas de 24 MB, as vozes de janelas diferentes saem com números diferentes,
+  e é o nome por turno que as junta (98,0% no benchmark, contra 97,9% do local).
 - **meet** — só as legendas, como antes.
+
+Antes dessas três vale a **transcrição que já diz quem falou**
+(`builtInSpeakers`, em `lib/settings.js`): modelos como o Scribe v2 e o MAI
+Transcribe devolvem o falante de cada palavra (`words[].speaker`). Aí a reunião
+vai comprimida em Ogg Opus (`lib/opus-ogg.js`, WebCodecs), inteira ou em pedaços
+iguais de até 40 min (`planPieces`, em `lib/stt-api.js`), e as vozes saem da
+própria resposta: a Sessão registra `diarization: "transcription"`. O método
+escolhido em "Quem falou" só entra se a resposta vier sem as vozes. Os pedaços
+se sobrepõem 30 s, cada um fica com as linhas que começam no seu lado do meio da
+sobreposição, e as vozes de um pedaço são casadas com as do outro por
+`linkWindowVoices`. O Scribe devolve um segmento único para o áudio todo, então
+as linhas são montadas pelas palavras (`linesFromWords`): fecham quando muda
+quem fala, numa pausa de 1,2 s, no fim de uma frase com mais de 4 s, ou aos 30 s.
+
+O pedido à API é negociado (`postNegotiated`): ele sai completo (`verbose_json`,
+horário por palavra, `diarize=true` quando é o caso), e um erro 400 que diga o
+que o modelo não aceita faz o pedido ser refeito sem essa parte, valendo para o
+resto da transcrição. Sem horário por palavra, um nome por Trecho; só com texto,
+um Trecho por pedaço. O que cada modelo do OpenRouter aceita está em
+`docs/modelos-openrouter.md`.
 
 Uma voz é anônima. Quem dá o nome é `nameVoices` (`lib/align.js`): cruza os
 intervalos de cada voz com os das legendas e fica com o nome que mais coincide
@@ -96,6 +171,34 @@ intervalos de cada voz com os das legendas e fica com o nome que mais coincide
 0 a 2,5 s e escolhendo o que mais casa. Voz sem nome vira "Pessoa N";
 voz que o modelo partiu em duas herda o nome da pessoa que cobre a maior parte
 dela.
+
+Por cima do nome da voz vale o nome do **turno** (`turnIntervals`): um turno
+(intervalo contínuo de uma voz) fica com o nome da legenda que cobre pelo menos
+metade dele. Isso conserta o caso em que o modelo junta duas pessoas numa voz
+só, o que acontece em reunião com muita gente.
+
+**Cada Trecho sai com um nome só.** Com diarização e horário por palavra
+(`words` nos trechos, pedidos à API com `timestamp_granularities[]=word`), o
+Trecho é partido onde quem fala muda: cada palavra fica com o turno que a
+contém, ou com o mais perto até 2 s. Sem horário por palavra (motor local), o
+nome é o do turno que mais cobre o Trecho. Só com legendas, sem diarização,
+também vale um nome por Trecho, sem partir por palavra, porque o horário das
+legendas é impreciso demais para isso.
+
+Medido em nov/2026 contra as transcrições do Gemini do próprio Meet: 4
+reuniões, ~30 mil palavras com o nome de quem falou, alinhadas ao áudio.
+
+| Atribuição | Palavras com o nome certo |
+|---|---|
+| Antes: todo mundo que se sobrepõe ao Trecho ("Ana + Bruno") | 86,5–87,5% |
+| Só legendas, um nome por Trecho | 94,7% |
+| Nemotron + nome por turno, sem horário por palavra | 94,9% |
+| Nemotron + nome por turno + partido por palavra | 97,9% |
+
+Até 23/10/2026 a leitura do DOM do Meet estava quebrada: em reunião de grupo,
+60–98% dos inícios de fala chegavam em rajada, com todo mundo "começando a
+falar" no mesmo instante. Era de lá que vinham as linhas com 3 a 7 nomes.
+Gravações dessa época não têm nome confiável por nenhum método.
 
 O resultado substitui os intervalos das legendas em `attachSpeakers`. Se a
 diarização falhar (ou não devolver nenhuma voz), a Sessão registra o erro (`diarizationError`) e o alinhamento volta a usar
@@ -108,10 +211,11 @@ investigado e implementado, mas é **plano B**: as legendas o tornaram desnecess
 
 ## Trecho
 
-Um pedaço da transcrição com início, fim, texto e as vozes que falam nele
-(`speakers: string[]`, da que mais fala pra que menos). Vozes sobrepostas são
-uma lista, não um rótulo: escrever `"Ana + Bruno"` é apresentação, e só
-`lib/transcript.js` faz isso.
+Um pedaço da transcrição com início, fim, texto e quem fala nele
+(`speakers: string[]`). Desde nov/2026 a lista tem um nome só (ver Vozes).
+Sessões antigas guardaram vários nomes, e `lib/transcript.js` ainda os escreve
+como `"Ana + Bruno"`. O motor remoto pode trazer `words` (horário por palavra),
+que só servem para partir o Trecho e não são salvos.
 
 ## Motor de transcrição
 
@@ -145,6 +249,25 @@ key sincronizada subiria pra conta Google e desceria em toda máquina onde ele l
 O idioma é um campo só, com duas traduções: o transformers.js quer o nome por
 extenso (`portuguese`), a API quer ISO-639-1 (`pt`) e responde 400 se receber o nome.
 
+## Gravação muda
+
+Uma gravação pode perder uma fonte com a reunião de pé. Os outros seguem
+ouvindo você, mas o arquivo não. A testemunha são as **legendas**: o Google só
+legenda o áudio que recebeu, então "a legenda diz que fulano falou" prova que
+havia voz. `lib/silence.js` cruza isso com o nível de cada ramo da gravação,
+medido pelo probe uma vez por segundo:
+
+- sua fala (legenda com o seu nome, `selfName`) e o ramo do **mic** em silêncio
+  por 20 s → o background manda o probe religar o mic e, se continuar, avisa
+  "Sua voz não está sendo gravada";
+- fala dos outros e o ramo **remoto** em silêncio → avisa "O som da reunião não
+  está sendo gravado".
+
+Silêncio aqui é abaixo de -60 dBFS. Fala de verdade passa de -45, e o chão de
+ruído de um mic vivo fica perto de -85. São precisos 3 inícios de fala na janela,
+e o aviso só sai depois de 3 checagens seguidas, com uma a cada ~5 s. Só no
+Firefox, onde o probe mede os ramos.
+
 ## Microfone
 
 A escolha de qual mic gravar é de domínio, não de UI, porque tem um custo real:
@@ -155,6 +278,16 @@ de chamada) e derruba a *sua escuta* da reunião inteira. A transcrição não s
 Por isso a preferência (`lib/mic.js`) é: o que o user escolheu → o **embutido**
 (mantém o fone em A2DP) → qualquer um que não seja Bluetooth. Nunca o alias
 `default` do sistema, que pode ser justamente o fone.
+
+No **Firefox** não há escolha: o ramo do mic é o próprio track que o Meet
+transmite (`capture-probe.js`), sem clone, e ele **segue o sender**. O Meet troca
+o track quando o device muda (escolhido na reunião, ou porque o padrão do
+sistema mudou), ao reconectar ou ao soltar o mic. A versão anterior clonava o
+track uma vez, no começo, e ficava presa nele. Em 09/11/2026 a reunião inteira
+saiu sem a voz de quem gravava (16 min de fala), enquanto o Meet seguia
+transmitindo. O mudo vem no próprio track: desabilitado pelo Meet, ele soa como
+silêncio. Sem track de envio no começo, cai num `getUserMedia` próprio e troca
+pro track do Meet assim que ele aparecer.
 
 ## Seam
 

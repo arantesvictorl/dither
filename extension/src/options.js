@@ -19,6 +19,7 @@ import {
   LOCAL_DIARIZE_MODELS, DIARIZE_PRECISIONS, DIARIZE_PROVIDERS, DIARIZE_FORMATS,
   getSettings, saveSettings, normalize, providerById, diarizeProviderById, resolveApi, resolveDiarizeApi,
   endpointOf, problemsWith, diarizesInTranscription, sanitizeFolder, downloadPath,
+  builtInSpeakers,
 } from "./lib/settings.js";
 import { probe } from "./lib/stt-api.js";
 import { TRANSCRIPTION, DIARIZATION, checkRepo, searchModels, describeCheck } from "./lib/hub.js";
@@ -89,6 +90,7 @@ function toForm(s) {
   $("api-key").value = s.api.apiKey;
   $("api-model").value = s.api.model;
   $("upload-limit").value = s.api.uploadLimitMb;
+  $("api-speakers").value = s.api.speakers;
 
   $("language").value = LANGUAGES.some(([id]) => id === s.language) ? s.language : "portuguese";
 
@@ -132,6 +134,7 @@ function fromForm() {
       model: $("api-model").value,
       apiKey: $("api-key").value,
       uploadLimitMb: $("upload-limit").value,
+      speakers: $("api-speakers").value,
     },
     autoSave: {
       enabled: $("autosave-enabled").checked,
@@ -170,6 +173,18 @@ function render() {
   const datalist = $("api-model-options");
   datalist.innerHTML = "";
   for (const m of preset.models) datalist.appendChild(new Option(m));
+
+  // Modelo que transcreve e diz quem falou na mesma chamada (Scribe v2, MAI
+  // Transcribe…): dizer o que vai acontecer evita configurar a diarização à toa.
+  const form = fromForm();
+  const builtIn = builtInSpeakers(form);
+  const model = resolveApi(form).model;
+  $("api-speakers-note").textContent = builtIn
+    ? "A reunião vai comprimida, inteira ou em poucos pedaços grandes, e volta com o texto e quem falou. A seção “Quem falou” não é usada."
+    : $("api-speakers").value === "auto" && model
+      ? `“${model}” não está entre os modelos que sabidamente dizem quem falou (Scribe v2, MAI Transcribe, gpt-4o-transcribe-diarize). Se o seu diz, escolha “Sim”.`
+      : "Quem falou vem da seção abaixo.";
+  $("diarize-builtin-note").hidden = !builtIn;
 
   // O erro mais fácil de cometer aqui é colar a rota inteira e receber 404 sem
   // explicação. Mostrar a URL final resolve isso antes de acontecer.
@@ -413,6 +428,7 @@ for (const id of [
 }
 $("base-url").addEventListener("input", render);
 $("api-model").addEventListener("input", render);
+$("api-speakers").addEventListener("change", render);
 $("diarize-base-url").addEventListener("input", render);
 $("diarize-api-model").addEventListener("input", render);
 // Trocar a precisão muda os arquivos exigidos: confere de novo.

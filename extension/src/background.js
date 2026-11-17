@@ -11,15 +11,17 @@
 import capture from "mw-capture";
 import { beginRecord, markStopped, markFailed, createRecordingState } from "./lib/session.js";
 import { serve, callTab, BACKGROUND, HEARTBEAT_PORT } from "./lib/bus.js";
-import { isMeetingUrl } from "./lib/meet.js";
+import { isMeetingUrl, meetingCode } from "./lib/meet.js";
 import { getSettings, onSettingsChanged } from "./lib/settings.js";
+import { appendCaptureEvent } from "./lib/db.js";
+import { createSilenceWatch } from "./lib/silence.js";
 
 // Backup do watchdog da Sessão: o setInterval dela morre com o service worker e
 // os heartbeats morrem com o content script. O alarm sobrevive aos dois.
 const WATCHDOG_ALARM = "meeting-watchdog";
 
 const rec = createRecordingState({
-  onMeetingEnded: () => autoStop("A reunião terminou"),
+  onMeetingEnded: () => autoStop("A reunião terminou", "watchdog: a aba ficou sem sinal de call ativa"),
 });
 
 // Estado que não é da Sessão: progresso do modelo, atalho atual, timers do ícone.
@@ -88,8 +90,8 @@ const meetMicByTab = new Map();
 // Abas onde o início automático já teve sua vez nesta reunião — por tentativa
 // feita OU porque o usuário parou a gravação na mão. Sem isto, parar a gravação
 // no meio de uma reunião faria a extensão começar tudo de novo no tick seguinte,
-// e não haveria como parar de gravar sem sair da call. Some com a aba, ou quando
-// ela navega pra outra reunião.
+// e não haveria como parar de gravar sem sair da call. Some com a aba, quando
+// ela navega pra outra reunião, ou quando o usuário sai da call.
 //
 // Espelhado em storage.session: só na memória, o SW ser suspenso no meio da
 // reunião apagaria o guard, o heartbeat seguinte viraria "primeira entrada na
@@ -113,6 +115,27 @@ function clearAutoStartDone(tabId) {
   if (autoStartDone.delete(tabId)) persistAutoStartDone();
 }
 
+// A reunião que cada aba mostra, pelo código. O Meet troca a URL da MESMA
+// reunião (/abc-defg-hij ↔ /meet/abc-defg-hij, query de entrada), e isso não é
+// navegação: só outro código, ou sair da reunião, conta como mudança. Espelhado
+// em storage.session pelo mesmo motivo do guard acima.
+const meetingByTab = new Map();
+const MEETING_BY_TAB_KEY = "meetingByTab";
+
+/** Registra a reunião da aba. Devolve false se é a mesma de antes. */
+function switchTabMeeting(tabId, code) {
+  if (meetingByTab.has(tabId) && meetingByTab.get(tabId) === code) return false;
+  meetingByTab.set(tabId, code);
+  chrome.storage.session.set({ [MEETING_BY_TAB_KEY]: [...meetingByTab] }).catch(() => {});
+  return true;
+}
+
+function forgetTabMeeting(tabId) {
+  if (meetingByTab.delete(tabId)) {
+    chrome.storage.session.set({ [MEETING_BY_TAB_KEY]: [...meetingByTab] }).catch(() => {});
+  }
+}
+
 // Entrar na call e a captura estar pronta não são o mesmo instante: o Meet ainda
 // está negociando o WebRTC quando o "estou na reunião" chega. Gravar cedo demais
 // pega o começo sem as vozes remotas (elas entram no mix quando aparecem, mas os
@@ -129,6 +152,9 @@ function restored() {
       if (rec.isRecording()) {
         startBadgeLoop();
         chrome.alarms.create(WATCHDOG_ALARM, { periodInMinutes: 1 });
+        // O background renasceu no meio da gravação. No Firefox a página segue
+        // gravando: a captura readota a sessão em vez de descartar os chunks.
+        capture.resume?.({ tabId: rec.tabId(), sessionId: rec.sessionId() });
       } else {
         // O texto do badge sobrevive ao restart do SW; os timers que o limpariam,
         // não. Sem isto, o "●" do aviso "pronto pra gravar" pode ficar preso.
@@ -144,15 +170,85 @@ function restored() {
         for (const tabId of savedDone || []) autoStartDone.add(tabId);
       } catch {}
       try {
+        const { [MEETING_BY_TAB_KEY]: savedMeetings } = await chrome.storage.session.get(MEETING_BY_TAB_KEY);
+        for (const [tabId, code] of savedMeetings || []) meetingByTab.set(tabId, code);
+      } catch {}
+      try {
         const commands = await chrome.commands.getAll();
         shortcut = commands.find((c) => c.name === "toggle-recording")?.shortcut || "";
       } catch {}
       try {
         ({ oneClickStart } = await getSettings());
       } catch {}
+      // O que o background anterior deixou pela metade (transcrição interrompida,
+      // gravação sem stop). Solto e um pouco depois: não atrasa nenhuma entrada.
+      if (capture.recover) setTimeout(runRecovery, RECOVER_DELAY_MS);
     })();
   }
   return restorePromise;
+}
+
+const RECOVER_DELAY_MS = 5000;
+
+// A gravação ativa é lida na hora de recuperar, não antes: uma gravação que
+// começou durante a espera não é órfã. Um início em andamento adia a vez.
+function runRecovery() {
+  if (startInFlight) {
+    setTimeout(runRecovery, RECOVER_DELAY_MS);
+    return;
+  }
+  const activeId = rec.isRecording() ? rec.sessionId() : null;
+  capture.recover(activeId).catch((e) => console.error("[meet-whisper] recuperação falhou:", e));
+}
+
+// === Gravação muda ===
+// As legendas dizem quem falou; o probe diz o nível do mic e do resto da
+// reunião. Os dois juntos acusam a gravação que perdeu uma fonte com a reunião
+// de pé (ver lib/silence.js). Mic sumido: religa o mic na hora, e avisa se não
+// voltar. Som da reunião sumido: avisa.
+const silence = createSilenceWatch();
+const SILENCE_RENOTIFY_MS = 10 * 60 * 1000;
+let silenceStreak = { mic: 0, remote: 0, all: 0 };
+let silenceNotifiedAt = { mic: 0, remote: 0, all: 0 };
+// Quantas checagens seguidas (uma a cada ~5 s) até avisar: absorve os segundos
+// de entrada na call e dá tempo ao religamento do mic.
+const SILENCE_NOTIFY_STREAK = 3;
+
+function resetSilenceWatch() {
+  silence.reset();
+  silenceStreak = { mic: 0, remote: 0, all: 0 };
+  silenceNotifiedAt = { mic: 0, remote: 0, all: 0 };
+}
+
+const SILENCE_TEXT = {
+  mic: ["Sua voz não está sendo gravada", "O Meet mostra você falando, mas o microfone não chega na gravação. Confira o microfone escolhido no Meet."],
+  remote: ["O som da reunião não está sendo gravado", "O Meet mostra gente falando, mas o som dos outros não chega na gravação."],
+  all: ["A gravação está sem som", "O Meet mostra gente falando, mas nada chega na gravação."],
+};
+
+async function onLevels(samples) {
+  await restored();
+  if (!rec.isRecording()) return;
+  silence.addLevels(samples);
+  const missing = silence.check();
+  const sid = rec.sessionId();
+  for (const kind of ["mic", "remote", "all"]) {
+    if (!missing[kind]) {
+      silenceStreak[kind] = 0;
+      continue;
+    }
+    silenceStreak[kind]++;
+    if (silenceStreak[kind] === 1) {
+      console.warn(`[meet-whisper] gravação muda (${kind}): legendas com fala e nível em silêncio`);
+      appendCaptureEvent(sid, { type: "silence", kind }).catch(() => {});
+      if (kind !== "remote") capture.rearmMic?.(rec.tabId());
+    }
+    if (silenceStreak[kind] >= SILENCE_NOTIFY_STREAK && Date.now() - silenceNotifiedAt[kind] > SILENCE_RENOTIFY_MS) {
+      silenceNotifiedAt[kind] = Date.now();
+      appendCaptureEvent(sid, { type: "silenceWarned", kind }).catch(() => {});
+      notify(...SILENCE_TEXT[kind]);
+    }
+  }
 }
 
 // Pré-aquece a captura + modelo Whisper assim que o user entra numa reunião,
@@ -196,6 +292,7 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
   const startedAt = Date.now();
   await beginRecord({ id, meetUrl, meetName: rec.meetingName(), startedAt });
   rec.begin({ sessionId: id, tabId, startedAt });
+  resetSilenceWatch();
 
   const meetMic = meetMicByTab.get(tabId) || null;
   console.log(`[meet-whisper] startRecording: sessão ${id}, chamando capture.start (meetMic=${JSON.stringify(meetMic)})`);
@@ -227,7 +324,7 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
   return { ok: true, sessionId: id };
 }
 
-async function stopRecording(reason = null) {
+async function stopRecording(reason = null, detail = null) {
   if (!rec.isRecording()) return { ok: false };
   const tabId = rec.tabId();
   const sid = rec.end();
@@ -239,7 +336,7 @@ async function stopRecording(reason = null) {
   stopBadgeLoop();
   chrome.alarms.clear(WATCHDOG_ALARM);
   await capture.stop(tabId);
-  await markStopped(sid, reason);
+  await markStopped(sid, reason, detail);
   callTab(tabId, "recordingStopped");
 
   // O .webm sai aqui, não no fim da transcrição: é neste ponto que o áudio está
@@ -260,9 +357,11 @@ async function stopRecording(reason = null) {
   return { ok: true, sessionId: sid };
 }
 
-async function autoStop(title) {
+// `detail` vai pra sessão (stopDetail): dois gatilhos podem mostrar o mesmo
+// título ao usuário, e depois é preciso saber qual deles parou a gravação.
+async function autoStop(title, detail = title) {
   notify(title, "A gravação foi encerrada.");
-  return stopRecording("auto").catch((e) => console.error("[meet-whisper] auto-stop failed:", e));
+  return stopRecording("auto", detail).catch((e) => console.error("[meet-whisper] auto-stop failed:", e));
 }
 
 // === Início automático ===
@@ -415,9 +514,28 @@ async function onCaptureLost() {
   if (rec.isRecording()) await autoStop("O som da aba parou de chegar");
 }
 
+// Sair da call também encerra o track do mic, um instante ANTES de a saída ser
+// detectada: avisar na hora mostrava "Microfone desconectado" no fim de toda
+// reunião. Espera um pouco e só avisa se a mesma gravação continua de pé.
+const MIC_LOST_GRACE_MS = 4000;
+
 async function onMicLost() {
   await restored();
-  if (rec.isRecording()) notify("Microfone desconectado", "A gravação continua, mas só com o som da reunião.");
+  if (!rec.isRecording()) return;
+  const sid = rec.sessionId();
+  await new Promise((r) => setTimeout(r, MIC_LOST_GRACE_MS));
+  if (!rec.isRecording() || rec.sessionId() !== sid) return;
+  appendCaptureEvent(rec.sessionId(), { type: "micLost" }).catch(() => {});
+  notify("Microfone desconectado", "A gravação continua com o som da reunião e volta a pegar sua voz quando o Meet usar um microfone de novo.");
+}
+
+// O probe passou a seguir outro track do Meet (device trocado, reconexão). Não é
+// erro, é o conserto acontecendo: só fica registrado na sessão.
+async function onMicSwitched(info = {}) {
+  await restored();
+  if (!rec.isRecording()) return;
+  console.log(`[meet-whisper] mic da gravação trocado: ${info.from ?? "?"} → ${info.label ?? "?"}`);
+  appendCaptureEvent(rec.sessionId(), { type: "micSwitched", label: info.label ?? null, from: info.from ?? null }).catch(() => {});
 }
 
 async function onChunkAck() {
@@ -440,7 +558,7 @@ function onTranscriptionFailed(error) {
   notify("A transcrição falhou", error ? `${error} — dá para tentar de novo pelo ícone da extensão.` : "Dá para tentar de novo pelo ícone da extensão.");
 }
 
-capture.init({ onCaptureLost, onMicLost, onChunkAck, onModelProgress, onTranscriptionDone, onTranscriptionFailed });
+capture.init({ onCaptureLost, onMicLost, onChunkAck, onLevels, onModelProgress, onTranscriptionDone, onTranscriptionFailed });
 
 // === Mensagens ===
 
@@ -478,7 +596,15 @@ serve(BACKGROUND, {
 
   meetingEnded: async (msg, sender) => {
     await restored();
-    if (rec.isRecordingTab(sender.tab?.id)) await autoStop("A reunião terminou");
+    const tabId = sender.tab?.id;
+    console.log(`[meet-whisper] saída da call na aba ${tabId}`);
+    if (rec.isRecordingTab(tabId)) await autoStop("A reunião terminou", `a aba saiu da call (${msg?.why || "botão de sair sumiu"})`);
+    // Saiu da call: entrar de novo (pela tela de fim ou reabrindo o link na
+    // mesma aba, que tem o mesmo código) é outra participação, e o início
+    // automático volta a valer.
+    rec.forgetTab(tabId);
+    clearAutoStartDone(tabId);
+    forgetTabMeeting(tabId);
   },
 
   // A captura viu tudo morrer por baixo (aba travou, MediaRecorder errou):
@@ -486,6 +612,7 @@ serve(BACKGROUND, {
   captureLost: () => onCaptureLost(),
 
   micLost: () => onMicLost(),
+  micSwitched: (msg) => onMicSwitched(msg),
 
   // O usuário (des)mutou na reunião: a gravação acompanha, silenciando ou
   // reativando o ramo do mic — o que os participantes ouvem é a referência.
@@ -503,6 +630,8 @@ serve(BACKGROUND, {
     const sessionId = rec.sessionId();
     if (!sessionId) return { ok: true };
     rec.applySpeakerEvents(msg.events);
+    silence.setSelf(msg.self);
+    silence.addSpeech(msg.events);
     return capture.appendSpeakers(sessionId, msg.events);
   },
 
@@ -522,7 +651,7 @@ serve(BACKGROUND, {
         url: msg.url,
         filename: msg.filename,
         saveAs: false,
-        conflictAction: "uniquify",
+        conflictAction: msg.replace ? "overwrite" : "uniquify",
       });
       await new Promise((resolve, reject) => {
         const listener = (delta) => {
@@ -581,7 +710,14 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(async () => {
     void chrome.runtime.lastError;
     await restored();
-    if (rec.isRecordingTab(tabId)) await autoStop("A aba do Meet parou de responder");
+    if (rec.isRecordingTab(tabId)) await autoStop("A aba do Meet parou de responder", "o content script da aba morreu (recarregou, navegou ou travou)");
+    // A página morreu (recarregar com F5 no meio da reunião, por exemplo): o que
+    // vier depois nesta aba é uma participação nova. Sem isto o início
+    // automático ficava "já usado" e a volta pra mesma call não gravava.
+    if (tabId != null) {
+      rec.forgetTab(tabId);
+      clearAutoStartDone(tabId);
+    }
   });
 });
 
@@ -634,15 +770,19 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   meetMicByTab.delete(tabId);
   clearAutoStartDone(tabId);
   popupBlankByTab.delete(tabId);
+  forgetTabMeeting(tabId);
   if (wasRecording) await autoStop("A aba do Meet foi fechada");
 });
 
 // Navegou pra fora da reunião (o Meet troca de URL ao sair da call em alguns
-// fluxos) → para na hora, sem esperar o watchdog.
+// fluxos) → para na hora, sem esperar o watchdog. A mesma reunião com outra URL
+// não conta: o Meet faz isso sozinho ao entrar na call.
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   if (!changeInfo.url) return;
   await restored();
-  const leftMeeting = rec.isRecordingTab(tabId) && !isMeetingUrl(changeInfo.url);
+  const code = meetingCode(changeInfo.url);
+  if (!switchTabMeeting(tabId, code)) return;
+  const leftMeeting = rec.isRecordingTab(tabId) && !code;
   rec.forgetTab(tabId);
   // Outra URL é outra reunião (ou o fim desta): o início automático volta a
   // valer nesta aba — é assim que a segunda call do dia grava sozinha também.

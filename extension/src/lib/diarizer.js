@@ -18,6 +18,11 @@ import { SORTFORMER_FILES, diarizerRuntime } from "./settings.js";
 if (typeof chrome !== "undefined" && chrome.runtime?.getURL) {
   ort.env.wasm.wasmPaths = chrome.runtime.getURL("dist/ort/");
   ort.env.wasm.numThreads = 1;
+} else if (typeof self !== "undefined" && /-extension:$/.test(self.location?.protocol || "")) {
+  // Dentro do worker (src/diarize-worker.js) não existe `chrome.runtime` no
+  // Firefox: o caminho sai do endereço do próprio script, que mora em dist/.
+  ort.env.wasm.wasmPaths = new URL("ort/", self.location.href).href;
+  ort.env.wasm.numThreads = 1;
 }
 
 // Cache próprio, separado do `transformers-cache`: limpar um não pode levar o outro.

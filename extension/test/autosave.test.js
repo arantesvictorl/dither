@@ -23,8 +23,8 @@ function harness(autoSave, { chunks = [new Blob(["audio"], { type: "audio/webm" 
   const saved = []; // { path, blob }
   return {
     saved,
-    saveFile: async (blob, path) => {
-      saved.push({ blob, path });
+    saveFile: async (blob, path, opts = {}) => {
+      saved.push({ blob, path, replace: Boolean(opts.replace) });
     },
     deps: {
       loadSettings: async () => ({ autoSave }),
@@ -126,4 +126,30 @@ test("loadSettings que falha vira no-op silencioso", async () => {
   } finally {
     console.error = origError;
   }
+});
+
+test("transcrição refeita sobrescreve o .txt da mesma sessão; a primeira não", async () => {
+  const cfg = { enabled: true, folder: "MeetWhisper", audio: true, transcript: true };
+  const first = harness(cfg);
+  assert.equal(await autoSaveTranscript(SESSION, TRANSCRIPT, first.saveFile, first.deps), true);
+  assert.equal(first.saved[0].replace, false);
+
+  const again = harness(cfg);
+  await autoSaveTranscript({ ...SESSION, transcriptSavedAt: 123 }, TRANSCRIPT, again.saveFile, again.deps);
+  assert.equal(again.saved[0].replace, true);
+
+  // Sessão transcrita antes de `transcriptSavedAt` existir: o `finishedAt` diz
+  // que ela já teve uma transcrição pronta (e, com o salvamento ligado, um .txt).
+  const old = harness(cfg);
+  await autoSaveTranscript({ ...SESSION, finishedAt: 456 }, TRANSCRIPT, old.saveFile, old.deps);
+  assert.equal(old.saved[0].replace, true);
+});
+
+test("falha ao escrever o .txt devolve false (e não estoura)", async () => {
+  const cfg = { enabled: true, folder: "MeetWhisper", audio: true, transcript: true };
+  const h = harness(cfg);
+  const failing = async () => {
+    throw new Error("disco cheio");
+  };
+  assert.equal(await autoSaveTranscript(SESSION, TRANSCRIPT, failing, h.deps), false);
 });

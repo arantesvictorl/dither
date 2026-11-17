@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isMeetingUrl, isInActiveCall, isOnEndScreen, meetingName, extractName, selfName, resolveCaptionSpeaker } from "../src/lib/meet.js";
+import { isMeetingUrl, meetingCode, isInActiveCall, isOnEndScreen, meetingName, extractName, selfName, resolveCaptionSpeaker } from "../src/lib/meet.js";
 
 // As funções do adapter recebem o documento, então um fixture mínimo basta —
 // nada de browser. Quando o Meet mudar o DOM, é aqui que se reproduz a quebra.
@@ -27,6 +27,21 @@ test("isMeetingUrl reconhece o código de reunião e recusa o resto do Meet", ()
   assert.equal(isMeetingUrl("https://meet.google.com/acf-fqam-dps?hs=1"), true);
   assert.equal(isMeetingUrl("https://meet.google.com/landing"), false);
   assert.equal(isMeetingUrl(undefined), false);
+});
+
+test("isMeetingUrl aceita o formato /meet/<código> que o Meet usa desde out/2026", () => {
+  assert.equal(isMeetingUrl("https://meet.google.com/meet/phg-nrwi-zvv"), true);
+  assert.equal(isMeetingUrl("https://meet.google.com/meet/phg-nrwi-zvv?authuser=0&hs=122&"), true);
+  assert.equal(isMeetingUrl("https://meet.google.com/meet/"), false);
+  assert.equal(isMeetingUrl("https://meet.google.com/home?authuser=1"), false);
+  assert.equal(isMeetingUrl("https://meet.google.com/acf-fqam-dpsx"), false);
+});
+
+test("meetingCode é o mesmo nas duas URLs da mesma reunião", () => {
+  assert.equal(meetingCode("https://meet.google.com/phg-nrwi-zvv?authuser=0&hs=122&ijlm="), "phg-nrwi-zvv");
+  assert.equal(meetingCode("https://meet.google.com/meet/PHG-nrwi-zvv?authuser=0"), "phg-nrwi-zvv");
+  assert.equal(meetingCode("https://meet.google.com/landing"), null);
+  assert.equal(meetingCode(undefined), null);
 });
 
 test("isInActiveCall depende do botão de sair, que só existe dentro da call", () => {

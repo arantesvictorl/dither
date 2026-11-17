@@ -79,6 +79,22 @@ export async function updateSession(id, patch) {
   return next;
 }
 
+// O diário da captura numa sessão: trocas de mic, alarmes de silêncio, retomadas.
+// Pouco volume (eventos raros) e limitado, porque mora no registro que o popup
+// lê inteiro. Serve pra responder depois "o que aconteceu nessa gravação?".
+const MAX_CAPTURE_EVENTS = 200;
+
+export async function appendCaptureEvent(id, event) {
+  const db = await openDB();
+  const t = tx(db, ["sessions"], "readwrite");
+  const store = t.objectStore("sessions");
+  const current = await asPromise(store.get(id));
+  if (!current) return null;
+  const events = [...(current.captureEvents || []), { ts: Date.now(), ...event }].slice(-MAX_CAPTURE_EVENTS);
+  await asPromise(store.put({ ...current, captureEvents: events }));
+  return events;
+}
+
 export async function getSession(id) {
   const db = await openDB();
   return asPromise(tx(db, ["sessions"]).objectStore("sessions").get(id));

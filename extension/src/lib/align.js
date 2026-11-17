@@ -147,6 +147,88 @@ export function voiceIntervals(voiceSegments, names) {
   return voiceSegments.map((s) => ({ start: s.start, end: s.end, speaker: names.get(s.voice) }));
 }
 
+// Fração de um turno que a legenda de uma pessoa precisa cobrir pra dar o nome
+// dela a ESSE turno, por cima do nome da voz.
+const TURN_NAME_SHARE = 0.5;
+
+/**
+ * Como `voiceIntervals`, mas cada TURNO (intervalo contínuo de uma voz) pode ter
+ * um nome próprio: o da legenda que cobre ao menos metade dele, com o atraso da
+ * legenda compensado. Sem legenda que cubra, fica o nome da voz.
+ *
+ * Por quê: o modelo junta pessoas diferentes numa voz só quando a reunião tem
+ * muita gente (o Nemotron segura bem até ~6). Com um nome por voz, todo turno da
+ * segunda pessoa sai com o nome da primeira. Medido contra as transcrições do
+ * Gemini (4 reuniões de nov/2026, ~30 mil palavras): na de 11 pessoas, 89,5% →
+ * 94,5% de palavras com o nome certo, sem piorar as outras.
+ */
+export function turnIntervals(voiceSegments, nameIntervals, { names, lagSec = 0 } = {}) {
+  const captions = groupBy(nameIntervals, (it) => it.speaker, (it) => [it.start - lagSec, it.end - lagSec]);
+  return voiceSegments.map((seg) => {
+    let best = null;
+    let bestSec = 0;
+    for (const [name, spans] of captions) {
+      const sec = overlapSec([[seg.start, seg.end]], spans);
+      if (sec > bestSec) {
+        best = name;
+        bestSec = sec;
+      }
+    }
+    const own = bestSec >= TURN_NAME_SHARE * (seg.end - seg.start) ? best : null;
+    return { start: seg.start, end: seg.end, speaker: own ?? names.get(seg.voice) };
+  });
+}
+
+// Palavra que cai num silêncio entre dois turnos (o modelo de diarização não
+// marcou voz ali) fica com o turno mais perto, até esta distância.
+const NEAREST_TURN_SEC = 2;
+
+// Quem fala no instante `t`: o intervalo que contém `t` (o que começou por
+// último, se houver mais de um) ou o mais perto, até NEAREST_TURN_SEC.
+function speakerNear(t, intervals) {
+  let inside = null;
+  let near = null;
+  let nearDist = NEAREST_TURN_SEC;
+  for (const it of intervals) {
+    if (it.start <= t && t <= it.end) {
+      if (!inside || it.start > inside.start) inside = it;
+    } else {
+      const d = t < it.start ? it.start - t : t - it.end;
+      if (d <= nearDist) {
+        near = it;
+        nearDist = d;
+      }
+    }
+  }
+  return (inside || near)?.speaker ?? null;
+}
+
+/**
+ * Parte um trecho com horário por palavra onde quem fala muda: cada palavra fica
+ * com quem a diarização diz que estava falando, e palavras seguidas da mesma
+ * pessoa formam um trecho. Devolve null quando não há como (sem palavras, ou
+ * nenhuma palavra perto de uma voz) — aí vale um nome por trecho.
+ */
+function splitByWords(seg, intervals) {
+  if (!Array.isArray(seg.words) || seg.words.length === 0) return null;
+  const who = seg.words.map((w) => speakerNear((w.start + w.end) / 2, intervals));
+  if (who.every((x) => x == null)) return null;
+  // Palavra sem voz por perto herda da vizinha dentro do mesmo trecho.
+  for (let i = 0; i < who.length; i++) if (who[i] == null) who[i] = who[i - 1] ?? null;
+  for (let i = who.length - 1; i >= 0; i--) if (who[i] == null) who[i] = who[i + 1];
+  const out = [];
+  seg.words.forEach((w, i) => {
+    const last = out[out.length - 1];
+    if (last && last.speakers[0] === who[i]) {
+      last.end = w.end;
+      last.parts.push(w.text);
+    } else {
+      out.push({ start: w.start, end: w.end, parts: [w.text], speakers: [who[i]] });
+    }
+  });
+  return out.map(({ parts, ...rest }) => ({ ...rest, text: parts.join(" ").replace(/\s+/g, " ").trim() }));
+}
+
 const SECONDARY_SPEAKER_MIN_RATIO = 0.2;
 
 // As vozes que falam no trecho, da que mais fala pra que menos. Vozes
@@ -247,8 +329,12 @@ function dedupNearby(segments, { windowSec = STRIDE_SEC, threshold = DUP_MIN_RAT
       out.push({ ...seg });
       continue;
     }
-    // Fica a decodificação mais completa; o intervalo cobre as duas.
-    if (words(seg.text).length > words(dup.text).length) dup.text = seg.text;
+    // Fica a decodificação mais completa (com as palavras dela); o intervalo cobre as duas.
+    if (words(seg.text).length > words(dup.text).length) {
+      dup.text = seg.text;
+      if (seg.words) dup.words = seg.words;
+      else delete dup.words;
+    }
     dup.start = Math.min(dup.start, seg.start);
     dup.end = Math.max(dup.end, seg.end);
   }
@@ -256,8 +342,18 @@ function dedupNearby(segments, { windowSec = STRIDE_SEC, threshold = DUP_MIN_RAT
 }
 
 // `intervals`, quando vem, substitui as Falas das legendas: é por onde entram as
-// vozes do modelo de diarização (já nomeadas por `nameVoices`).
-export function attachSpeakers(transcript, speakerEvents, sessionStartMs, { durationSec = null, intervals = null } = {}) {
+// vozes do modelo de diarização (já nomeadas por `turnIntervals`).
+//
+// Cada trecho sai com UM nome. A versão anterior listava todo mundo que se
+// sobrepunha ao trecho ("Ana + Bruno + Carlos"), e o benchmark contra o Gemini
+// mostrou que listar é pior do que escolher: 87,5% → 94,7% de palavras com o nome
+// certo só por ficar com o principal.
+//
+// `perWord`: os intervalos vêm de uma diarização (tempo preciso) e os trechos têm
+// horário por palavra → o trecho é partido onde quem fala muda (97,5% no mesmo
+// benchmark). Com intervalos só das legendas, não: o horário delas é grosseiro
+// demais pra decidir palavra a palavra (70–84%).
+export function attachSpeakers(transcript, speakerEvents, sessionStartMs, { durationSec = null, intervals = null, perWord = false } = {}) {
   intervals ??= buildIntervals(speakerEvents, sessionStartMs);
 
   // O Whisper entrega o último trecho com `timestamp: [start, null]` quando não
@@ -269,7 +365,9 @@ export function attachSpeakers(transcript, speakerEvents, sessionStartMs, { dura
       const [rawStart, rawEnd] = c.timestamp || [0, 0];
       const start = rawStart ?? 0;
       const end = rawEnd ?? chunks[i + 1]?.timestamp?.[0] ?? durationSec ?? start;
-      return { start, end: Math.max(start, end), text: (c.text || "").trim() };
+      const seg = { start, end: Math.max(start, end), text: (c.text || "").trim() };
+      if (Array.isArray(c.words) && c.words.length) seg.words = c.words;
+      return seg;
     })
     .filter((s) => s.text.length > 0)
     // Nas bordas de janela o Whisper entrega os trechos fora de ordem. Ordenar não
@@ -282,7 +380,10 @@ export function attachSpeakers(transcript, speakerEvents, sessionStartMs, { dura
   // mais curto.
   const segments = dedupNearby(raw)
     .sort((a, b) => a.start - b.start) // a fusão pode ter puxado um `start` pra trás
-    .map((s) => ({ ...s, speakers: assignSpeakers(s.start, s.end, intervals) }));
+    .flatMap(({ words: segWords, ...s }) => {
+      const parts = perWord ? splitByWords({ ...s, words: segWords }, intervals) : null;
+      return parts ?? [{ ...s, speakers: assignSpeakers(s.start, s.end, intervals).slice(0, 1) }];
+    });
 
   const cleanText = segments.map((s) => s.text).join(" ");
   return { text: cleanText || transcript.text, segments };

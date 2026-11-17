@@ -5,6 +5,7 @@ import { STATUS } from "./lib/session.js";
 import { initThemeToggle } from "./lib/theme.js";
 import { listMics, permissionState, ensurePermission } from "./lib/mic.js";
 import { call, BACKGROUND } from "./lib/bus.js";
+import { meetingCode } from "./lib/meet.js";
 import { API, getSettings, onSettingsChanged, resolveApi, isUsable, problemsWith, sendsAudioOut, downloadPath } from "./lib/settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -280,8 +281,7 @@ async function refresh() {
 }
 
 function meetCode(url) {
-  const m = /meet\.google\.com\/([a-z0-9-]+)/i.exec(url || "");
-  return m ? m[1] : "—";
+  return meetingCode(url) || "—";
 }
 
 // O selo diz uma coisa só: o áudio sai ou não sai deste computador. É sobre o
@@ -454,6 +454,11 @@ function renderSessions(sessions) {
     if (s.status === STATUS.STOPPED || s.status === STATUS.FAILED) {
       actions.push(`<a data-sid="${s.id}" data-action="transcribe">Transcrever</a>`);
     }
+    // Pronta = dá pra refazer (depois de trocar modelo, API ou a forma de dizer
+    // quem falou). Pede confirmação: substitui a transcrição e, numa API, custa.
+    if (s.status === STATUS.DONE) {
+      actions.push(`<a data-sid="${s.id}" data-action="retranscribe" title="Refaz a transcrição e substitui a atual">Transcrever de novo</a>`);
+    }
     actions.push(`<a data-sid="${s.id}" data-action="download-audio" title="Baixar o áudio">Áudio</a>`);
     actions.push(`<a class="danger" data-sid="${s.id}" data-action="delete">Apagar</a>`);
 
@@ -498,7 +503,8 @@ function statusBadge(s) {
 async function handleAction(action, sid) {
   if (action === "view") {
     chrome.tabs.create({ url: chrome.runtime.getURL(`viewer.html?sid=${encodeURIComponent(sid)}`) });
-  } else if (action === "transcribe") {
+  } else if (action === "transcribe" || action === "retranscribe") {
+    if (action === "retranscribe" && !confirm("Transcrever de novo substitui a transcrição atual desta reunião. Continuar?")) return;
     const blobs = await getChunkBlobs(sid);
     if (!blobs.length) {
       alert("Sem áudio gravado para transcrever.");

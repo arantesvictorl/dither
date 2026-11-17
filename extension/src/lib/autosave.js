@@ -41,17 +41,26 @@ export async function autoSaveAudio(session, saveFile, deps = {}) {
   await save(saveFile, blob, cfg, filenameFor(session, "webm"));
 }
 
-/** A transcrição, quando o motor termina (automático ou pedido à mão). */
+/**
+ * A transcrição, quando o motor termina (automático ou pedido à mão). Devolve
+ * true se o arquivo foi escrito.
+ *
+ * Uma sessão que já foi transcrita antes (`transcriptSavedAt`, ou `finishedAt`
+ * nas sessões anteriores a esse campo) e é transcrita de novo SOBRESCREVE o
+ * arquivo: é a mesma reunião, e "nome (1).txt" ao lado do antigo só confunde. O
+ * primeiro salvamento não sobrescreve nada — outra sessão começada no mesmo
+ * minuto, com o mesmo título, teria o mesmo nome.
+ */
 export async function autoSaveTranscript(session, transcript, saveFile, deps = {}) {
   const { loadSettings = getSettings } = deps;
   const cfg = await config(saveFile, session, loadSettings);
-  if (!cfg?.transcript) return;
+  if (!cfg?.transcript) return false;
 
   // `formatTranscript` lê `session.transcript` — que na sessão salva não mora
   // mais (mudou pra store própria na v2 do banco), então vem por parâmetro.
   const text = formatTranscript({ ...session, transcript });
   const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
-  await save(saveFile, blob, cfg, filenameFor(session, "txt"));
+  return save(saveFile, blob, cfg, filenameFor(session, "txt"), { replace: Boolean(session.transcriptSavedAt || session.finishedAt) });
 }
 
 async function config(saveFile, session, loadSettings) {
@@ -65,13 +74,15 @@ async function config(saveFile, session, loadSettings) {
   }
 }
 
-async function save(saveFile, blob, cfg, filename) {
+async function save(saveFile, blob, cfg, filename, opts = {}) {
   const path = downloadPath(cfg.folder, filename);
   try {
-    await saveFile(blob, path);
-    console.log(`[meet-whisper] auto-save: ${path}`);
+    await saveFile(blob, path, opts);
+    console.log(`[meet-whisper] auto-save: ${path}${opts.replace ? " (substituindo)" : ""}`);
+    return true;
   } catch (err) {
     console.error(`[meet-whisper] auto-save: falhou ao salvar ${path}:`, err);
+    return false;
   }
 }
 
