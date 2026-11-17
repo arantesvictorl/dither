@@ -259,9 +259,9 @@
         </span>
         <div class="brand-text">
           <div class="brand-name">Meet Whisper</div>
-          <div class="brand-sub" id="brand-sub">TRANSCRIÇÃO LOCAL</div>
+          <div class="brand-sub">PARA GOOGLE MEET</div>
         </div>
-        <span class="badge-cloud" id="engine-badge">● NO-CLOUD</span>
+        <span class="badge-cloud" id="engine-badge">● LOCAL</span>
         <button id="settings-btn" class="theme-btn" type="button" title="Configurações" aria-label="Configurações">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3" />
@@ -274,7 +274,7 @@
       <div class="hero no-meet" id="hero">
         <div class="status-line">
           <span class="dot"></span>
-          <span id="status-text">Sem reunião ativa</span>
+          <span id="status-text">Sem reunião</span>
           <span class="meet-code" id="meet-code">—</span>
         </div>
         <div class="hero-desc" id="meeting-url"></div>
@@ -300,7 +300,7 @@
         <div class="hint" id="hint"></div>
 
         <div class="speakers" id="speakers-block">
-          <div class="speakers-label">PARTICIPANTES DETECTADOS</div>
+          <div class="speakers-label">QUEM JÁ FALOU</div>
           <div class="speakers-list" id="speakers-list"></div>
         </div>
       </div>
@@ -309,12 +309,12 @@
         <label class="mic-toggle-row">
           <input type="checkbox" id="mic-toggle" checked />
           <span class="switch" aria-hidden="true"><span class="knob"></span></span>
-          <span class="mic-label">Capturar meu microfone</span>
+          <span class="mic-label">Gravar minha voz também</span>
         </label>
         <div class="mic-body">
           <div class="mic-device-row">
             <select id="mic-select" hidden></select>
-            <button id="mic-allow" hidden>Permitir acesso ao microfone</button>
+            <button id="mic-allow" hidden>Permitir o microfone</button>
           </div>
           <span class="mic-hint" id="mic-hint"></span>
         </div>
@@ -322,18 +322,18 @@
 
       <div class="stats">
         <div class="stat-card">
-          <div class="stat-label" id="model-label">MODELO WHISPER</div>
+          <div class="stat-label" id="model-label">TRANSCRIÇÃO</div>
           <div class="stat-bar"><span id="model-bar"></span></div>
-          <div class="stat-model-row"><span id="model-text">não carregado</span></div>
+          <div class="stat-model-row"><span id="model-text">—</span></div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">ÚLTIMO CHUNK</div>
+          <div class="stat-label">ÁUDIO SALVO</div>
           <div class="stat-chunk"><span class="chunk-val" id="ack-text">—</span></div>
         </div>
       </div>
 
       <div class="sessions-head">
-        <span class="title">SESSÕES ANTERIORES</span>
+        <span class="title">GRAVAÇÕES</span>
         <span class="right">
           <span class="count" id="sessions-count"></span>
           <button id="clear-all" class="clear-all" disabled>Apagar tudo</button>

@@ -5,7 +5,7 @@ import { STATUS } from "./lib/session.js";
 import { initThemeToggle } from "./lib/theme.js";
 import { listMics, permissionState, ensurePermission } from "./lib/mic.js";
 import { call, BACKGROUND } from "./lib/bus.js";
-import { API, getSettings, onSettingsChanged, resolveApi, isUsable, downloadPath } from "./lib/settings.js";
+import { API, getSettings, onSettingsChanged, resolveApi, isUsable, problemsWith, sendsAudioOut, downloadPath } from "./lib/settings.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -93,7 +93,7 @@ async function refreshMicDevices() {
   // abre o mesmo mic que o Meet transmite (e cai no fallback seguro sem ele).
   const auto = document.createElement("option");
   auto.value = "";
-  auto.textContent = "Mesmo microfone do Meet (automático)";
+  auto.textContent = "O mesmo do Meet";
   micSelect.appendChild(auto);
   for (const d of devices) {
     const opt = document.createElement("option");
@@ -114,13 +114,13 @@ function setMicHint(text, warn = false) {
 function showMicPermissionHelp(error) {
   if (error === "blocked") {
     micHint.classList.remove("warn");
-    micHint.innerHTML = `Microfone bloqueado — <a href="#" id="open-mic-settings">abrir configurações</a>`;
+    micHint.innerHTML = `O microfone está bloqueado para a extensão. <a href="#" id="open-mic-settings">Liberar</a>`;
     document.getElementById("open-mic-settings")?.addEventListener("click", (ev) => {
       ev.preventDefault();
       openMicSettings();
     });
   } else {
-    setMicHint(`Microfone: ${error}`);
+    setMicHint(`Não deu para abrir o microfone (${error}).`);
   }
 }
 
@@ -133,7 +133,7 @@ async function onClearAll() {
     return;
   }
   const total = sessions.length;
-  if (!confirm(`Apagar ${total} ${total === 1 ? "sessão" : "sessões"} (áudio + transcrição)? Não dá pra desfazer.`)) return;
+  if (!confirm(`Apagar ${total === 1 ? "a gravação" : `as ${total} gravações`}, com áudio e transcrição? Não tem como desfazer.`)) return;
   await deleteAllSessions();
   refresh();
 }
@@ -153,14 +153,14 @@ async function onAction() {
   const status = await call(BACKGROUND, "status");
   if (status?.recording) {
     btn.disabled = true;
-    btn.textContent = "Parando...";
+    btn.textContent = "Parando…";
     await call(BACKGROUND, "stop");
     setTimeout(refresh, 200);
     return;
   }
   const tab = await call(BACKGROUND, "findMeetTab");
   if (!tab) {
-    hint.textContent = "Abra uma reunião do Meet antes.";
+    hint.textContent = "Entre numa reunião do Meet primeiro.";
     return;
   }
   const captureMic = micToggle.checked;
@@ -170,7 +170,7 @@ async function onAction() {
   // offscreen). No Firefox o mic vem de dentro da página do Meet — pedir gUM
   // aqui só falharia (popup não ancora o prompt) e abortaria o start à toa.
   if (captureMic && MW_BROWSER !== "firefox") {
-    btn.textContent = "Autorizando mic...";
+    btn.textContent = "Pedindo o microfone…";
     const mic = await ensurePermission();
     if (!mic.ok) {
       // O Chrome não ancora o balão de permissão num popup de extensão: o gUM
@@ -186,12 +186,12 @@ async function onAction() {
     if (micSelect.hidden) await refreshMicDevices();
     micDeviceId = micSelect.value || null; // vazio = automático (mesmo mic do Meet)
   }
-  btn.textContent = "Iniciando...";
+  btn.textContent = "Começando…";
   console.log(`[meet-whisper] popup: start → tab ${tab.id} (captureMic=${captureMic}, micDeviceId=${micDeviceId})`);
   const res = await call(BACKGROUND, "start", { tabId: tab.id, meetUrl: tab.url, captureMic, micDeviceId });
   console.log("[meet-whisper] popup: resposta do start:", JSON.stringify(res));
   if (!res?.ok) {
-    hint.textContent = `Erro: ${res?.error || "desconhecido"}`;
+    hint.textContent = res?.error ? `Não deu para começar: ${res.error}` : "Não deu para começar a gravação. Tente de novo.";
     btn.disabled = false;
     btn.textContent = "Iniciar gravação";
     return;
@@ -215,29 +215,29 @@ async function refresh() {
     hero.classList.add("recording");
     statusText.textContent = "Gravando";
     meetCodeEl.textContent = tab ? meetCode(tab.url) : "—";
-    desc.textContent = tab ? shortenUrl(tab.url) : "Aba do Meet não está mais ativa.";
+    desc.textContent = tab ? shortenUrl(tab.url) : "A aba do Meet foi fechada.";
     timerEl.textContent = fmtHMS(Math.floor((Date.now() - status.startedAt) / 1000));
     btn.disabled = false;
     btn.textContent = "Parar gravação";
     btn.classList.add("stop");
-    hint.textContent = shortcutHint ? `Atalho ${shortcutHint} para parar` : "";
+    hint.textContent = shortcutHint ? `Ou aperte ${shortcutHint}` : "";
     renderSpeakers(status);
   } else {
     btn.classList.remove("stop");
     timerEl.textContent = "";
     if (tab) {
       hero.classList.add("idle");
-      statusText.textContent = "Pronto";
+      statusText.textContent = "Na reunião";
       meetCodeEl.textContent = meetCode(tab.url);
       desc.textContent = "";
       btn.disabled = false;
       btn.textContent = "Iniciar gravação";
-      hint.textContent = shortcutHint ? `Atalho ${shortcutHint}` : "";
+      hint.textContent = shortcutHint ? `Ou aperte ${shortcutHint}` : "";
     } else {
       hero.classList.add("no-meet");
       statusText.textContent = "Sem reunião";
       meetCodeEl.textContent = "—";
-      desc.textContent = "Abra uma reunião do Meet.";
+      desc.textContent = "Entre numa reunião do Meet para gravar.";
       btn.disabled = true;
       btn.textContent = "Iniciar gravação";
       hint.textContent = "";
@@ -246,7 +246,7 @@ async function refresh() {
   }
 
   $("ack-text").innerHTML = status?.lastAck
-    ? `${Math.floor((Date.now() - status.lastAck) / 1000)}s <span style="font-size:11px;color:var(--text-3);font-family:var(--font-mono)">atrás</span>`
+    ? `<span style="font-size:11px;color:var(--text-3);font-family:var(--font-mono)">há</span> ${Math.floor((Date.now() - status.lastAck) / 1000)}s`
     : "—";
 
   renderEngine();
@@ -254,8 +254,9 @@ async function refresh() {
 
   // A gravação funciona sem a API configurada — quem quebra é a transcrição, lá
   // na frente, quando o áudio já foi capturado. Avisar antes é mais barato.
-  if (settings?.engine === API && !isUsable(settings) && !status?.recording) {
-    hint.innerHTML = `API não configurada — <a href="#" id="open-settings">abrir configurações</a>`;
+  if (settings && !isUsable(settings) && !status?.recording) {
+    const [problem] = problemsWith(settings);
+    hint.innerHTML = `${escapeHtml(problem)} — <a href="#" id="open-settings">abrir configurações</a>`;
     $("open-settings").addEventListener("click", (ev) => {
       ev.preventDefault();
       chrome.runtime.openOptionsPage();
@@ -269,7 +270,7 @@ async function refresh() {
     renderSessions(sessions);
   }
   $("sessions-count").textContent = sessions.length
-    ? `${sessions.length} ${sessions.length === 1 ? "GRAVADA" : "GRAVADAS"}`
+    ? ""
     : "";
 
   const clearBtn = $("clear-all");
@@ -283,64 +284,74 @@ function meetCode(url) {
   return m ? m[1] : "—";
 }
 
-// O selo da marca e o card do motor. Enquanto a transcrição for local o popup
-// estampa NO-CLOUD; se o usuário apontou pra uma API, ele passa a dizer isso.
+// O selo diz uma coisa só: o áudio sai ou não sai deste computador. É sobre o
+// ÁUDIO, não sobre o motor — diarizar numa API também o manda pra fora, mesmo
+// com a transcrição local.
 function renderEngine() {
   const badge = $("engine-badge");
-  const label = $("model-label");
   const usingApi = settings?.engine === API;
+  const leaves = settings ? sendsAudioOut(settings) : false;
 
-  badge.classList.toggle("cloud", usingApi);
-  badge.textContent = usingApi ? "● VIA API" : "● NO-CLOUD";
-  badge.title = usingApi
-    ? "O áudio é enviado para a API configurada."
+  badge.classList.toggle("cloud", leaves);
+  badge.textContent = leaves ? "● API" : "● LOCAL";
+  badge.title = leaves
+    ? usingApi
+      ? "O áudio vai para a API de transcrição que você configurou."
+      : "O áudio vai para a API que separa as vozes."
     : "O áudio não sai deste computador.";
-  label.textContent = usingApi ? "MOTOR — API" : "MOTOR — LOCAL";
-  $("brand-sub").textContent = usingApi ? "TRANSCRIÇÃO VIA API" : "TRANSCRIÇÃO LOCAL";
+}
+
+// "onnx-community/whisper-large-v3-turbo" → "whisper-large-v3-turbo": o card é
+// estreito, e a organização não ajuda ninguém a reconhecer o modelo.
+const shortModel = (id) => String(id || "").split("/").pop();
+
+function setModel(text, pct, color) {
+  $("model-text").textContent = text;
+  $("model-bar").style.width = `${pct}%`;
+  $("model-bar").style.background = color;
 }
 
 function renderModel(p) {
-  const textEl = $("model-text");
-  const bar = $("model-bar");
+  // O modelo de vozes roda depois da transcrição, nos dois motores — então o
+  // progresso dele passa na frente de tudo.
+  if (p?.what === "diarizer") {
+    const pct = Math.round(p.progress || 0);
+    setModel(p.status === "download" ? `baixando vozes ${pct}%` : `separando vozes ${pct}%`, pct, "var(--accent)");
+    return;
+  }
 
   // Numa API não há modelo pra baixar: ou está configurada, ou falta terminar.
   // O progresso, quando existe, é o envio dos pedaços de áudio.
   if (settings?.engine === API) {
     if (p?.status === "upload") {
-      const pct = Math.round(p.progress || 0);
-      textEl.textContent = `enviando ${p.part}/${p.total}`;
-      bar.style.width = `${pct}%`;
-      bar.style.background = "var(--accent)";
+      setModel(`enviando ${p.part} de ${p.total}`, Math.round(p.progress || 0), "var(--accent)");
       return;
     }
-    const api = resolveApi(settings);
     const ready = isUsable(settings);
-    textEl.textContent = ready ? api.model : "falta configurar";
-    bar.style.width = ready ? "100%" : "0%";
-    bar.style.background = ready ? "var(--ok)" : "var(--warn)";
+    setModel(ready ? resolveApi(settings).model : "falta configurar", ready ? 100 : 0, ready ? "var(--ok)" : "var(--warn)");
     return;
   }
 
+  // Sem progresso não quer dizer "não baixado": o modelo pode estar no cache e
+  // só não ter sido aberto ainda. O nome dele é a informação honesta.
+  const name = shortModel(settings?.local?.model) || "—";
   if (!p) {
-    textEl.textContent = "não carregado";
-    bar.style.width = "0%";
-    bar.style.background = "var(--text-3)";
-    return;
-  }
-  if (p.status === "ready" || p.status === "done") {
-    textEl.textContent = "pronto";
-    bar.style.width = "100%";
-    bar.style.background = "var(--accent)";
+    setModel(name, 0, "var(--text-3)");
+  } else if (p.status === "ready" || p.status === "done") {
+    setModel(name, 100, "var(--accent)");
   } else if (p.status === "progress" || p.status === "download") {
     const pct = Math.round(p.progress || 0);
-    textEl.textContent = `${p.status === "download" ? "baixando" : "carregando"} ${pct}%`;
-    bar.style.width = `${pct}%`;
-    bar.style.background = "var(--accent)";
+    setModel(`${p.status === "download" ? "baixando" : "carregando"} ${pct}%`, pct, "var(--accent)");
   } else {
-    textEl.textContent = p.status || "preparando";
-    bar.style.width = "8%";
-    bar.style.background = "var(--warn)";
+    setModel("preparando…", 8, "var(--warn)");
   }
+}
+
+const fmtNum = (n, digits) => n.toLocaleString("pt-BR", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+
+function fmtBytes(bytes) {
+  const mb = bytes / 1024 / 1024;
+  return mb >= 1024 ? `${fmtNum(mb / 1024, 1)} GB` : `${fmtNum(mb, mb < 10 ? 1 : 0)} MB`;
 }
 
 function renderStorage(storage) {
@@ -350,12 +361,9 @@ function renderStorage(storage) {
     return;
   }
   block.style.display = "";
-  const usedMb = storage.usage / 1024 / 1024;
-  const quotaGb = storage.quota / 1024 / 1024 / 1024;
   const pct = Math.min(100, (storage.usage / storage.quota) * 100);
   $("storage-bar-fill").style.width = `${Math.max(pct, storage.usage > 0 ? 2 : 0)}%`;
-  const usedTxt = usedMb >= 1024 ? `${(usedMb / 1024).toFixed(2)} GB` : `${usedMb.toFixed(1)} MB`;
-  $("storage-info").textContent = `${usedTxt} de ${quotaGb.toFixed(1)} GB usados`;
+  $("storage-info").textContent = `${fmtBytes(storage.usage)} de ${fmtBytes(storage.quota)} usados no navegador`;
 }
 
 function shortenUrl(url) {
@@ -377,7 +385,7 @@ function renderSpeakers(status) {
   const known = status.knownSpeakers || [];
   const active = new Set(status.activeSpeakers || []);
   if (known.length === 0) {
-    list.innerHTML = `<span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3)">aguardando…</span>`;
+    list.innerHTML = `<span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3)">ninguém falou ainda</span>`;
     return;
   }
   // Ordena por: ativo primeiro, depois por última fala mais recente
@@ -415,7 +423,7 @@ function renderSessions(sessions) {
   const container = $("sessions");
   container.innerHTML = "";
   if (sessions.length === 0) {
-    container.innerHTML = `<div class="empty-state">nenhuma sessão ainda</div>`;
+    container.innerHTML = `<div class="empty-state">Nenhuma gravação ainda.</div>`;
     return;
   }
   for (const s of sessions.slice(0, 10)) {
@@ -431,23 +439,22 @@ function renderSessions(sessions) {
     const title = s.meetName || `${dateLabel}, ${timeLabel}`;
 
     const metrics = [dur];
-    if (pax != null) metrics.push(`${pax} pax`);
+    if (pax) metrics.push(`${pax} ${pax === 1 ? "pessoa" : "pessoas"}`);
 
     const subParts = [];
     if (s.meetName) subParts.push(`${dateLabel}, ${timeLabel}`);
-    if (segs) subParts.push(`${segs} ${segs === 1 ? "trecho" : "trechos"}`);
 
     const actions = [];
     if (s.status === STATUS.DONE) {
       actions.push(`<a class="view" data-sid="${s.id}" data-action="view">Ver</a>`);
-      actions.push(`<a data-sid="${s.id}" data-action="download-txt">.txt</a>`);
+      actions.push(`<a data-sid="${s.id}" data-action="download-txt" title="Baixar a transcrição">.txt</a>`);
     }
     // Parada = auto-transcrição desligada (ou o navegador fechou no meio);
     // falhou = dá pra tentar de novo, útil depois de trocar modelo ou API.
     if (s.status === STATUS.STOPPED || s.status === STATUS.FAILED) {
       actions.push(`<a data-sid="${s.id}" data-action="transcribe">Transcrever</a>`);
     }
-    actions.push(`<a data-sid="${s.id}" data-action="download-audio">Áudio</a>`);
+    actions.push(`<a data-sid="${s.id}" data-action="download-audio" title="Baixar o áudio">Áudio</a>`);
     actions.push(`<a class="danger" data-sid="${s.id}" data-action="delete">Apagar</a>`);
 
     const div = document.createElement("div");
@@ -478,12 +485,14 @@ function statusBadge(s) {
     [STATUS.DONE]: ["badge-done", "● Pronta"],
     [STATUS.RECORDING]: ["badge-recording", "● Gravando"],
     [STATUS.TRANSCRIBING]: ["badge-transcribing", "Transcrevendo"],
-    [STATUS.STOPPED]: ["badge-stopped", "Parada"],
+    [STATUS.STOPPED]: ["badge-stopped", "Sem transcrição"],
     [STATUS.FAILED]: ["badge-failed", "Falhou"],
   };
   const [cls, label] = map[s.status] || ["badge-stopped", s.status || "—"];
-  const suffix = s.status === STATUS.FAILED && s.error ? `: ${s.error.slice(0, 22)}` : "";
-  return `<span class="badge ${cls}">${escapeHtml((label + suffix).toUpperCase())}</span>`;
+  // O erro inteiro vai no title: cortado dentro do selo, ele empurrava as ações
+  // pra fora do cartão e não dizia nada útil.
+  const tip = s.status === STATUS.FAILED && s.error ? ` title="${escapeHtml(s.error)}"` : "";
+  return `<span class="badge ${cls}"${tip}>${escapeHtml(label.toUpperCase())}</span>`;
 }
 
 async function handleAction(action, sid) {
@@ -497,7 +506,7 @@ async function handleAction(action, sid) {
     }
     const res = await call(BACKGROUND, "transcribe", { id: sid });
     if (!res?.ok) {
-      alert(`Não deu pra transcrever: ${res?.error || "erro desconhecido"}`);
+      alert(res?.error ? `Não deu para transcrever: ${res.error}` : "Não deu para transcrever. Tente de novo.");
       return;
     }
     refresh(); // a sessão vira "Transcrevendo" e o refresh periódico acompanha

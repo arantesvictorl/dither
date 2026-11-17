@@ -76,12 +76,12 @@ export function formatTranscript(session) {
   const t = session.transcript;
   const segments = t.segments || [];
   const header =
-    `Reunião: ${session.meetName || session.meetUrl || "?"}\n` +
+    `Reunião: ${session.meetName || session.meetUrl || "sem nome"}\n` +
     `Início: ${new Date(session.startedAt).toLocaleString("pt-BR")}\n` +
-    `Duração: ${Math.round((session.audioDurationSec || 0) / 60)}m\n\n`;
+    `Duração: ${Math.round((session.audioDurationSec || 0) / 60)} min\n\n`;
   const speakers = resolveSpeakers(segments);
   const lines = segments.map((s, i) => {
-    const speaker = speakers[i].join(" + ") || "?";
+    const speaker = speakers[i].join(" + ") || "Não identificado";
     return `[${fmtClock(s.start)}–${fmtClock(s.end)}] ${speaker}: ${s.text}`;
   });
   return header + lines.join("\n");

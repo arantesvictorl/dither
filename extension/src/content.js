@@ -236,8 +236,8 @@ function start() {
 
     const text = document.createElement("span");
     text.textContent = customText || (shortcut
-      ? `Meet Whisper: clique no ícone da extensão ou ${shortcut} pra gravar`
-      : "Meet Whisper: clique no ícone da extensão pra gravar");
+      ? `Meet Whisper: para gravar esta reunião, clique no ícone da extensão ou use ${shortcut}.`
+      : "Meet Whisper: para gravar esta reunião, clique no ícone da extensão.");
 
     const close = document.createElement("button");
     close.textContent = "✕";
