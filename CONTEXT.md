@@ -289,7 +289,8 @@ track uma vez, no começo, e ficava presa nele. Em 09/11/2026 a reunião inteira
 saiu sem a voz de quem gravava (16 min de fala), enquanto o Meet seguia
 transmitindo. O mudo vem no próprio track: desabilitado pelo Meet, ele soa como
 silêncio. Sem track de envio no começo, cai num `getUserMedia` próprio e troca
-pro track do Meet assim que ele aparecer.
+pro track do Meet assim que ele aparecer. Um track que segue vivo mas que o Meet parou de
+transmitir sai do ramo: a gravação não pega o que a reunião não ouve.
 
 ## Seam
 

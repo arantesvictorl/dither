@@ -21,6 +21,28 @@ const portsByTab = new Map();
 let activeTabId = null;
 let activeSessionId = null;
 
+// Chunks que chegam antes de o background saber qual sessão está gravando: a
+// event page renasceu, a ponte reconectou e reenviou a fila enquanto o
+// background ainda lia o storage. Descartá-los deixaria buraco no áudio: a ponte
+// só reenvia ao reconectar, e o port continua de pé. `resume` os consome; sem
+// gravação a retomar, somem depois de um tempo.
+const UNCLAIMED_MAX = 240; // 20 min de chunks de 5 s
+const UNCLAIMED_TTL_MS = 60_000;
+let unclaimed = []; // [{ tabId, sessionId, index, b64, mime }]
+let unclaimedTimer = null;
+
+function holdUnclaimed(tabId, msg) {
+  if (unclaimed.length >= UNCLAIMED_MAX) return;
+  unclaimed.push({ tabId, sessionId: msg.sessionId, index: msg.index, b64: msg.b64, mime: msg.mime });
+  if (!unclaimedTimer) unclaimedTimer = setTimeout(dropUnclaimed, UNCLAIMED_TTL_MS);
+}
+
+function dropUnclaimed() {
+  unclaimed = [];
+  clearTimeout(unclaimedTimer);
+  unclaimedTimer = null;
+}
+
 // Os eventos que no Chrome viajariam por mensagem viram chamadas diretas nos
 // handlers do background — mesmo vocabulário, sem seam.
 const emit = (type, payload = {}) => {
@@ -110,6 +132,10 @@ export default {
       portsByTab.set(tabId, port);
       port.onMessage.addListener((msg) => {
         if (msg?.type === "chunk") {
+          if (activeSessionId === null) {
+            holdUnclaimed(tabId, msg);
+            return;
+          }
           if (tabId !== activeTabId || msg.sessionId !== activeSessionId) return;
           // Primeiro chunk + um por minuto: prova de vida sem inundar o console.
           if (msg.index === 0 || msg.index % 12 === 0) {
@@ -143,6 +169,7 @@ export default {
     // extensão, sem sentido dentro da página (deviceId é escopado por origem).
     // O probe grava o clone do track que o Meet transmite — que já é o device
     // certo por definição.
+    dropUnclaimed();
     activeTabId = tabId;
     activeSessionId = sessionId;
     sink.begin(sessionId);
@@ -201,7 +228,8 @@ export default {
   /**
    * A event page renasceu no meio de uma gravação (o probe na página nem
    * percebeu e segue mandando chunks): readota a sessão em vez de descartar o
-   * que chega. A ponte reenvia o que ficou sem ack; a escrita é idempotente.
+   * que chega. A ponte reenvia o que ficou sem ack (o que chegou antes desta
+   * chamada ficou guardado e entra agora); a escrita é idempotente.
    */
   resume({ tabId, sessionId }) {
     if (tabId == null || !sessionId || activeSessionId === sessionId) return;
@@ -209,7 +237,10 @@ export default {
     activeTabId = tabId;
     activeSessionId = sessionId;
     sink.begin(sessionId);
-    appendCaptureEvent(sessionId, { type: "backgroundRestarted" }).catch(() => {});
+    const held = unclaimed.filter((c) => c.tabId === tabId && c.sessionId === sessionId);
+    dropUnclaimed();
+    for (const c of held) sink.push(b64ToBlob(c.b64, c.mime), c.index);
+    appendCaptureEvent(sessionId, { type: "backgroundRestarted", replayed: held.length }).catch(() => {});
   },
 
   /**

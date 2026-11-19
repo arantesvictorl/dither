@@ -221,10 +221,16 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
       mic.track.enabled = !micMutedHint;
       return;
     }
-    if (mic && (endedNow || mic.track.readyState === "ended")) {
+    if (!mic) return;
+    if (endedNow || mic.track.readyState === "ended") {
       detachMic();
       send({ type: "micLost" });
+      return;
     }
+    // O track segue vivo, mas o Meet parou de transmiti-lo (`replaceTrack(null)`,
+    // sender removido): a gravação não pode pegar o que a reunião não ouve. Sai
+    // do ramo sem ser parado (é do Meet) e volta quando o sender o usar de novo.
+    detachMic();
   }
 
   // Sem track de envio no começo (reunião sem mic, ou a gravação começou antes
