@@ -103,6 +103,18 @@ function start() {
       post(BACKGROUND, "captureLost", { reason: d.reason });
     } else if (d.type === "micLost") {
       post(BACKGROUND, "micLost");
+    } else if (d.type === "micSwitched") {
+      post(BACKGROUND, "micSwitched", { label: d.label ?? null, from: d.from ?? null });
+    } else if (d.type === "levels") {
+      // Pelo port dos chunks, não por sendMessage: chega na mesma cadência (5 s)
+      // e não abre um canal por relatório.
+      if (sessionId && ensurePort()) {
+        try {
+          port.postMessage({ type: "levels", sessionId, samples: d.samples });
+        } catch {
+          port = null;
+        }
+      }
     }
   });
 
@@ -125,6 +137,15 @@ function start() {
         return { ok: false, error: "captura na página não respondeu (o probe está injetado? recarregue a aba do Meet)" };
       }
       return { ok: Boolean(res.ok), micOk: Boolean(res.micOk), micLabel: res.micLabel ?? null, audioStartedAt: res.audioStartedAt ?? null, error: res.error ?? null };
+    },
+    // Comandos que só repassam pro probe, sem resposta.
+    micMuted: async (msg) => {
+      window.postMessage({ __meetWhisper: CONTROL_TAG, action: "micMuted", muted: Boolean(msg.muted), reqId: -1 }, "*");
+      return { ok: true };
+    },
+    rearmMic: async () => {
+      window.postMessage({ __meetWhisper: CONTROL_TAG, action: "rearmMic", reqId: -1 }, "*");
+      return { ok: true };
     },
     stop: async () => {
       console.log(`[meet-whisper] ponte: stop recebido (${queue.length} chunks na fila)`);

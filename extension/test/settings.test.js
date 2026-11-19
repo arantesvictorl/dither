@@ -4,7 +4,7 @@ import {
   LOCAL, API, DEFAULT_MODEL,
   normalize, resolveApi, endpointOf, authHeadersFor, isoLanguage, problemsWith, isUsable, dtypeFor,
   sanitizeFolder, downloadPath, MEET_DIARIZATION, DEFAULT_DIARIZE_MODEL, diarizerRuntime, diarizeWeightsFor,
-  resolveDiarizeApi, diarizesInTranscription, sendsAudioOut,
+  resolveDiarizeApi, diarizesInTranscription, sendsAudioOut, builtInSpeakers, modelHasSpeakers,
 } from "../src/lib/settings.js";
 
 test("normalize devolve os defaults quando não há nada salvo", () => {
@@ -336,4 +336,37 @@ test("diarizerRuntime: int8 fica sempre no processador", () => {
 
 test("diarizerRuntime: fp32 sem GPU ainda roda, no processador", () => {
   assert.deepEqual(diarizerRuntime("fp32", false), { weights: "fp32", device: "wasm" });
+});
+
+// === Transcrição que já diz quem falou ===
+
+const viaApi = (model, speakers) => ({ engine: API, api: { provider: "custom", baseUrl: "https://openrouter.ai/api/v1", model, apiKey: "k", speakers } });
+
+test("builtInSpeakers liga sozinho pros modelos que devolvem o falante", () => {
+  assert.equal(builtInSpeakers(viaApi("elevenlabs/scribe-v2")), true);
+  assert.equal(builtInSpeakers(viaApi("microsoft/mai-transcribe-2")), true);
+  assert.equal(builtInSpeakers(viaApi("gpt-4o-transcribe-diarize")), true);
+  assert.equal(builtInSpeakers(viaApi("openai/whisper-large-v3-turbo")), false);
+  assert.equal(modelHasSpeakers("openai/whisper-large-v3"), false);
+  // O MAI Transcribe 1.5 não separa vozes (nem devolve horários): só do 2 em diante.
+  assert.equal(modelHasSpeakers("microsoft/mai-transcribe-1.5"), false);
+  assert.equal(modelHasSpeakers("elevenlabs/scribe-v2-medical"), true);
+  // "transcribe" contém "scribe": não pode ligar por isso.
+  for (const m of ["openai/gpt-4o-transcribe", "nvidia/nemotron-3.5-transcribe", "mistralai/voxtral-mini-transcribe-3-0", "openai/gpt-transcribe"]) {
+    assert.equal(modelHasSpeakers(m), false, m);
+  }
+  assert.equal(modelHasSpeakers("scribe_v2"), true);
+});
+
+test("builtInSpeakers obedece a escolha explícita, e só vale com o motor numa API", () => {
+  assert.equal(builtInSpeakers(viaApi("openai/whisper-large-v3-turbo", "on")), true);
+  assert.equal(builtInSpeakers(viaApi("elevenlabs/scribe-v2", "off")), false);
+  assert.equal(builtInSpeakers({ ...viaApi("elevenlabs/scribe-v2"), engine: "local" }), false);
+  assert.equal(normalize(viaApi("x", "qualquer")).api.speakers, "auto");
+});
+
+test("com a transcrição dizendo quem falou, a API de diarização separada não manda áudio pra fora de novo", () => {
+  const s = { ...viaApi("elevenlabs/scribe-v2"), diarization: { method: API, api: { provider: "custom", baseUrl: "http://127.0.0.1:8765/v1", model: "m" } } };
+  assert.equal(sendsAudioOut(s), true); // a transcrição ainda manda
+  assert.equal(sendsAudioOut({ ...s, engine: "local" }), true); // aí quem manda é a diarização
 });

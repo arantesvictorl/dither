@@ -323,6 +323,16 @@
             </div>
           </div>
 
+          <div class="field">
+            <label for="api-speakers">Este modelo já diz quem falou?</label>
+            <select id="api-speakers">
+              <option value="auto">Automático (pelo nome do modelo)</option>
+              <option value="on">Sim: uma chamada traz o texto e quem falou</option>
+              <option value="off">Não: só transcreve</option>
+            </select>
+            <span class="help" id="api-speakers-note"></span>
+          </div>
+
           <div class="notice">
             <span class="ic" aria-hidden="true">▲</span>
             <span class="txt">
@@ -339,6 +349,14 @@
           <div class="section-desc">
             Como cada fala ganha um nome. Os nomes vêm das legendas do Meet;
             quem não aparecer nelas vira “Pessoa 1”, “Pessoa 2”…
+          </div>
+          <div class="notice" id="diarize-builtin-note" hidden>
+            <span class="ic" aria-hidden="true">✓</span>
+            <span class="txt">
+              <strong>Não precisa configurar nada aqui.</strong> O modelo da
+              transcrição já diz quem falou. As opções abaixo só são usadas se a
+              resposta dele vier sem as vozes.
+            </span>
           </div>
           <div class="engines three">
             <label class="engine">

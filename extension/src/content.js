@@ -2,7 +2,7 @@
 // e repassa as falas. Quem sabe ler o DOM do Meet é lib/meet.js — aqui não há um
 // seletor sequer.
 
-import { isMeetingUrl, isInActiveCall, isOnEndScreen, meetingName, observeSpeakers, observeCaptions, turnOnCaptions, turnOffCaptions } from "./lib/meet.js";
+import { isMeetingUrl, isInActiveCall, isOnEndScreen, meetingName, selfName, observeSpeakers, observeCaptions, turnOnCaptions, turnOffCaptions } from "./lib/meet.js";
 import { serve, call, post, alive, openPort, BACKGROUND, CONTENT, HEARTBEAT_PORT } from "./lib/bus.js";
 
 if (!window.__meetWhisperInjected) {
@@ -13,7 +13,12 @@ if (!window.__meetWhisperInjected) {
 function start() {
   const HEARTBEAT_MS = 1000;
   const SPEAKER_FLUSH_MS = 3000;
-  const MEETING_END_DEBOUNCE_MS = 5000;
+  // Sem a tela de fim, o botão de sair sumir não prova que a call acabou: o Meet
+  // tira a barra do lugar ao reconectar ("Reconectando…"), ao trocar de layout e
+  // em travadas da aba. Parar ali partia uma reunião em vários arquivos e perdia
+  // o que se falou até a gravação recomeçar (13/11/2026: 40 s e 89 s perdidos).
+  // Com a tela de fim ("Você saiu da reunião"), o fim é confirmado na hora.
+  const MEETING_END_GRACE_MS = 45_000;
   const NUDGE_KEY = "mw-nudge-shown";
 
   let recording = false;
@@ -108,7 +113,9 @@ function start() {
   async function flushSpeakers() {
     if (speakerBuffer.length === 0) return;
     const events = speakerBuffer.splice(0, speakerBuffer.length);
-    const res = await call(BACKGROUND, "speakers", { events });
+    // `self`: o seu nome como o Meet mostra — é como o background separa a SUA
+    // fala da dos outros ao checar se cada ramo da gravação está chegando.
+    const res = await call(BACKGROUND, "speakers", { events, self: selfName() });
     if (!res) speakerBuffer.unshift(...events); // o seam falhou: tenta de novo no próximo flush
   }
 
@@ -167,11 +174,12 @@ function start() {
     } else if (wasInMeeting) {
       // Saída de call sem navegação (o Meet é SPA): a tela de fim confirma na
       // hora; sem ela, debounce pra não disparar em transições de layout.
-      const confirmed = isOnEndScreen() || (leftCallAt !== null && Date.now() - leftCallAt >= MEETING_END_DEBOUNCE_MS);
+      const endScreen = isOnEndScreen();
+      const confirmed = endScreen || (leftCallAt !== null && Date.now() - leftCallAt >= MEETING_END_GRACE_MS);
       if (confirmed) {
         wasInMeeting = false;
         leftCallAt = null;
-        post(BACKGROUND, "meetingEnded");
+        post(BACKGROUND, "meetingEnded", { why: endScreen ? "tela de fim da reunião" : `sem a barra da call por ${MEETING_END_GRACE_MS / 1000} s` });
       } else if (leftCallAt === null) {
         leftCallAt = Date.now();
       }

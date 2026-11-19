@@ -23,6 +23,31 @@ export const OVERLAP_SEC = 5;
 const WAV_HEADER_BYTES = 44;
 const BYTES_PER_SAMPLE = 2; // PCM 16-bit
 const MAX_RETRIES = 3;
+// Um envio que não responde nisso é dado como perdido e tentado de novo. Sem
+// teto, um upload pendurado deixava a sessão "transcrevendo" pra sempre.
+export const UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+// Recusado por tamanho (413), o envio é partido ao meio e tentado de novo — mas
+// não abaixo disto: janela curta demais vira um mundo de requisições e o
+// problema, a essa altura, não é o tamanho.
+export const MIN_SPLIT_SEC = 60;
+
+// === Uma chamada só (transcrição que já diz quem falou) ===
+//
+// Serviços como o Scribe v2 e o MAI Transcribe devolvem o falante de cada palavra.
+// Pra eles a janela curta é ruim (os rótulos de voz recomeçam a cada janela), então
+// o áudio vai comprimido e em pedaços grandes: a reunião inteira, quando cabe.
+//
+// O teto é o tempo de resposta, não o tamanho: medido no OpenRouter em nov/2026, o
+// Scribe v2 devolveu 45 min de reunião em 44 s e estourou (524) com 66 min numa
+// chamada. Passando do teto, a reunião é dividida em pedaços iguais.
+export const ONE_SHOT_MAX_SEC = 40 * 60;
+// Os pedaços se sobrepõem bem mais que no caminho das janelas de WAV: é nessa
+// sobreposição que as vozes de um pedaço são casadas com as do outro. O texto
+// repetido não depende de dedup: cada pedaço só fica com as linhas do seu lado.
+export const ONE_SHOT_OVERLAP_SEC = 30;
+// O que diz "isto não cabe/não dá tempo, mande menor": tamanho (413), o limite de
+// upload dito em 400, e os timeouts de gateway de um serviço que demorou demais.
+const SPLIT_STATUSES = new Set([413, 504, 524]);
 
 // === WAV ===
 //
@@ -126,8 +151,89 @@ function hallucinated(seg) {
   return noSpeech > NO_SPEECH_MAX && logprob < LOGPROB_MIN;
 }
 
+// As palavras com horário (`timestamp_granularities[]=word`), quando o serviço
+// manda. Um trecho do Whisper atravessa troca de quem fala; é palavra a palavra
+// que a diarização consegue dizer onde a fala de um acaba e a do outro começa
+// (ver attachSpeakers, em align.js). Cada palavra vai pro trecho que contém o
+// meio dela.
+function wordsOf(json) {
+  if (!Array.isArray(json?.words)) return [];
+  return json.words
+    .map((w) => ({
+      start: Number(w?.start),
+      end: Number(w?.end),
+      text: typeof w?.word === "string" ? w.word : w?.text,
+      speaker: speakerOfWord(w),
+    }))
+    .filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end) && typeof w.text === "string" && w.text.trim());
+}
+
+// O falante de uma palavra, como rótulo. Os serviços variam o nome do campo:
+// `speaker` (número, no OpenRouter), `speaker_id` (Together, ElevenLabs),
+// `speaker_label`. Sem nenhum, null.
+function speakerOfWord(w) {
+  const v = w?.speaker ?? w?.speaker_id ?? w?.speaker_label;
+  return v === undefined || v === null || v === "" ? null : String(v);
+}
+
+// === Linhas a partir das palavras ===
+//
+// O Scribe devolve UM segmento com a reunião inteira; o que dá pra ler vem das
+// palavras. Uma linha fecha quando muda quem fala, numa pausa, ou no fim de uma
+// frase que já tem tamanho de linha — e nunca passa do teto.
+const LINE_PAUSE_SEC = 1.2;
+const LINE_MIN_SEC = 4;
+const LINE_MAX_SEC = 30;
+// Segmento maior que isto, havendo palavras, é "grosso demais": refaz pelas palavras.
+const COARSE_SEGMENT_SEC = 45;
+
+export function linesFromWords(words) {
+  const lines = [];
+  let cur = null;
+  const close = () => {
+    if (cur) lines.push(cur);
+    cur = null;
+  };
+  for (const w of words) {
+    if (cur) {
+      const last = cur.words[cur.words.length - 1];
+      const sentenceEnd = /[.!?…]["')\]]?$/.test(last.text.trim());
+      const length = last.end - cur.start;
+      if (
+        w.speaker !== last.speaker ||
+        w.start - last.end >= LINE_PAUSE_SEC ||
+        (sentenceEnd && length >= LINE_MIN_SEC) ||
+        length >= LINE_MAX_SEC
+      ) {
+        close();
+      }
+    }
+    if (!cur) cur = { start: w.start, words: [] };
+    cur.words.push(w);
+  }
+  close();
+  return lines.map((l) => ({
+    start: l.start,
+    end: l.words[l.words.length - 1].end,
+    // As palavras vêm com ou sem o espaço da frente, conforme o serviço.
+    text: l.words.map((w) => w.text.trim()).join(" "),
+    words: l.words,
+  }));
+}
+
 export function toChunks(json, windowStart = 0, windowEnd = null) {
   const segments = Array.isArray(json?.segments) ? json.segments : [];
+  const words = wordsOf(json);
+  const coarse =
+    words.length > 0 &&
+    (segments.length === 0 || segments.some((s) => Number(s?.end) - Number(s?.start) > COARSE_SEGMENT_SEC));
+  if (coarse) {
+    return linesFromWords(words).map((l) => ({
+      timestamp: [l.start + windowStart, l.end + windowStart],
+      text: l.text,
+      words: l.words.map((w) => ({ start: w.start + windowStart, end: w.end + windowStart, text: w.text })),
+    }));
+  }
   if (segments.length > 0) {
     return segments
       .filter((s) => typeof s?.text === "string" && s.text.trim())
@@ -135,13 +241,23 @@ export function toChunks(json, windowStart = 0, windowEnd = null) {
       .map((s) => {
         const start = Number(s.start);
         const end = Number(s.end);
-        return {
+        const chunk = {
           timestamp: [
             (Number.isFinite(start) ? start : 0) + windowStart,
             Number.isFinite(end) ? end + windowStart : null,
           ],
           text: s.text.trim(),
         };
+        if (words.length && Number.isFinite(start) && Number.isFinite(end)) {
+          const mine = words.filter((w) => {
+            const mid = (w.start + w.end) / 2;
+            return mid >= start && mid <= end;
+          });
+          if (mine.length) {
+            chunk.words = mine.map((w) => ({ start: w.start + windowStart, end: w.end + windowStart, text: w.text }));
+          }
+        }
+        return chunk;
       });
   }
   const text = typeof json?.text === "string" ? json.text.trim() : "";
@@ -161,12 +277,31 @@ export function toChunks(json, windowStart = 0, windowEnd = null) {
  * Os rótulos só valem DENTRO de uma resposta: o "A" de uma janela não é o "A" da
  * próxima. Quem costura as janelas é `linkWindowVoices`.
  */
+// Palavras seguidas do mesmo falante viram um turno; uma pausa maior que isto abre outro.
+const WORD_TURN_GAP_SEC = 1;
+
+function turnsFromWords(words) {
+  const turns = [];
+  for (const w of words) {
+    if (w.speaker === null) continue;
+    const last = turns[turns.length - 1];
+    if (last && last.label === w.speaker && w.start - last.end < WORD_TURN_GAP_SEC) last.end = w.end;
+    else turns.push({ start: w.start, end: w.end, label: w.speaker });
+  }
+  return turns;
+}
+
 export function speakerTurns(json, windowStart = 0) {
-  const raw = Array.isArray(json?.speaker_segments)
-    ? json.speaker_segments.map((s) => ({ ...s, label: s?.speaker_id }))
-    : Array.isArray(json?.segments)
-      ? json.segments.map((s) => ({ ...s, label: s?.speaker }))
-      : [];
+  // O falante por palavra é o mais fino que existe: quando vem, é ele que vale
+  // (OpenRouter com Scribe v2 / MAI Transcribe: `words[].speaker`).
+  const byWord = turnsFromWords(wordsOf(json));
+  const raw = byWord.length
+    ? byWord
+    : Array.isArray(json?.speaker_segments)
+      ? json.speaker_segments.map((s) => ({ ...s, label: s?.speaker_id }))
+      : Array.isArray(json?.segments)
+        ? json.segments.map((s) => ({ ...s, label: s?.speaker === undefined || s?.speaker === null ? s?.speaker : String(s.speaker) }))
+        : [];
   return raw
     .filter((s) => typeof s.label === "string" && s.label && Number.isFinite(Number(s.start)) && Number.isFinite(Number(s.end)))
     .map((s) => ({ start: Number(s.start) + windowStart, end: Number(s.end) + windowStart, label: s.label }))
@@ -283,45 +418,114 @@ function retriable(status) {
   return status === 429 || status >= 500;
 }
 
-async function postAudio(url, form, headers, { fetchImpl, sleep }) {
+// `attempts` e `failFast(status)`: o caminho de uma chamada só não insiste num
+// timeout de gateway — cada tentativa são minutos (e pode ser cobrada); ele parte
+// o pedaço e manda menor.
+async function postAudio(url, form, headers, { fetchImpl, sleep, timeoutMs = UPLOAD_TIMEOUT_MS, attempts = MAX_RETRIES, failFast = null }) {
   let lastError = null;
-  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt > 0) await sleep(500 * 2 ** (attempt - 1));
     let res;
+    const abort = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = abort ? setTimeout(() => abort.abort(), timeoutMs) : null;
     try {
       // Sem `Content-Type` na mão: o fetch precisa gerar o boundary do multipart.
       // Definir "multipart/form-data" aqui é o erro clássico — o boundary não vai
       // junto e o servidor não consegue ler nem o arquivo nem o nome do modelo.
-      res = await fetchImpl(url, { method: "POST", headers, body: form });
+      res = await fetchImpl(url, { method: "POST", headers, body: form, signal: abort?.signal });
+      if (res.ok) return await res.json();
     } catch (err) {
       // O fetch só estoura assim por rede: DNS, servidor fora do ar — ou CORS.
       // O navegador não conta qual dos três foi (por design), então a mensagem
       // cita a suspeita que o usuário consegue resolver.
-      lastError = new Error("Não deu para falar com o serviço. Confira a URL e a sua internet.");
+      lastError = abort?.signal.aborted
+        ? new Error("O serviço demorou demais para responder.")
+        : new Error("Não deu para falar com o serviço. Confira a URL e a sua internet.");
+      lastError.timedOut = Boolean(abort?.signal.aborted);
       continue;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    if (res.ok) return res.json();
     const message = await describeFailure(res);
     lastError = new Error(message);
-    if (!retriable(res.status)) throw lastError;
+    lastError.status = res.status;
+    if (!retriable(res.status) || failFast?.(res.status)) throw lastError;
   }
   throw lastError;
 }
 
-// `diarize`: o dialeto em que pedir quem falou (`openai` | `together`), ou nada.
-function formFor(api, blob, filename, diarize = null) {
+// === O que o modelo aceita ===
+//
+// O pedido cheio é: `verbose_json`, horário por palavra e por trecho e, quando é o
+// caso, `diarize=true`. Nem todo modelo aceita tudo, e quem não aceita responde 400
+// dizendo o quê (visto no OpenRouter, nov/2026):
+//
+//   "does not support diarize"                    — quase todos, fora Scribe v2 e MAI Transcribe 2
+//   "Word-level segments are not enabled"          — Voxtral Transcribe 3.0
+//   "does not support response_format verbose_json" — gpt-transcribe, MAI Transcribe 1.5
+//
+// Em vez de falhar a reunião, o pedido é refeito sem o que foi recusado, e o resto
+// da transcrição já vai sem (o `caps` vale pra todos os pedaços). O que se perde é
+// o que o modelo não tem: sem horário por palavra, um nome por trecho; só com
+// texto, um trecho por pedaço, e aí não dá pra dizer quem falou.
+const newCaps = () => ({ noDiarize: false, noWords: false, plainJson: false });
+
+/** Lê o 400 e desliga em `caps` o que o serviço recusou. Devolve se mudou algo. */
+function learnFromRejection(err, caps) {
+  if (err?.status !== 400) return false;
+  const msg = err.message || "";
+  if (!caps.noDiarize && /diariz/i.test(msg)) {
+    caps.noDiarize = true;
+    return true;
+  }
+  if (!caps.noWords && /word[- ]level|word timestamps|timestamp_granularit/i.test(msg)) {
+    caps.noWords = true;
+    return true;
+  }
+  if (!caps.plainJson && /verbose_json|response_format/i.test(msg)) {
+    caps.plainJson = true;
+    return true;
+  }
+  return false;
+}
+
+// Manda o pedaço, renegociando o pedido enquanto o serviço disser o que não aceita.
+async function postNegotiated(url, api, blob, filename, diarize, caps, headers, opts) {
+  for (;;) {
+    try {
+      return await postAudio(url, formFor(api, blob, filename, diarize, caps), headers, opts);
+    } catch (err) {
+      if (!learnFromRejection(err, caps)) throw err;
+      console.warn(`[meet-whisper] ${api.model} recusou parte do pedido (${err.message}); refazendo sem ela`);
+    }
+  }
+}
+
+// `diarize`: o dialeto em que pedir quem falou (`openai` | `together` | `builtin`), ou nada.
+function formFor(api, blob, filename, diarize = null, caps = newCaps()) {
   const form = new FormData();
   form.append("file", blob, filename);
   form.append("model", api.model);
   // O gpt-4o-transcribe-diarize recusa `verbose_json`: mesmo sem pedir quem
   // falou, só `diarized_json` traz os timestamps de que o alinhamento precisa.
-  if (diarize === "openai" || (!diarize && /diarize/i.test(api.model))) {
+  // Como modelo que já diz quem falou (`builtin`), é o mesmo pedido: o falante
+  // vem em `segments[].speaker`.
+  if (diarize === "openai" || ((!diarize || diarize === "builtin") && /diarize/i.test(api.model))) {
     form.append("response_format", "diarized_json");
     // Obrigatório no gpt-4o-transcribe-diarize acima de 30 s de áudio.
     form.append("chunking_strategy", "auto");
+  } else if (caps.plainJson) {
+    form.append("response_format", "json");
   } else {
     form.append("response_format", "verbose_json");
-    if (diarize === "together") form.append("diarize", "true");
+    // Horário por palavra além do por trecho: é o que deixa partir um trecho onde
+    // quem fala muda. Serviço que não conhece o campo devolve só os trechos, e a
+    // atribuição volta a ser um nome por trecho.
+    if (!caps.noWords) form.append("timestamp_granularities[]", "word");
+    form.append("timestamp_granularities[]", "segment");
+    // `builtin`: o modelo de transcrição já separa as vozes (Scribe v2, MAI
+    // Transcribe…). O pedido é o mesmo `diarize=true` da Together.
+    if ((diarize === "together" || diarize === "builtin") && !caps.noDiarize) form.append("diarize", "true");
   }
   // A API quer o código ISO ("pt"), não o nome que o transformers.js usa
   // ("portuguese"). Mandar o nome faz a OpenAI responder 400.
@@ -338,31 +542,179 @@ async function runWindows(api, audio, sampleRate, { diarize = null, onProgress, 
   if (!api.model) throw new Error("O modelo da API não está configurado.");
 
   const durationSec = audio.length / sampleRate;
-  const windows = planWindows(durationSec, {
-    maxBytes: api.uploadLimitMb * 1024 * 1024,
-    sampleRate,
-  });
-  if (windows.length === 0) throw new Error("Nenhum áudio pra transcrever.");
+  let maxBytes = api.uploadLimitMb * 1024 * 1024;
+  let queue = planWindows(durationSec, { maxBytes, sampleRate });
+  if (queue.length === 0) throw new Error("Nenhum áudio pra transcrever.");
 
   const headers = authHeadersFor(api);
+  const caps = newCaps();
   const chunks = [];
   const perWindow = [];
+  let sent = 0;
 
-  for (let i = 0; i < windows.length; i++) {
-    const w = windows[i];
-    onProgress({ status: "upload", part: i + 1, total: windows.length, progress: (i / windows.length) * 100 });
+  while (queue.length > 0) {
+    const w = queue.shift();
+    const total = sent + 1 + queue.length;
+    onProgress({ status: "upload", part: sent + 1, total, progress: (sent / total) * 100 });
 
     const from = Math.floor(w.start * sampleRate);
     const to = Math.min(audio.length, Math.ceil(w.end * sampleRate));
     const blob = encodeWav(audio.subarray(from, to), sampleRate);
-    const json = await postAudio(url, formFor(api, blob, `meet-${i + 1}.wav`, diarize), headers, { fetchImpl, sleep });
+    let json;
+    try {
+      json = await postNegotiated(url, api, blob, `meet-${sent + 1}.wav`, diarize, caps, headers, { fetchImpl, sleep });
+    } catch (err) {
+      // 413: o serviço não aceita esse tamanho. Acontece mesmo abaixo do limite
+      // configurado — um roteador como o OpenRouter manda cada pedido pra um
+      // provedor, e cada provedor tem o seu teto. Em vez de jogar fora a
+      // transcrição inteira, parte a janela ao meio e replaneja o resto com o
+      // limite novo (o que não coube agora não vai caber depois).
+      const winSec = w.end - w.start;
+      if (err?.status !== 413 || winSec / 2 < MIN_SPLIT_SEC) throw err;
+      maxBytes = WAV_HEADER_BYTES + Math.floor(winSec / 2) * sampleRate * BYTES_PER_SAMPLE;
+      console.warn(`[meet-whisper] o serviço recusou ${Math.round(blob.size / 1024 / 1024)} MB; mandando em pedaços de ${Math.floor(winSec / 2)} s`);
+      queue = planWindows(durationSec - w.start, { maxBytes, sampleRate }).map((x) => ({
+        start: x.start + w.start,
+        end: x.end + w.start,
+      }));
+      continue;
+    }
 
+    sent++;
     chunks.push(...toChunks(json, w.start, w.end));
     if (diarize) perWindow.push({ ...w, turns: speakerTurns(json, w.start) });
   }
 
-  onProgress({ status: "upload", part: windows.length, total: windows.length, progress: 100 });
-  return { chunks, voices: diarize ? linkWindowVoices(perWindow) : null };
+  onProgress({ status: "upload", part: sent, total: sent, progress: 100 });
+  return { chunks, voices: diarize && !caps.noDiarize ? linkWindowVoices(perWindow) : null };
+}
+
+// === Uma chamada só ===
+
+/**
+ * Como dividir `durationSec` em pedaços de até `maxSec`, todos do mesmo tamanho,
+ * com `overlapSec` de sobreposição. Cabe num pedaço só → um pedaço.
+ */
+export function planPieces(durationSec, { maxSec = ONE_SHOT_MAX_SEC, overlapSec = ONE_SHOT_OVERLAP_SEC } = {}) {
+  if (durationSec <= 0) return [];
+  if (durationSec <= maxSec) return [{ start: 0, end: durationSec }];
+  const overlap = Math.min(overlapSec, maxSec / 4);
+  const n = Math.ceil((durationSec - overlap) / (maxSec - overlap));
+  const span = (durationSec + (n - 1) * overlap) / n;
+  const pieces = [];
+  for (let i = 0; i < n; i++) {
+    const start = i * (span - overlap);
+    pieces.push({ start, end: i === n - 1 ? durationSec : start + span });
+  }
+  return pieces;
+}
+
+// O serviço disse (ou deu a entender) que o pedaço é grande demais?
+function wantsSmaller(err) {
+  if (!err) return false;
+  if (err.timedOut || SPLIT_STATUSES.has(err.status)) return true;
+  return err.status === 400 && /exceed|too large|too long|limit/i.test(err.message || "");
+}
+
+const ONE_SHOT_TIMEOUT_MS = 5 * 60 * 1000;
+const ONE_SHOT_MIN_SEC = 5 * 60;
+
+// Manda o áudio comprimido, em pedaços grandes, pra um serviço que devolve o
+// falante de cada palavra. Devolve os trechos e as vozes no relógio do áudio inteiro.
+async function runOneShot(api, audio, sampleRate, { encode, onProgress, fetchImpl, sleep }) {
+  const url = endpointOf(api.baseUrl);
+  if (!url) throw new Error("A URL da API não está configurada.");
+  if (!api.model) throw new Error("O modelo da API não está configurado.");
+
+  const durationSec = audio.length / sampleRate;
+  const maxBytes = api.uploadLimitMb * 1024 * 1024;
+  let maxSec = ONE_SHOT_MAX_SEC;
+  let queue = planPieces(durationSec, { maxSec });
+  if (queue.length === 0) throw new Error("Nenhum áudio pra transcrever.");
+
+  const headers = authHeadersFor(api);
+  const caps = newCaps();
+  const done = []; // { start, end, chunks, turns }
+
+  while (queue.length > 0) {
+    const w = queue.shift();
+    const total = done.length + 1 + queue.length;
+    onProgress({ status: "upload", part: done.length + 1, total, progress: (done.length / total) * 100 });
+
+    const from = Math.floor(w.start * sampleRate);
+    const to = Math.min(audio.length, Math.ceil(w.end * sampleRate));
+    let json = null;
+    let failure = null;
+    try {
+      const blob = await encode(audio.subarray(from, to), sampleRate);
+      if (blob.size > maxBytes) {
+        failure = Object.assign(new Error("O pedaço passou do tamanho por envio."), { status: 413 });
+      } else {
+        const name = `meet-${done.length + 1}.${/ogg/.test(blob.type) ? "ogg" : "wav"}`;
+        json = await postNegotiated(url, api, blob, name, "builtin", caps, headers, {
+          fetchImpl,
+          sleep,
+          timeoutMs: ONE_SHOT_TIMEOUT_MS,
+          attempts: 2,
+          failFast: (status) => SPLIT_STATUSES.has(status),
+        });
+      }
+    } catch (err) {
+      failure = err;
+    }
+
+    if (failure) {
+      const pieceSec = w.end - w.start;
+      if (!wantsSmaller(failure) || pieceSec / 2 < ONE_SHOT_MIN_SEC) throw failure;
+      // Não coube ou não deu tempo: o resto da reunião vai em pedaços com a metade
+      // do tamanho (o que não passou agora não vai passar depois).
+      maxSec = Math.ceil(pieceSec / 2) + ONE_SHOT_OVERLAP_SEC;
+      console.warn(`[meet-whisper] o serviço não aguentou ${Math.round(pieceSec / 60)} min numa chamada; mandando em pedaços de até ${Math.round(maxSec / 60)} min`);
+      queue = planPieces(durationSec - w.start, { maxSec }).map((x) => ({ start: x.start + w.start, end: x.end + w.start }));
+      continue;
+    }
+
+    done.push({ ...w, chunks: toChunks(json, w.start, w.end), turns: speakerTurns(json, w.start) });
+  }
+
+  // Cada pedaço fica com o que COMEÇA no lado dele do meio da sobreposição:
+  // nada repetido, nada perdido, sem depender de dedup. O corte é por palavra
+  // quando há horário por palavra: as duas respostas podem agrupar a mesma fala
+  // em linhas diferentes, e cortar por linha inteira perderia a palavra que, num
+  // pedaço, está numa linha que começa antes do meio e, no outro, numa que começa
+  // depois.
+  const chunks = [];
+  done.forEach((w, i) => {
+    const ownStart = i === 0 ? -Infinity : (done[i - 1].end + w.start) / 2;
+    const ownEnd = i === done.length - 1 ? Infinity : (w.end + done[i + 1].start) / 2;
+    for (const c of w.chunks) {
+      const kept = clipChunk(c, ownStart, ownEnd);
+      if (kept) chunks.push(kept);
+    }
+  });
+
+  onProgress({ status: "upload", part: done.length, total: done.length, progress: 100 });
+  // O modelo disse que não separa as vozes: o texto vale, e quem falou vem do
+  // que estiver configurado em "Quem falou".
+  if (caps.noDiarize) return { chunks, voices: null };
+  const voices = linkWindowVoices(done.map((w) => ({ start: w.start, end: w.end, turns: w.turns })));
+  return { chunks, voices: voices.length ? voices : null };
+}
+
+// A parte de um trecho que começa em [from, to). Com palavras, fica com as que
+// começam ali (o trecho inteiro, se forem todas); sem elas, vale o início do trecho.
+function clipChunk(c, from, to) {
+  const inside = (t) => t >= from && t < to;
+  if (!Array.isArray(c.words) || c.words.length === 0) return inside(c.timestamp[0]) ? c : null;
+  const words = c.words.filter((w) => inside(w.start));
+  if (words.length === c.words.length) return c;
+  if (words.length === 0) return null;
+  return {
+    ...c,
+    timestamp: [words[0].start, words[words.length - 1].end],
+    text: words.map((w) => w.text.trim()).join(" "),
+    words,
+  };
 }
 
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -375,20 +727,25 @@ const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * é o caso de transcrição e diarização no mesmo serviço e modelo. Aí a resposta
  * ganha `voices: [{ start, end, voice }]`.
  *
+ * `diarize: "builtin"` é o modelo de transcrição que já separa as vozes (Scribe v2,
+ * MAI Transcribe): com `encode` (o compressor Ogg Opus), o áudio vai inteiro ou em
+ * poucos pedaços grandes; sem ele, vai nas janelas de WAV de sempre, pedindo as
+ * vozes em cada uma.
+ *
  * @param onProgress ({ status: "upload", part, total, progress }) — o popup mostra.
+ * @param encode (samples, sampleRate) → Promise<Blob>: como comprimir um pedaço.
  */
 export async function transcribeViaApi(
   audio,
   sampleRate,
   settings,
-  { diarize = null, onProgress = () => {}, fetchImpl = fetch, sleep = defaultSleep } = {}
+  { diarize = null, encode = null, onProgress = () => {}, fetchImpl = fetch, sleep = defaultSleep } = {}
 ) {
-  const { chunks, voices } = await runWindows(resolveApi(settings), audio, sampleRate, {
-    diarize,
-    onProgress,
-    fetchImpl,
-    sleep,
-  });
+  const api = resolveApi(settings);
+  const { chunks, voices } =
+    diarize === "builtin" && encode
+      ? await runOneShot(api, audio, sampleRate, { encode, onProgress, fetchImpl, sleep })
+      : await runWindows(api, audio, sampleRate, { diarize, onProgress, fetchImpl, sleep });
   const out = { text: chunks.map((c) => c.text).join(" ").trim(), chunks };
   if (voices) out.voices = voices;
   return out;
@@ -447,7 +804,9 @@ export async function probe(settings, { fetchImpl = fetch, target = "transcripti
   const blob = encodeWav(probeAudio(), 16000);
   const started = Date.now();
   try {
-    await postAudio(url, formFor(api, blob, "probe.wav", diarizing ? api.format : null), authHeadersFor(api), {
+    // Renegociando como na transcrição de verdade: um modelo que só devolve texto
+    // simples, ou não dá horário por palavra, funciona — e o teste tem que dizer isso.
+    await postNegotiated(url, api, blob, "probe.wav", diarizing ? api.format : null, newCaps(), authHeadersFor(api), {
       fetchImpl,
       // Um teste que o usuário está olhando não fica 3,5 s tentando de novo: falhou,
       // mostra o erro.

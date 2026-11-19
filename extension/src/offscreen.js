@@ -16,11 +16,12 @@ const sink = createChunkSink({ emit });
 // O download do salvamento automático: o Blob URL nasce aqui (service worker não
 // tem URL.createObjectURL) e quem chama `downloads.download` é o background. O
 // revoke espera a resposta — soltar o URL antes derrubaria o download no meio.
-async function saveFile(blob, path) {
+async function saveFile(blob, path, { replace = false } = {}) {
   const url = URL.createObjectURL(blob);
   try {
-    const res = await call(BACKGROUND, "saveFile", { url, filename: path });
+    const res = await call(BACKGROUND, "saveFile", { url, filename: path, replace });
     if (!res?.ok) throw new Error(res?.error || "o background não conseguiu baixar");
+    return res.path ?? null;
   } finally {
     URL.revokeObjectURL(url);
   }

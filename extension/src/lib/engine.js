@@ -6,18 +6,23 @@
 // pro background via bus; no Firefox o background chama os próprios handlers
 // direto — mesmo vocabulário de eventos, sem atravessar seam nenhum.
 
-import { getChunkBlobs, getFirstChunkTs, getSession, updateSession, getSpeakers } from "./db.js";
+import { getChunkBlobs, getFirstChunkTs, getSession, updateSession, getSpeakers, getTranscript } from "./db.js";
 import { transcribe, blobToMonoFloat32, ensureModel, onProgress } from "./whisper.js";
 import { transcribeViaApi, diarizeViaApi } from "./stt-api.js";
-import { attachSpeakers, buildIntervals, nameVoices, voiceIntervals } from "./align.js";
-import { diarize } from "./diarizer.js";
-import { markTranscribing, markTranscribed, markFailed } from "./session.js";
+import { attachSpeakers, buildIntervals, nameVoices, turnIntervals } from "./align.js";
+import { diarizeInWorker } from "./diarize-client.js";
+import { markTranscribing, markTranscribed, markFailed, markRetranscribeFailed } from "./session.js";
 import {
-  API, LOCAL, MEET_DIARIZATION, getSettings, resolveApi, resolveDiarizeApi, diarizesInTranscription,
+  API, LOCAL, MEET_DIARIZATION, getSettings, resolveApi, resolveDiarizeApi, diarizesInTranscription, builtInSpeakers,
 } from "./settings.js";
+import { encodeOggOpus, oggOpusAvailable } from "./opus-ogg.js";
 import { autoSaveAudio, autoSaveTranscript } from "./autosave.js";
 
 export const CHUNK_MS = 5000;
+
+// O valor de `diarization` na Sessão quando as vozes vieram na resposta da
+// transcrição (ao lado de "local", "api" e "meet").
+export const FROM_TRANSCRIPTION = "transcription";
 
 // O t=0 do áudio — contra o qual as Falas são alinhadas. Nunca o `startedAt` (o
 // clique): entre um e outro se passam de ~100 ms a vários segundos, e usar o clique
@@ -51,6 +56,19 @@ export function createEngine({ emit, saveFile = null }) {
       const api = resolveApi(settings);
       console.log(`[meet-whisper] transcribing via API: ${api.provider} / ${api.model}`);
       await updateSession(sid, { engine: API, engineModel: api.model, engineProvider: api.provider });
+      // O modelo de transcrição já diz quem falou (Scribe v2, MAI Transcribe…):
+      // a reunião vai comprimida, inteira ou em poucos pedaços grandes. Sem o
+      // compressor (navegador sem WebCodecs), vai nas janelas de WAV de sempre.
+      if (builtInSpeakers(settings)) {
+        const compress = await oggOpusAvailable(sampleRate);
+        if (!compress) console.warn("[meet-whisper] sem compressor Opus neste navegador: mandando em janelas de WAV");
+        else console.log("[meet-whisper] o modelo já diz quem falou: reunião comprimida (Opus), inteira ou em pedaços grandes");
+        return transcribeViaApi(audio, sampleRate, settings, {
+          diarize: "builtin",
+          encode: compress ? encodeOggOpus : null,
+          onProgress: (p) => emit("modelProgress", { progress: p }),
+        });
+      }
       return transcribeViaApi(audio, sampleRate, settings, {
         // Mesmo serviço e modelo da diarização: pede quem falou na mesma chamada.
         diarize: diarizesInTranscription(settings) ? resolveDiarizeApi(settings).format : null,
@@ -69,13 +87,18 @@ export function createEngine({ emit, saveFile = null }) {
   // quando as duas são o mesmo serviço. Devolve também o que registrar na Sessão.
   async function findVoices(audio, sampleRate, settings, raw) {
     const d = settings.diarization;
-    if (d.method === LOCAL) {
-      const r = await diarize(audio, d.local, { onProgress: (p) => emit("modelProgress", { progress: p }) });
-      return { segments: r.segments, info: { diarizationModel: `${r.model}/${r.file}`, diarizationDevice: r.device } };
+    // A transcrição já trouxe quem falou (modelo que separa as vozes, ou o mesmo
+    // serviço fazendo as duas coisas): é o que vale, sem ouvir o áudio de novo.
+    if (raw.voices?.length) {
+      const api = resolveApi(settings);
+      return { segments: raw.voices, source: FROM_TRANSCRIPTION, info: { diarizationModel: api.model, diarizationProvider: api.provider } };
     }
-    if (raw.voices) {
-      const api = resolveDiarizeApi(settings);
-      return { segments: raw.voices, info: { diarizationModel: api.model, diarizationProvider: api.provider } };
+    if (d.method === LOCAL) {
+      // Num worker: o modelo prende a thread em que roda do começo ao fim, e a do
+      // background (Firefox) é a do processo de todas as extensões do navegador.
+      // O áudio é transferido pro worker — daqui pra frente `audio` está vazio.
+      const r = await diarizeInWorker(audio, d.local, { onProgress: (p) => emit("modelProgress", { progress: p }) });
+      return { segments: r.segments, info: { diarizationModel: `${r.model}/${r.file}`, diarizationDevice: r.device } };
     }
     // O progresso do envio aparece no popup como "separando vozes", não como
     // envio da transcrição — e volta ao repouso no fim, dê certo ou não.
@@ -95,15 +118,22 @@ export function createEngine({ emit, saveFile = null }) {
   // só emprestam os nomes; sem eles (ou se falharem), as legendas fazem tudo, como
   // sempre fizeram. Falha na diarização NUNCA derruba a transcrição: o texto já
   // está pronto a essa altura, e perder a reunião por causa de rótulo seria absurdo.
+  //
+  // Devolve `{ intervals, perWord }`: `perWord` diz que os intervalos vêm do áudio
+  // (tempo preciso), e aí a atribuição pode ser palavra a palavra.
   async function speakerIntervals(sid, audio, sampleRate, settings, raw, speakerEvents, startMs, durationSec) {
     const fromCaptions = buildIntervals(speakerEvents, startMs);
     const method = settings.diarization.method;
-    if (method === MEET_DIARIZATION) {
+    const inTranscription = Boolean(raw.voices?.length);
+    if (builtInSpeakers(settings) && !inTranscription) {
+      console.warn("[meet-whisper] a transcrição veio sem quem falou; usando a diarização das Configurações");
+    }
+    if (method === MEET_DIARIZATION && !inTranscription) {
       await updateSession(sid, { diarization: MEET_DIARIZATION });
-      return fromCaptions;
+      return { intervals: fromCaptions, perWord: false };
     }
     try {
-      const { segments, info } = await findVoices(audio, sampleRate, settings, raw);
+      const { segments, info, source } = await findVoices(audio, sampleRate, settings, raw);
       // Resposta sem nenhuma voz (serviço que ignorou o pedido de diarização) não
       // é "ninguém falou": é falta de informação, e as legendas ainda sabem algo.
       if (!segments.length) throw new Error("a diarização não devolveu nenhuma voz");
@@ -111,21 +141,43 @@ export function createEngine({ emit, saveFile = null }) {
       const voiceCount = new Set(segments.map((v) => v.voice)).size;
       console.log(`[meet-whisper] ${voiceCount} vozes → nomes (legenda ${lagSec}s atrasada):`, Object.fromEntries(names));
       await updateSession(sid, {
-        diarization: method,
+        diarization: source || method,
         ...info,
         voiceCount,
         voiceNames: Object.fromEntries(names),
         captionLagSec: lagSec,
       });
-      return voiceIntervals(segments, names);
+      return { intervals: turnIntervals(segments, fromCaptions, { names, lagSec }), perWord: true };
     } catch (err) {
       console.error("[meet-whisper] diarização falhou, usando as legendas:", err);
       await updateSession(sid, { diarization: MEET_DIARIZATION, diarizationError: String(err) });
-      return fromCaptions;
+      return { intervals: fromCaptions, perWord: false };
     }
   }
 
+  // Uma transcrição por sessão de cada vez. Dois pedidos juntos (o automático e
+  // um clique, ou a recuperação e um clique) rodariam o modelo duas vezes,
+  // pagariam a API duas vezes e salvariam o .txt duas vezes ("nome (1).txt").
+  const running = new Set();
+
   async function runTranscription(sid) {
+    if (running.has(sid)) {
+      console.warn(`[meet-whisper] transcrição da sessão ${sid} já está rodando; pedido ignorado`);
+      return;
+    }
+    running.add(sid);
+    try {
+      await transcribeSession(sid);
+    } finally {
+      running.delete(sid);
+    }
+  }
+
+  async function transcribeSession(sid) {
+    // Já existe uma transcrição pronta? Então esta é uma REFEITA: se falhar, a
+    // anterior continua valendo (ver o catch).
+    const before = await getSession(sid).catch(() => null);
+    const hadTranscript = Boolean(before?.finishedAt && (await getTranscript(sid).catch(() => null)));
     await markTranscribing(sid);
     try {
       const blobs = await getChunkBlobs(sid);
@@ -166,18 +218,24 @@ export function createEngine({ emit, saveFile = null }) {
         console.warn("[meet-whisper] ZERO speaker events. Provável causa: legendas desligadas ou seletor do Meet mudou. Sem elas, o modelo de diarização ainda separa as vozes, mas sem nome.");
       }
       await updateSession(sid, { speakerEventCount: speakerEvents.length, uniqueSpeakerCount: uniqueSpeakers.size });
-      const intervals = await speakerIntervals(sid, audio, sampleRate, settings, raw, speakerEvents, startMs, durationSec);
-      const aligned = attachSpeakers(raw, speakerEvents, startMs, { durationSec, intervals });
+      const { intervals, perWord } = await speakerIntervals(sid, audio, sampleRate, settings, raw, speakerEvents, startMs, durationSec);
+      const aligned = attachSpeakers(raw, speakerEvents, startMs, { durationSec, intervals, perWord });
 
       await markTranscribed(sid, aligned);
       emit("transcriptionDone", { id: sid });
       // Depois de marcar pronto, nunca antes: o arquivo em Downloads é cópia do
       // que já está salvo, e falha nele não pode desfazer nem atrasar a sessão.
       // O áudio não sai aqui — ele já foi salvo quando a gravação parou.
-      await autoSaveTranscript(session, aligned, saveFile);
+      const saved = await autoSaveTranscript(session, aligned, saveFile);
+      if (saved) {
+        const patch = { transcriptSavedAt: Date.now() };
+        if (typeof saved === "string") patch.transcriptFile = saved;
+        await updateSession(sid, patch).catch(() => {});
+      }
     } catch (err) {
       console.error("[meet-whisper] transcription failed:", err);
-      await markFailed(sid, err);
+      if (hadTranscript) await markRetranscribeFailed(sid, err);
+      else await markFailed(sid, err);
       emit("transcriptionFailed", { id: sid, error: String(err) });
     }
   }

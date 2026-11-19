@@ -10,10 +10,18 @@
 
 import { createCaptionTracker } from "./captions.js";
 
-export const MEETING_URL_RE = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}(\?|$|\/)/i;
+// Desde out/2026 o Meet serve a reunião em /meet/<código> e, durante a entrada,
+// alterna com o /<código> antigo. O código é a identidade da reunião nos dois.
+export const MEETING_URL_RE = /^https:\/\/meet\.google\.com\/(?:meet\/)?([a-z]{3}-[a-z]{4}-[a-z]{3})(?=[?#/]|$)/i;
+
+/** O código da reunião ("abc-defg-hij") ou null se a URL não é de uma reunião. */
+export function meetingCode(url) {
+  const m = MEETING_URL_RE.exec(url || "");
+  return m ? m[1].toLowerCase() : null;
+}
 
 export function isMeetingUrl(url) {
-  return MEETING_URL_RE.test(url || "");
+  return meetingCode(url) !== null;
 }
 
 // O botão "Sair da chamada" só existe enquanto se está admitido na call.

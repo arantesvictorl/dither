@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildIntervals, assignSpeakers, attachSpeakers, textOverlap, nameVoices, voiceIntervals,
+  buildIntervals, assignSpeakers, attachSpeakers, textOverlap, nameVoices, voiceIntervals, turnIntervals,
 } from "../src/lib/align.js";
 
 const T0 = 1_000_000; // início da sessão, em ms
@@ -49,11 +49,13 @@ test("assignSpeakers devolve lista vazia quando ninguém falava no trecho", () =
   assert.deepEqual(assignSpeakers(0, 5, [{ start: 90, end: 99, speaker: "Ana" }]), []);
 });
 
-test("attachSpeakers entrega speakers como lista, não como rótulo", () => {
+// Listar todo mundo que se sobrepõe ao trecho ("Ana + Bruno") era pior do que
+// escolher um: no benchmark contra o Gemini, 87,5% → 94,7% de palavras certas.
+test("attachSpeakers entrega UM nome por trecho, como lista", () => {
   const transcript = { chunks: [{ timestamp: [0, 10], text: "oi pessoal" }] };
   const events = [ev(0, "Ana", "start"), ev(10, "Ana", "stop"), ev(0, "Bruno", "start"), ev(9, "Bruno", "stop")];
   const { segments } = attachSpeakers(transcript, events, T0);
-  assert.deepEqual(segments[0].speakers, ["Ana", "Bruno"]);
+  assert.deepEqual(segments[0].speakers, ["Ana"]);
   assert.equal(segments[0].speaker, undefined);
 });
 
@@ -159,7 +161,81 @@ test("attachSpeakers atribui o locutor sobre o intervalo já fundido", () => {
   const { segments } = attachSpeakers(transcript, events, T0, { durationSec: 10 });
   assert.equal(segments.length, 1);
   assert.equal(segments[0].end, 10);
-  assert.deepEqual(segments[0].speakers, ["Bruno", "Ana"]);
+  assert.deepEqual(segments[0].speakers, ["Bruno"]);
+});
+
+// === Atribuição por palavra (diarização + horário por palavra) ===
+
+const w = (start, end, text) => ({ start, end, text });
+
+test("attachSpeakers parte o trecho onde a diarização diz que quem fala mudou", () => {
+  const transcript = {
+    chunks: [
+      {
+        timestamp: [0, 6],
+        text: "pode falar Bruno. Obrigado Ana",
+        words: [w(0, 1, " pode"), w(1, 2, " falar"), w(2, 3, " Bruno."), w(3.5, 4.5, " Obrigado"), w(4.5, 5.5, " Ana")],
+      },
+    ],
+  };
+  const intervals = [fala(0, 3.2, "Ana"), fala(3.3, 6, "Bruno")];
+  const { segments } = attachSpeakers(transcript, [], T0, { intervals, perWord: true });
+  assert.deepEqual(
+    segments.map((s) => [s.speakers[0], s.text, s.start, s.end]),
+    [["Ana", "pode falar Bruno.", 0, 3], ["Bruno", "Obrigado Ana", 3.5, 5.5]]
+  );
+});
+
+test("palavra num silêncio da diarização fica com o turno mais perto", () => {
+  const transcript = { chunks: [{ timestamp: [0, 4], text: "sim claro", words: [w(0, 1, "sim"), w(3, 4, "claro")] }] };
+  // A voz da Ana só foi marcada de 0 a 1,5: "claro" (3-4) está a 2 s dela, no limite.
+  const { segments } = attachSpeakers(transcript, [], T0, { intervals: [fala(0, 1.5, "Ana")], perWord: true });
+  assert.deepEqual(segments.map((s) => s.speakers[0]), ["Ana"]);
+  assert.equal(segments[0].text, "sim claro");
+});
+
+test("sem horário por palavra, a diarização dá um nome por trecho", () => {
+  const transcript = { chunks: [{ timestamp: [0, 10], text: "trecho inteiro" }] };
+  const intervals = [fala(0, 7, "Ana"), fala(7, 10, "Bruno")];
+  const { segments } = attachSpeakers(transcript, [], T0, { intervals, perWord: true });
+  assert.equal(segments.length, 1);
+  assert.deepEqual(segments[0].speakers, ["Ana"]);
+});
+
+test("com intervalos só das legendas, não parte por palavra (o horário delas é grosseiro)", () => {
+  const transcript = {
+    chunks: [{ timestamp: [0, 4], text: "a b", words: [w(0, 1, "a"), w(3, 4, "b")] }],
+  };
+  const events = [ev(0, "Ana", "start"), ev(2, "Ana", "stop"), ev(2, "Bruno", "start"), ev(4, "Bruno", "stop")];
+  const { segments } = attachSpeakers(transcript, events, T0);
+  assert.equal(segments.length, 1);
+});
+
+// === Nome por turno ===
+
+test("turnIntervals dá ao turno o nome da legenda que cobre a maior parte dele", () => {
+  // O modelo juntou Ana e Carla na voz 0 (nome global: Ana). O segundo turno da
+  // voz 0 é coberto pela legenda da Carla: fica Carla.
+  const voices = [seg(0, 10, 0), seg(10, 20, 1), seg(20, 30, 0)];
+  const captions = [fala(0, 10, "Ana"), fala(10, 20, "Bruno"), fala(20, 30, "Carla")];
+  const names = new Map([[0, "Ana"], [1, "Bruno"]]);
+  assert.deepEqual(
+    turnIntervals(voices, captions, { names }).map((t) => t.speaker),
+    ["Ana", "Bruno", "Carla"]
+  );
+});
+
+test("turnIntervals mantém o nome da voz quando a legenda cobre pouco do turno", () => {
+  const voices = [seg(0, 10, 0)];
+  const captions = [fala(8, 10, "Bruno")];
+  assert.deepEqual(turnIntervals(voices, captions, { names: new Map([[0, "Ana"]]) }).map((t) => t.speaker), ["Ana"]);
+});
+
+test("turnIntervals compensa o atraso da legenda", () => {
+  const voices = [seg(0, 4, 0)];
+  const captions = [fala(1.5, 5.5, "Bruno")]; // legenda 1,5 s atrasada
+  assert.equal(turnIntervals(voices, captions, { names: new Map([[0, "Ana"]]), lagSec: 1.5 })[0].speaker, "Bruno");
+  assert.equal(turnIntervals(voices, captions, { names: new Map([[0, "Ana"]]), lagSec: 0 })[0].speaker, "Bruno");
 });
 
 // === Vozes do modelo → nomes ===

@@ -23,8 +23,8 @@ function harness(autoSave, { chunks = [new Blob(["audio"], { type: "audio/webm" 
   const saved = []; // { path, blob }
   return {
     saved,
-    saveFile: async (blob, path) => {
-      saved.push({ blob, path });
+    saveFile: async (blob, path, opts = {}) => {
+      saved.push({ blob, path, replace: Boolean(opts.replace) });
     },
     deps: {
       loadSettings: async () => ({ autoSave }),
@@ -126,4 +126,39 @@ test("loadSettings que falha vira no-op silencioso", async () => {
   } finally {
     console.error = origError;
   }
+});
+
+test("transcrição refeita sobrescreve o .txt que a mesma sessão salvou; a primeira não", async () => {
+  const cfg = { enabled: true, folder: "MeetWhisper", audio: true, transcript: true };
+  // O navegador salvou como "nome (1).txt": outra sessão do mesmo minuto e
+  // título já tinha o nome calculado.
+  const uniquified = `MeetWhisper/${filenameFor(SESSION, "txt").replace(/\.txt$/, " (1).txt")}`;
+  const first = harness(cfg);
+  const saveAs = async (blob, path, opts) => {
+    await first.saveFile(blob, path, opts);
+    return uniquified;
+  };
+  assert.equal(await autoSaveTranscript(SESSION, TRANSCRIPT, saveAs, first.deps), uniquified);
+  assert.equal(first.saved[0].replace, false);
+
+  // Refeita: escreve por cima do arquivo DELA, não do nome calculado (que é o
+  // da outra sessão).
+  const again = harness(cfg);
+  await autoSaveTranscript({ ...SESSION, transcriptSavedAt: 123, transcriptFile: uniquified }, TRANSCRIPT, again.saveFile, again.deps);
+  assert.deepEqual(again.saved.map((s) => [s.path, s.replace]), [[uniquified, true]]);
+
+  // Sem saber onde o .txt anterior ficou (salvo antes de `transcriptFile`
+  // existir), não sobrescreve nada: o nome calculado pode ser de outra sessão.
+  const old = harness(cfg);
+  assert.equal(await autoSaveTranscript({ ...SESSION, transcriptSavedAt: 456, finishedAt: 456 }, TRANSCRIPT, old.saveFile, old.deps), true);
+  assert.equal(old.saved[0].replace, false);
+});
+
+test("falha ao escrever o .txt devolve false (e não estoura)", async () => {
+  const cfg = { enabled: true, folder: "MeetWhisper", audio: true, transcript: true };
+  const h = harness(cfg);
+  const failing = async () => {
+    throw new Error("disco cheio");
+  };
+  assert.equal(await autoSaveTranscript(SESSION, TRANSCRIPT, failing, h.deps), false);
 });

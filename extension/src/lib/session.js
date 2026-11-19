@@ -44,12 +44,18 @@ export function markAudioStarted(id, audioStartedAt) {
   return updateSession(id, { audioStartedAt });
 }
 
-export function markStopped(id, stopReason = null) {
-  return updateSession(id, { status: STATUS.STOPPED, stoppedAt: Date.now(), stopReason });
+// `stopDetail` é o porquê em texto ("A reunião terminou", "A aba do Meet foi
+// fechada"...): `stopReason` só diz manual/auto, e uma gravação que parou no
+// meio da reunião precisa contar qual gatilho disparou.
+export function markStopped(id, stopReason = null, stopDetail = null) {
+  return updateSession(id, { status: STATUS.STOPPED, stoppedAt: Date.now(), stopReason, stopDetail });
 }
 
+// `transcribeStartedAt` é o que diz à recuperação se uma transcrição
+// interrompida é recente: a reunião pode ser de semanas atrás e a transcrição
+// (refeita) de agora há pouco.
 export function markTranscribing(id) {
-  return updateSession(id, { status: STATUS.TRANSCRIBING, error: null });
+  return updateSession(id, { status: STATUS.TRANSCRIBING, error: null, transcribeStartedAt: Date.now() });
 }
 
 // O texto vai pra store de transcripts (não pro registro da sessão): a lista do
@@ -66,6 +72,12 @@ export async function markTranscribed(id, transcript) {
 
 export function markFailed(id, error) {
   return updateSession(id, { status: STATUS.FAILED, error: String(error) });
+}
+
+// Uma transcrição REFEITA que falhou não apaga a anterior: a Sessão volta a
+// "pronta" com a transcrição que já tinha, e o erro fica registrado.
+export function markRetranscribeFailed(id, error) {
+  return updateSession(id, { status: STATUS.DONE, error: String(error) });
 }
 
 // === A gravação viva ===
