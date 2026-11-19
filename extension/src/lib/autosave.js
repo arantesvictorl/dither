@@ -38,18 +38,21 @@ export async function autoSaveAudio(session, saveFile, deps = {}) {
     return;
   }
   const blob = new Blob(blobs, { type: blobs[0].type || "audio/webm" });
-  await save(saveFile, blob, cfg, filenameFor(session, "webm"));
+  await save(saveFile, blob, downloadPath(cfg.folder, filenameFor(session, "webm")));
 }
 
 /**
- * A transcrição, quando o motor termina (automático ou pedido à mão). Devolve
- * true se o arquivo foi escrito.
+ * A transcrição, quando o motor termina (automático ou pedido à mão). Devolve o
+ * caminho em que o arquivo ficou (relativo a Downloads), true se foi escrito mas
+ * o navegador não disse onde, ou false se não foi.
  *
- * Uma sessão que já foi transcrita antes (`transcriptSavedAt`, ou `finishedAt`
- * nas sessões anteriores a esse campo) e é transcrita de novo SOBRESCREVE o
- * arquivo: é a mesma reunião, e "nome (1).txt" ao lado do antigo só confunde. O
- * primeiro salvamento não sobrescreve nada — outra sessão começada no mesmo
- * minuto, com o mesmo título, teria o mesmo nome.
+ * Uma sessão que já tem um .txt salvo (`transcriptFile`, o caminho que o
+ * primeiro salvamento devolveu) e é transcrita de novo SOBRESCREVE esse arquivo:
+ * é a mesma reunião, e "nome (1).txt" ao lado do antigo só confunde. O nome
+ * calculado não serve pra isso: duas sessões começadas no mesmo minuto, com o
+ * mesmo título, têm o mesmo nome, e a segunda foi salva como "nome (1).txt".
+ * Sem `transcriptFile` (primeiro salvamento, ou sessão salva antes desse campo),
+ * nada é sobrescrito.
  */
 export async function autoSaveTranscript(session, transcript, saveFile, deps = {}) {
   const { loadSettings = getSettings } = deps;
@@ -60,7 +63,8 @@ export async function autoSaveTranscript(session, transcript, saveFile, deps = {
   // mais (mudou pra store própria na v2 do banco), então vem por parâmetro.
   const text = formatTranscript({ ...session, transcript });
   const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
-  return save(saveFile, blob, cfg, filenameFor(session, "txt"), { replace: Boolean(session.transcriptSavedAt || session.finishedAt) });
+  const target = session.transcriptFile || downloadPath(cfg.folder, filenameFor(session, "txt"));
+  return save(saveFile, blob, target, { replace: Boolean(session.transcriptFile) });
 }
 
 async function config(saveFile, session, loadSettings) {
@@ -74,12 +78,12 @@ async function config(saveFile, session, loadSettings) {
   }
 }
 
-async function save(saveFile, blob, cfg, filename, opts = {}) {
-  const path = downloadPath(cfg.folder, filename);
+// Devolve o caminho em que o arquivo ficou, se quem salvou disse; senão true.
+async function save(saveFile, blob, path, opts = {}) {
   try {
-    await saveFile(blob, path, opts);
-    console.log(`[meet-whisper] auto-save: ${path}${opts.replace ? " (substituindo)" : ""}`);
-    return true;
+    const saved = await saveFile(blob, path, opts);
+    console.log(`[meet-whisper] auto-save: ${saved || path}${opts.replace ? " (substituindo)" : ""}`);
+    return typeof saved === "string" && saved ? saved : true;
   } catch (err) {
     console.error(`[meet-whisper] auto-save: falhou ao salvar ${path}:`, err);
     return false;

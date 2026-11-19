@@ -675,15 +675,19 @@ async function runOneShot(api, audio, sampleRate, { encode, onProgress, fetchImp
     done.push({ ...w, chunks: toChunks(json, w.start, w.end), turns: speakerTurns(json, w.start) });
   }
 
-  // Cada pedaço fica com as linhas que COMEÇAM no lado dele do meio da
-  // sobreposição: nada repetido, nada perdido, sem depender de dedup.
+  // Cada pedaço fica com o que COMEÇA no lado dele do meio da sobreposição:
+  // nada repetido, nada perdido, sem depender de dedup. O corte é por palavra
+  // quando há horário por palavra: as duas respostas podem agrupar a mesma fala
+  // em linhas diferentes, e cortar por linha inteira perderia a palavra que, num
+  // pedaço, está numa linha que começa antes do meio e, no outro, numa que começa
+  // depois.
   const chunks = [];
   done.forEach((w, i) => {
     const ownStart = i === 0 ? -Infinity : (done[i - 1].end + w.start) / 2;
     const ownEnd = i === done.length - 1 ? Infinity : (w.end + done[i + 1].start) / 2;
     for (const c of w.chunks) {
-      const start = c.timestamp[0];
-      if (start >= ownStart && start < ownEnd) chunks.push(c);
+      const kept = clipChunk(c, ownStart, ownEnd);
+      if (kept) chunks.push(kept);
     }
   });
 
@@ -693,6 +697,22 @@ async function runOneShot(api, audio, sampleRate, { encode, onProgress, fetchImp
   if (caps.noDiarize) return { chunks, voices: null };
   const voices = linkWindowVoices(done.map((w) => ({ start: w.start, end: w.end, turns: w.turns })));
   return { chunks, voices: voices.length ? voices : null };
+}
+
+// A parte de um trecho que começa em [from, to). Com palavras, fica com as que
+// começam ali (o trecho inteiro, se forem todas); sem elas, vale o início do trecho.
+function clipChunk(c, from, to) {
+  const inside = (t) => t >= from && t < to;
+  if (!Array.isArray(c.words) || c.words.length === 0) return inside(c.timestamp[0]) ? c : null;
+  const words = c.words.filter((w) => inside(w.start));
+  if (words.length === c.words.length) return c;
+  if (words.length === 0) return null;
+  return {
+    ...c,
+    timestamp: [words[0].start, words[words.length - 1].end],
+    text: words.map((w) => w.text.trim()).join(" "),
+    words,
+  };
 }
 
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));

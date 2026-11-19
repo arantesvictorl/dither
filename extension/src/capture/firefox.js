@@ -13,7 +13,7 @@ import { planRecovery } from "../lib/recovery.js";
 import { getSettings } from "../lib/settings.js";
 import { createChunkSink } from "../lib/chunk-sink.js";
 import { createEngine } from "../lib/engine.js";
-import { downloadBlob } from "../lib/download.js";
+import { downloadBlob, savedPathOf } from "../lib/download.js";
 import { CAPTURE_BRIDGE, CAPTURE_PORT } from "./protocol.js";
 
 let handlers = {};
@@ -46,10 +46,11 @@ const emit = (type, payload = {}) => {
 const sink = createChunkSink({ emit });
 
 // Aqui o background TEM DOM (event page), então o download sai daqui mesmo —
-// sem a ida e volta que o Chrome precisa fazer a partir do offscreen.
+// sem a ida e volta que o Chrome precisa fazer a partir do offscreen. Devolve o
+// caminho em que o arquivo ficou (ver autosave.js).
 const engine = createEngine({
   emit,
-  saveFile: (blob, path, opts) => downloadBlob(blob, path, opts),
+  saveFile: async (blob, path, opts) => savedPathOf(await downloadBlob(blob, path, opts), path),
 });
 
 // === Acordado enquanto trabalha ===

@@ -15,6 +15,7 @@ import { isMeetingUrl, meetingCode } from "./lib/meet.js";
 import { getSettings, onSettingsChanged } from "./lib/settings.js";
 import { appendCaptureEvent } from "./lib/db.js";
 import { createSilenceWatch } from "./lib/silence.js";
+import { savedPathOf } from "./lib/download.js";
 
 // Backup do watchdog da Sessão: o setInterval dela morre com o service worker e
 // os heartbeats morrem com o content script. O alarm sobrevive aos dois.
@@ -644,7 +645,8 @@ serve(BACKGROUND, {
 
   // Salvamento automático vindo do offscreen (Chrome): o Blob URL é montado lá
   // (service worker não tem createObjectURL) e o download acontece aqui. A
-  // resposta só sai quando o arquivo terminou — é ela que libera o revoke do URL.
+  // resposta só sai quando o arquivo terminou — é ela que libera o revoke do URL —
+  // e diz em que caminho ele ficou.
   saveFile: async (msg) => {
     try {
       const downloadId = await chrome.downloads.download({
@@ -664,7 +666,7 @@ serve(BACKGROUND, {
         };
         chrome.downloads.onChanged.addListener(listener);
       });
-      return { ok: true };
+      return { ok: true, path: await savedPathOf(downloadId, msg.filename) };
     } catch (err) {
       console.error(`[meet-whisper] auto-save: download de ${msg.filename} falhou:`, err);
       return { ok: false, error: String(err) };

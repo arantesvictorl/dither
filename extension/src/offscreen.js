@@ -21,6 +21,7 @@ async function saveFile(blob, path, { replace = false } = {}) {
   try {
     const res = await call(BACKGROUND, "saveFile", { url, filename: path, replace });
     if (!res?.ok) throw new Error(res?.error || "o background não conseguiu baixar");
+    return res.path ?? null;
   } finally {
     URL.revokeObjectURL(url);
   }

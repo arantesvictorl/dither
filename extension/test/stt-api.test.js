@@ -503,6 +503,33 @@ test("reunião longa vai em pedaços grandes, sem linha repetida na emenda", asy
   assert.ok(starts.at(-1) > 3500);
 });
 
+test("na emenda dos pedaços o corte é por palavra: nada some se as respostas agrupam diferente", async () => {
+  const audio = new Float32Array(SAMPLE_RATE * 3000); // 50 min → 0–1515 e 1485–3000, meio em 1500
+  const { calls, fetchImpl } = fakeFetch((n) => {
+    // Pedaço 1: "antes" (1499) e "PERDIDA" (1501) em linhas separadas, por troca
+    // de quem fala. Pedaço 2: as mesmas palavras numa linha só, que começa em 1499.
+    const words =
+      n === 1
+        ? [
+            { word: "antes", start: 1499, end: 1500, speaker: 0 },
+            { word: "PERDIDA", start: 1501, end: 1502, speaker: 1 },
+          ]
+        : [
+            { word: "antes", start: 14, end: 15, speaker: 0 },
+            { word: "PERDIDA", start: 16, end: 17, speaker: 0 },
+            { word: "depois", start: 40, end: 41, speaker: 0 },
+          ];
+    return jsonResponse({ words });
+  });
+  const res = await transcribeViaApi(audio, SAMPLE_RATE, builtin(), { diarize: "builtin", encode: fakeEncode, fetchImpl, sleep: noSleep });
+
+  assert.equal(calls.length, 2);
+  const text = res.chunks.map((c) => c.text).join(" ");
+  assert.equal(text, "antes PERDIDA depois");
+  const perdida = res.chunks.find((c) => c.text.includes("PERDIDA"));
+  assert.equal(perdida.timestamp[0], 1501);
+});
+
 test("timeout do serviço (524) parte o pedaço ao meio em vez de falhar a reunião", async () => {
   const audio = new Float32Array(SAMPLE_RATE * 2000); // ~33 min: cabe num pedaço
   const sizes = [];

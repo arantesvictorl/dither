@@ -72,9 +72,11 @@ transcrição começou), não pela data da reunião.
 
 O motor roda **uma transcrição por Sessão de cada vez**: dois pedidos juntos
 (automático + clique, recuperação + clique) seriam dois envios pagos e dois
-`.txt` ("nome (1).txt"). Uma Sessão que já foi transcrita antes
-(`transcriptSavedAt`, ou `finishedAt` nas mais antigas) e é transcrita de novo
-sobrescreve o arquivo.
+`.txt` ("nome (1).txt"). Uma Sessão transcrita de novo sobrescreve o `.txt`
+que ela mesma salvou: o caminho em que o navegador gravou fica em
+`transcriptFile`, porque o nome calculado pode ser o de outra Sessão do mesmo
+minuto e título (aí esta foi salva como "nome (1).txt"). Sem `transcriptFile`,
+nada é sobrescrito.
 
 **Gravação viva** é a parte da Sessão que só existe enquanto se grava: a aba, o
 relógio, as falas ativas e o watchdog. Não é persistida além do mínimo que
@@ -152,8 +154,8 @@ vai comprimida em Ogg Opus (`lib/opus-ogg.js`, WebCodecs), inteira ou em pedaço
 iguais de até 40 min (`planPieces`, em `lib/stt-api.js`), e as vozes saem da
 própria resposta: a Sessão registra `diarization: "transcription"`. O método
 escolhido em "Quem falou" só entra se a resposta vier sem as vozes. Os pedaços
-se sobrepõem 30 s, cada um fica com as linhas que começam no seu lado do meio da
-sobreposição, e as vozes de um pedaço são casadas com as do outro por
+se sobrepõem 30 s, cada um fica com as palavras que começam no seu lado do meio da
+sobreposição (sem horário por palavra, com as linhas), e as vozes de um pedaço são casadas com as do outro por
 `linkWindowVoices`. O Scribe devolve um segmento único para o áudio todo, então
 as linhas são montadas pelas palavras (`linesFromWords`): fecham quando muda
 quem fala, numa pausa de 1,2 s, no fim de uma frase com mais de 4 s, ou aos 30 s.

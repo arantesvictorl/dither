@@ -226,8 +226,11 @@ export function createEngine({ emit, saveFile = null }) {
       // Depois de marcar pronto, nunca antes: o arquivo em Downloads é cópia do
       // que já está salvo, e falha nele não pode desfazer nem atrasar a sessão.
       // O áudio não sai aqui — ele já foi salvo quando a gravação parou.
-      if (await autoSaveTranscript(session, aligned, saveFile)) {
-        await updateSession(sid, { transcriptSavedAt: Date.now() }).catch(() => {});
+      const saved = await autoSaveTranscript(session, aligned, saveFile);
+      if (saved) {
+        const patch = { transcriptSavedAt: Date.now() };
+        if (typeof saved === "string") patch.transcriptFile = saved;
+        await updateSession(sid, patch).catch(() => {});
       }
     } catch (err) {
       console.error("[meet-whisper] transcription failed:", err);
