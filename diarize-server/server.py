@@ -17,13 +17,15 @@ Duas metades, pra não gastar placa de vídeo parado:
 
 import multiprocessing as mp
 import os
+import re
 import tempfile
 import threading
 import time
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 import worker
 
@@ -31,6 +33,9 @@ MODEL = os.environ.get("DIARIZE_MODEL", "pyannote/speaker-diarization-community-
 IDLE_UNLOAD_SECONDS = float(os.environ.get("IDLE_UNLOAD_SECONDS", "300"))
 LOAD_TIMEOUT_SECONDS = float(os.environ.get("LOAD_TIMEOUT_SECONDS", "600"))
 API_KEY = os.environ.get("API_KEY", "").strip()
+# Origens web que podem chamar a API, além das extensões (separadas por vírgula).
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+EXTENSION_ORIGIN = r"^(moz|chrome)-extension://[^/]+$"
 
 
 def log(msg):
@@ -143,9 +148,27 @@ def reaper():
 threading.Thread(target=reaper, daemon=True, name="idle-reaper").start()
 
 app = FastAPI(title="Meet Whisper diarization", version="1.0")
-# A extensão já tem permissão de host pro endereço; o CORS aberto é pra páginas
-# de teste. A API só escuta em 127.0.0.1 por padrão (ver compose.yaml).
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+# Escutar só em 127.0.0.1 não basta: qualquer site aberto no navegador consegue
+# mandar um POST pra localhost, e sem chave ele carregaria o modelo na GPU e
+# encheria o disco de uploads. Navegador sempre manda `Origin` num POST de
+# outra origem, então pedido com `Origin` de página web é recusado antes de o
+# corpo ser lido. Passam: a extensão (moz-extension://, chrome-extension://),
+# quem não manda `Origin` (curl, scripts) e o que estiver em ALLOWED_ORIGINS.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_origin_regex=EXTENSION_ORIGIN,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def reject_web_origins(request: Request, call_next):
+    origin = request.headers.get("origin")
+    if origin is not None and origin not in ALLOWED_ORIGINS and not re.match(EXTENSION_ORIGIN, origin):
+        return JSONResponse({"detail": "origem recusada"}, status_code=403)
+    return await call_next(request)
 
 
 def check_key(authorization):

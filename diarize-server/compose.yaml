@@ -21,6 +21,9 @@ services:
       # Hugging Face). Com o modelo já no cache montado abaixo, pode ficar vazio.
       HF_TOKEN: "${HF_TOKEN:-}"
       API_KEY: "${DIARIZE_API_KEY:-}"
+      # Páginas web que podem chamar a API (separadas por vírgula). A extensão
+      # sempre pode; as outras origens web são recusadas.
+      ALLOWED_ORIGINS: "${DIARIZE_ALLOWED_ORIGINS:-}"
     volumes:
       # O cache do Hugging Face da máquina: o modelo é baixado uma vez só.
       - "${HF_CACHE_DIR:-${HOME}/.cache/huggingface}:/hf"
