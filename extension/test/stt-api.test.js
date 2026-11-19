@@ -530,6 +530,22 @@ test("na emenda dos pedaços o corte é por palavra: nada some se as respostas a
   assert.equal(perdida.timestamp[0], 1501);
 });
 
+test("gpt-4o-transcribe-diarize como modelo que já diz quem falou mantém o pedido da OpenAI", async () => {
+  const audio = new Float32Array(SAMPLE_RATE * 120);
+  const reply = () => jsonResponse({ segments: [{ start: 1, end: 3, text: "oi", speaker: "A" }] });
+  const cfg = builtin({ provider: "openai", model: "gpt-4o-transcribe-diarize", uploadLimitMb: 24 });
+  for (const encode of [fakeEncode, null]) {
+    const { calls, fetchImpl } = fakeFetch(reply);
+    const res = await transcribeViaApi(audio, SAMPLE_RATE, cfg, { diarize: "builtin", encode, fetchImpl, sleep: noSleep });
+    const form = calls[0].init.body;
+    assert.equal(form.get("response_format"), "diarized_json");
+    assert.equal(form.get("chunking_strategy"), "auto");
+    assert.equal(form.get("diarize"), null);
+    assert.deepEqual(form.getAll("timestamp_granularities[]"), []);
+    assert.ok(res.voices.length > 0);
+  }
+});
+
 test("timeout do serviço (524) parte o pedaço ao meio em vez de falhar a reunião", async () => {
   const audio = new Float32Array(SAMPLE_RATE * 2000); // ~33 min: cabe num pedaço
   const sizes = [];

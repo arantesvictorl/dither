@@ -508,7 +508,9 @@ function formFor(api, blob, filename, diarize = null, caps = newCaps()) {
   form.append("model", api.model);
   // O gpt-4o-transcribe-diarize recusa `verbose_json`: mesmo sem pedir quem
   // falou, só `diarized_json` traz os timestamps de que o alinhamento precisa.
-  if (diarize === "openai" || (!diarize && /diarize/i.test(api.model))) {
+  // Como modelo que já diz quem falou (`builtin`), é o mesmo pedido: o falante
+  // vem em `segments[].speaker`.
+  if (diarize === "openai" || ((!diarize || diarize === "builtin") && /diarize/i.test(api.model))) {
     form.append("response_format", "diarized_json");
     // Obrigatório no gpt-4o-transcribe-diarize acima de 30 s de áudio.
     form.append("chunking_strategy", "auto");
