@@ -148,8 +148,8 @@ import Testing
         #expect(lines[0] == "Reunião: Planejamento semanal")
         #expect(lines[1] == "Início: 24/11/2026 14:30")
         #expect(lines[2] == "Duração: 42 min")
-        #expect(lines[4] == "[00:00–00:02] Ana: Bom dia.")
-        #expect(lines[7] == "[1:01:40–1:01:42] Não identificado: Até mais.")
+        #expect(lines[4] == "[00:00 a 00:02] Ana: Bom dia.")
+        #expect(lines[7] == "[1:01:40 a 1:01:42] Não identificado: Até mais.")
     }
 
     @Test func aLongSilenceStartsANewParagraphForTheSameSpeaker() {

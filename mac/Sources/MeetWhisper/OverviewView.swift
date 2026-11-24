@@ -115,7 +115,7 @@ struct OverviewView: View {
                     Button("Conectar a agenda") { go(.agenda) }.buttonStyle(QuietButtonStyle())
                 } else if let next = model.upcoming.first {
                     Text(next.title).font(.round(16, .heavy)).foregroundStyle(Theme.text).lineLimit(1)
-                    Caption("\(Format.day(next.startDate)), \(Format.time(next.startDate))–\(Format.time(next.endDate))")
+                    Caption("\(Format.day(next.startDate)) às \(Format.time(next.startDate))")
                     MeetButton(link: next.meetUrl)
                 } else {
                     Caption("Nada nos próximos dias")

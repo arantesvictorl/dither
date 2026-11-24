@@ -340,7 +340,7 @@ public final class BridgeAPI {
 
     static func page(title: String, text: String) -> String {
         """
-        <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>\(title) — Meet Whisper</title>
+        <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>\(title) | Meet Whisper</title>
         <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f4f6;color:#0d1017;
         font:15px/1.55 -apple-system,system-ui,sans-serif}main{background:#fff;border:1px solid #e5e7eb;border-radius:12px;
         padding:28px 32px;max-width:420px}h1{font-size:18px;margin:0 0 8px}p{margin:0;color:#4b5563}

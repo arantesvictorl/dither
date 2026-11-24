@@ -73,7 +73,7 @@ public enum TranscriptFormatter {
         ]
         for segment in transcript.segments {
             let speaker = segment.speakers.isEmpty ? unknownSpeaker : segment.speakers.joined(separator: " + ")
-            lines.append("[\(clock(segment.start))–\(clock(segment.end))] \(speaker): \(segment.text)")
+            lines.append("[\(clock(segment.start)) a \(clock(segment.end))] \(speaker): \(segment.text)")
         }
         return lines.joined(separator: "\n") + "\n"
     }
