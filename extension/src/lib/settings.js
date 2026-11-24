@@ -259,9 +259,13 @@ export const DEFAULTS = {
   // seguidas, ou pra não gastar API sem revisar antes). A gravação fica salva
   // de qualquer jeito, e o popup transcreve quando o usuário mandar.
   autoTranscribe: true,
-  // Gravar sozinho ao entrar na reunião. Desligado por padrão: gravar sem
-  // ninguém ter pedido é o tipo de surpresa que ninguém quer numa reunião.
-  autoStart: false,
+  // Gravar sozinho ao entrar na reunião. Ligado por padrão: quem instala quer a
+  // reunião transcrita, e depender de lembrar do clique era perder a reunião em
+  // que ele foi esquecido. O aviso "Gravação iniciada" aparece toda vez, e quem
+  // prefere mandar gravar na mão desliga nas Configurações (o `false` salvo é
+  // respeitado). No Chrome isso só ficou possível com a captura pela página,
+  // que não precisa do gesto do tabCapture.
+  autoStart: true,
   // Na aba da reunião ociosa, o clique no ícone grava direto em vez de abrir o
   // popup. Ligado por padrão: é o que o aviso "clique no ícone pra gravar"
   // sempre prometeu — e no Chrome o clique é justamente o gesto que o

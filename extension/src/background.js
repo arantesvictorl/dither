@@ -5,15 +5,16 @@
 // O que sobra é efeito — captura, notificação, ícone.
 //
 // "mw-capture" é resolvido pelo build: capture/chrome.js (tabCapture +
-// offscreen) ou capture/firefox.js (captura na página + motor local). É o único
-// seam onde os navegadores divergem — todo o resto deste arquivo é comum.
+// offscreen, com a captura na página de reserva pra quando falta o gesto) ou
+// capture/firefox.js (captura na página + motor local). É o único seam onde os
+// navegadores divergem, e todo o resto deste arquivo é comum.
 
 import capture from "mw-capture";
 import { beginRecord, markStopped, markFailed, createRecordingState } from "./lib/session.js";
 import { serve, callTab, BACKGROUND, HEARTBEAT_PORT } from "./lib/bus.js";
 import { isMeetingUrl, meetingCode } from "./lib/meet.js";
 import { getSettings, onSettingsChanged } from "./lib/settings.js";
-import { appendCaptureEvent, listSessions, getTranscript, getChunkBlobs } from "./lib/db.js";
+import { appendCaptureEvent, listSessions, getTranscript, getChunkBlobs, deleteSession } from "./lib/db.js";
 import {
   createClient, createSync, createLink, liveStatus, getCompanion, isLinked, onCompanionChanged,
 } from "./lib/companion.js";
@@ -349,7 +350,12 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
     rec.abandon();
     const error = res?.error || "falha ao iniciar captura";
     console.error(`[meet-whisper] startRecording FALHOU: ${error}`);
-    await markFailed(id, error);
+    // `discard` vem do roteador do Chrome quando a captura pela página não
+    // iniciou: era uma tentativa sem gesto, que antes nem chegava a criar
+    // registro. Apagar mantém isso, em vez de empilhar uma Sessão "falhou" a
+    // cada reunião em que o início automático não deu certo.
+    if (res?.discard) await deleteSession(id).catch(() => markFailed(id, error));
+    else await markFailed(id, error);
     return { ok: false, error };
   }
   Promise.resolve(capture.warm()).catch(() => {});
@@ -360,8 +366,10 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
 
   // No Firefox o mic vem de dentro da página do Meet — permissão da extensão
   // não existe nem resolve; sem mic ali significa que o Meet não abriu device.
+  // O mesmo vale no Chrome quando a gravação saiu pela página.
+  const micFromPage = MW_BROWSER === "firefox" || prep?.mode === "page";
   const micNote = captureMic && !res.micOk
-    ? (MW_BROWSER === "firefox"
+    ? (micFromPage
         ? "Sem a sua voz: o Meet não está usando o microfone."
         : "Sem a sua voz. Permita o microfone pelo ícone da extensão.")
     : "Para parar, clique no ícone da extensão.";
@@ -418,10 +426,12 @@ async function autoStop(title, detail = title) {
 //
 // No Chrome isso esbarra numa regra do navegador: `tabCapture` exige que a
 // extensão tenha sido "invocada" naquela aba (clique no ícone ou atalho), então
-// um começo espontâneo costuma ser recusado. A tentativa acontece do mesmo
-// jeito — quando o usuário já clicou no ícone naquela aba, ela passa —, e o que
-// falha vira o aviso de sempre em vez de uma sessão quebrada: `capture.prepare`
-// estoura ANTES de qualquer registro ser criado.
+// um começo espontâneo é recusado. O roteador da captura (capture/router.js)
+// resolve isso gravando de dentro da página do Meet, que não precisa de gesto.
+// Quando nem isso é possível (aba aberta antes de a extensão ser instalada ou
+// recarregada, áudio da página ainda suspenso), o que falha vira o aviso de
+// sempre em vez de uma sessão quebrada: ou `capture.prepare` estoura ANTES de
+// qualquer registro ser criado, ou o registro é apagado (`discard`).
 async function maybeAutoStart(tabId) {
   if (tabId == null || autoStartDone.has(tabId) || rec.isRecording()) return;
 

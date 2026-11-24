@@ -78,6 +78,25 @@ que ela mesma salvou: o caminho em que o navegador gravou fica em
 minuto e título (aí esta foi salva como "nome (1).txt"). Sem `transcriptFile`,
 nada é sobrescrito.
 
+**Modo de captura** (`captureMode` na Sessão, só no Chrome). O Chrome grava de
+dois jeitos, e quem escolhe a cada gravação é o roteador (`capture/router.js`):
+
+- `tab`: `tabCapture` + offscreen. É o caminho de sempre, usado toda vez que
+  existe um gesto na extensão (botão do popup, clique no ícone, atalho). O
+  Chrome só entrega o áudio da aba depois desse gesto.
+- `page`: a captura de dentro da página do Meet (`capture/page.js`, com
+  `capture-probe.js` e `capture-bridge.js`), a mesma do Firefox. Entra quando o
+  `tabCapture` é recusado por falta de gesto, que é o caso de gravar sozinho ao
+  entrar na reunião. Os chunks chegam ao service worker por port e vão para o
+  IndexedDB. O motor continua no offscreen, que lê do mesmo banco.
+
+O modo `page` só é escolhido se a ponte responde naquela aba. Numa aba aberta
+antes de a extensão ser instalada ou recarregada ela não existe, e aí aparece o
+aviso de sempre pedindo o clique. Se a página não consegue gravar, o registro é
+apagado e o mesmo aviso aparece: uma tentativa sem gesto nunca deixa uma Sessão
+`failed` para trás. No modo `page` valem as regras do Firefox para o Microfone
+(o track que o Meet transmite) e para a Gravação muda (o probe mede os ramos).
+
 **Gravação viva** é a parte da Sessão que só existe enquanto se grava: a aba, o
 relógio, as falas ativas e o watchdog. Não é persistida além do mínimo que
 precisa sobreviver ao service worker dormindo.
@@ -296,8 +315,7 @@ transmitir sai do ramo: a gravação não pega o que a reunião não ouve.
 
 O programa para Mac em `mac/`, **opcional**. A extensão é a dona dos dados e
 funciona igual sem ele; o App é um espelho que mostra o que ela faz e libera o
-que o navegador não deixa: gravar os arquivos em qualquer pasta do disco e
-cruzar as reuniões com o Google Agenda.
+que o navegador não deixa: gravar os arquivos em qualquer pasta do disco.
 
 Os dois conversam por HTTP em `127.0.0.1` (`lib/companion.js` de um lado,
 `MeetWhisperCore/BridgeAPI.swift` do outro; o protocolo está em
@@ -316,14 +334,6 @@ Os dois conversam por HTTP em `127.0.0.1` (`lib/companion.js` de um lado,
   fechado sobe quando ele abrir. O áudio só sobe para Sessões gravadas depois
   do pareamento, para que conectar o App não dispare o envio de meses de
   gravações.
-
-**Evento** é uma reunião do Google Agenda. Uma Sessão é ligada a um Evento
-quando os dois têm o mesmo código do Meet e a gravação começou dentro do
-horário do Evento, com meia hora de folga (`CalendarMatcher`, no App, e
-`eventForMeeting`, na extensão). Numa reunião recorrente, que repete o código
-toda semana, vale a ocorrência de início mais próximo. O Evento dá o título à
-Sessão que o Meet deixou sem nome, e no arquivo do App o título do Evento vale
-mais que o do Meet.
 
 ## Seam
 

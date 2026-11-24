@@ -132,17 +132,19 @@ test("dtypeFor mantém fp16 + q4 como o padrão de sempre", () => {
 // === Automação da gravação ===
 
 // O storage escrito por versões ANTERIORES a esses campos não pode mudar o
-// comportamento de quem atualizou: transcrever ao parar sempre foi o padrão, e
-// gravar sozinho nunca foi.
+// comportamento de quem atualizou: transcrever ao parar sempre foi o padrão.
 test("autoTranscribe é true por padrão, inclusive pra storage antigo sem o campo", () => {
   assert.equal(normalize().autoTranscribe, true);
   assert.equal(normalize({ engine: LOCAL, language: "portuguese" }).autoTranscribe, true);
   assert.equal(normalize({ autoTranscribe: false }).autoTranscribe, false);
 });
 
-test("autoStart é false por padrão — gravar sem pedir é opt-in", () => {
-  assert.equal(normalize().autoStart, false);
-  assert.equal(normalize({ engine: LOCAL }).autoStart, false);
+// Entrar na reunião já grava. Quem desligou continua com desligado: o `false`
+// salvo não pode ser atropelado pelo padrão novo.
+test("autoStart é true por padrão, e o false que o usuário salvou é respeitado", () => {
+  assert.equal(normalize().autoStart, true);
+  assert.equal(normalize({ engine: LOCAL }).autoStart, true);
+  assert.equal(normalize({ autoStart: false }).autoStart, false);
   assert.equal(normalize({ autoStart: true }).autoStart, true);
 });
 

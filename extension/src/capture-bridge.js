@@ -1,4 +1,9 @@
-// A ponte da captura do FIREFOX: content script ISOLADO na aba do Meet.
+// A ponte da captura na página: content script ISOLADO na aba do Meet.
+//
+// Vale pros dois navegadores: no Firefox é o único jeito de gravar, no Chrome é
+// o modo que dispensa o gesto do tabCapture (ver capture/router.js). Onde os
+// comentários dizem "event page", no Chrome leia "service worker": os dois
+// dormem e voltam do mesmo jeito, e o port reconecta igual.
 //
 // O probe (MAIN world) grava mas não tem chrome.runtime; o background persiste
 // mas não enxerga a página. Isto aqui é só o fio entre os dois:
@@ -119,6 +124,10 @@ function start() {
   });
 
   serve(CAPTURE_BRIDGE, {
+    // "Tem ponte nesta aba?": é o que o roteador do Chrome pergunta antes de
+    // escolher gravar pela página. Só responder já é a resposta: uma aba aberta
+    // antes de a extensão ser instalada ou recarregada não tem quem atenda.
+    ping: async () => ({ ok: true }),
     start: async (msg) => {
       console.log(`[meet-whisper] ponte: start recebido (sessão ${msg.sessionId}), repassando pro probe`);
       sessionId = msg.sessionId;

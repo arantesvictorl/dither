@@ -4,8 +4,17 @@
 // firefox.js) — é o único ponto onde os dois navegadores divergem de verdade.
 // Aqui não mora regra de gravação nenhuma: só o transporte até o offscreen, que
 // é quem captura (offscreen.js) usando o motor compartilhado (lib/engine.js).
+//
+// O que o background recebe não é mais só esse transporte: é o roteador
+// (capture/router.js) com dois modos. `tab` é o de sempre, definido aqui. `page`
+// é a captura na página do Meet (capture/page.js), que entra quando o tabCapture
+// é recusado por falta de gesto. As peças reais são montadas no fim do arquivo.
 
-import { call, post, OFFSCREEN } from "../lib/bus.js";
+import { call, callTab, post, OFFSCREEN } from "../lib/bus.js";
+import { updateSession } from "../lib/db.js";
+import { createPageCapture } from "./page.js";
+import { createChromeCapture } from "./router.js";
+import { CAPTURE_BRIDGE } from "./protocol.js";
 
 const OFFSCREEN_URL = "offscreen.html";
 
@@ -19,7 +28,7 @@ async function ensureOffscreen() {
   });
 }
 
-export default {
+const tab = {
   /** Eventos do capture chegam por mensagem do offscreen — o serve() do
    *  background já os trata; aqui não há nada pra ligar. */
   init() {},
@@ -93,3 +102,43 @@ export default {
     return res?.state || "unknown";
   },
 };
+
+// O motor que a captura na página enxerga. O service worker não tem DOM, então
+// nada roda aqui: cada operação é o mesmo pedido ao offscreen que o modo "tab"
+// faz, e o offscreen lê os chunks do IndexedDB que o service worker gravou.
+const page = createPageCapture({
+  engine: {
+    runTranscription: (sessionId) => tab.transcribe(sessionId),
+    saveAudio: (sessionId) => tab.saveAudio(sessionId),
+    warmModel: () => tab.warm(),
+  },
+});
+
+// A ponte responde na hora ou não existe. O prazo curto é pra aba travada: o
+// início automático não pode ficar pendurado esperando uma resposta que não vem.
+const PING_TIMEOUT_MS = 1500;
+
+function pingBridge(tabId) {
+  return Promise.race([
+    callTab(tabId, "ping", {}, CAPTURE_BRIDGE),
+    new Promise((resolve) => setTimeout(() => resolve(null), PING_TIMEOUT_MS)),
+  ]);
+}
+
+// storage.session: some quando o navegador fecha (a gravação também) e
+// sobrevive ao service worker dormir, que é o que o roteador precisa.
+const storage = {
+  get: async (key) => (await chrome.storage.session.get(key))[key],
+  set: (key, value) => chrome.storage.session.set({ [key]: value }),
+  remove: (key) => chrome.storage.session.remove(key),
+};
+
+export default createChromeCapture({
+  tab,
+  page,
+  storage,
+  pingBridge,
+  recordMode: async (sessionId, mode) => {
+    await updateSession(sessionId, { captureMode: mode });
+  },
+});

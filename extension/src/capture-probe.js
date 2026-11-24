@@ -1,7 +1,10 @@
-// A captura do FIREFOX: roda no MAIN world da página do Meet, em document_start.
+// A captura na página: roda no MAIN world da página do Meet, em document_start.
 //
-// O Firefox não tem chrome.tabCapture nem documento offscreen — o áudio da
-// reunião só é alcançável de dentro da página. A fonte é a mesma verdade que o
+// Vale pros dois navegadores. O Firefox não tem chrome.tabCapture nem documento
+// offscreen, então o áudio da reunião só é alcançável de dentro da página. O
+// Chrome tem os dois, mas o tabCapture exige um gesto na barra da extensão, e
+// gravar sozinho ao entrar na reunião não tem gesto: aí ele grava por aqui
+// também (ver capture/router.js). A fonte é a mesma verdade que o
 // mic-probe já usa: o RTCPeerConnection do Meet. Os RECEIVERS carregam o áudio
 // dos outros participantes (é o que a aba toca); o SENDER carrega a SUA voz como
 // os participantes ouvem (device escolhido pelo Meet, mudo do Meet aplicado).
@@ -127,6 +130,34 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
     return rms > 0 ? Math.round(20 * Math.log10(rms)) : -120;
   }
 
+  // No Chrome, um track remoto de WebRTC ligado só ao Web Audio pode sair mudo:
+  // o áudio só corre quando algum elemento de mídia também puxa o track. O Meet
+  // toca os dele em elementos <audio>, o que já resolveria, mas a gravação não
+  // pode depender de como o Meet monta a página. Um <audio> mudo, fora do DOM,
+  // garante o consumo sem tocar nada. O Firefox não tem esse comportamento e
+  // segue exatamente como era.
+  const NEEDS_MEDIA_SINK = typeof MW_BROWSER !== "undefined" && MW_BROWSER !== "firefox";
+  const remoteSinks = new Map(); // track.id → HTMLAudioElement
+
+  function holdRemoteTrack(track) {
+    if (!NEEDS_MEDIA_SINK || remoteSinks.has(track.id)) return;
+    try {
+      const el = new Audio();
+      el.muted = true;
+      el.srcObject = new MediaStream([track]);
+      remoteSinks.set(track.id, el);
+    } catch {}
+  }
+
+  function releaseRemoteTrack(id) {
+    const el = remoteSinks.get(id);
+    if (!el) return;
+    try {
+      el.srcObject = null;
+    } catch {}
+    remoteSinks.delete(id);
+  }
+
   // Participantes entram e saem no meio da gravação: o poll pluga cada track de
   // recepção novo no mix assim que aparece. Track que termina só fica mudo —
   // desconectar é higiene, não correção.
@@ -146,11 +177,13 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
           src.connect(dest);
           src.connect(remoteMeter.an);
           connected.set(t.id, src);
+          holdRemoteTrack(t);
           t.addEventListener("ended", () => {
             try {
               connected.get(t.id)?.disconnect();
             } catch {}
             connected.delete(t.id);
+            releaseRemoteTrack(t.id);
           });
         } catch (e) {
           console.warn("[meet-whisper] não conectou track remoto ao mix:", e);
@@ -320,17 +353,17 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
     // sampleRate fixo, como no offscreen do Chrome: um device que caia pra taxa
     // baixa depois não pode contaminar o contexto da gravação inteira.
     ctx = new AudioContext({ sampleRate: 48000 });
-    // Sem nenhum clique na página (entrou na call sem clicar em nada), o Firefox
-    // deixa o contexto suspenso e o resume() só resolve no primeiro gesto —
-    // esperar por ele travava o start até a ponte desistir. Falha rápido, com
-    // o motivo e a saída.
+    // Sem nenhum clique na página (entrou na call sem clicar em nada), o
+    // navegador deixa o contexto suspenso e o resume() só resolve no primeiro
+    // gesto. Esperar por ele travava o start até a ponte desistir. Falha rápido,
+    // com o motivo e a saída.
     await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, RESUME_TIMEOUT_MS))]);
     if (ctx.state !== "running") {
       try {
         await ctx.close();
       } catch {}
       ctx = null;
-      return { ok: false, error: "o Firefox só libera o áudio depois de um clique na página do Meet: clique na reunião e inicie de novo" };
+      return { ok: false, error: "o navegador só libera o áudio depois de um clique na página do Meet: clique na reunião e inicie de novo" };
     }
     dest = ctx.createMediaStreamDestination();
     dest.channelCount = 2;
@@ -401,6 +434,7 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
       } catch {}
     }
     connected = new Map();
+    for (const id of [...remoteSinks.keys()]) releaseRemoteTrack(id);
     wantMic = false;
     detachMic();
     micMeter = null;

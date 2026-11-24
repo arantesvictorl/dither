@@ -8,13 +8,18 @@ se você preferir, apontando pra uma API de transcrição da sua escolha.
 
 Em `mac/` há um app companheiro para macOS. A extensão funciona igual sem ele;
 conectada a ele, as reuniões podem ser acompanhadas numa janela, salvas em
-qualquer pasta do computador (e não só em Downloads) e cruzadas com o Google
-Agenda. Instalação, uso e o protocolo entre os dois estão em
+qualquer pasta do computador (e não só em Downloads). Instalação, uso e o protocolo entre os dois estão em
 [mac/README.md](mac/README.md).
 
 ## Features
 
 - Captura áudio da aba do Meet + microfone, mixados
+- Grava sozinha ao entrar na reunião (ligado por padrão, desliga nas
+  Configurações). No Chrome há dois modos de captura: com um gesto na extensão
+  (popup, clique no ícone, atalho) grava pelo `tabCapture`, como sempre; sem
+  gesto, que é o caso do início automático, grava de dentro da página do Meet,
+  como no Firefox. Numa aba do Meet aberta antes de instalar ou recarregar a
+  extensão o modo sem gesto não existe, e aparece o aviso pedindo o clique
 - Seletor de microfone (por padrão prefere o mic embutido — usar o mic de um
   fone Bluetooth derruba o fone pra qualidade de chamada mono no sistema todo)
 - Para sozinha quando a reunião termina (ou quando a aba fecha/navega). Se a
@@ -219,6 +224,10 @@ extension/
 │   ├── background.js       adapter dos eventos do Chrome (mensagens, atalho, abas, ícone)
 │   ├── offscreen.js        captura de áudio + transcrição (escolhe o motor)
 │   ├── content.js          heartbeat, aviso "pronto pra gravar", repasse das falas
+│   ├── capture-probe.js    captura na página do Meet (MAIN world): mix do WebRTC em chunks
+│   ├── capture-bridge.js   leva os chunks do probe ao background, com ack
+│   ├── capture/            o backend de captura por navegador: chrome.js (tabCapture) com
+│   │                       router.js (escolhe entre aba e página), firefox.js, page.js
 │   ├── popup.js            UI da extensão
 │   ├── viewer.js           página de leitura da transcrição
 │   ├── options.js          tela de configurações

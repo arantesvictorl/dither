@@ -69,6 +69,11 @@ const sharedEntries = {
   options: "src/options.js",
   // Worker da diarização: carregado por URL (new Worker), não por <script>.
   "diarize-worker": "src/diarize-worker.js",
+  // A captura na página do Meet (probe no MAIN world + ponte isolada). Nasceu
+  // só do Firefox; o Chrome passou a usá-la pra gravar sem o gesto que o
+  // tabCapture exige (ver src/capture/router.js).
+  "capture-bridge": "src/capture-bridge.js",
+  "capture-probe": "src/capture-probe.js",
 };
 
 const targetConfig = {
@@ -89,18 +94,15 @@ const targetConfig = {
     target: "firefox128", // world MAIN em content_scripts exige 128+
     plugins: [capturePlugin("firefox")],
     define: { MW_BROWSER: '"firefox"' },
-    entryPoints: {
-      ...sharedEntries,
-      "capture-bridge": "src/capture-bridge.js",
-      "capture-probe": "src/capture-probe.js",
-    },
+    entryPoints: { ...sharedEntries },
   },
 };
 
 // O manifest do Firefox deriva do manifest.json (que segue sendo o do Chrome,
 // intocado): mesmas permissões menos as que o Firefox não conhece, background
-// como página de evento (tem DOM — é onde o motor roda) e os dois content
-// scripts extras da captura.
+// como página de evento (tem DOM, é onde o motor roda). Os content scripts
+// são os mesmos: os dois da captura na página já vêm do manifest.json, e
+// acrescentá-los aqui de novo os injetaria em dobro.
 function firefoxManifest(m) {
   const out = structuredClone(m);
   out.permissions = m.permissions.filter((p) => !["tabCapture", "offscreen"].includes(p));
@@ -114,22 +116,6 @@ function firefoxManifest(m) {
       data_collection_permissions: { required: ["none"] },
     },
   };
-  out.content_scripts = [
-    ...m.content_scripts,
-    {
-      matches: ["https://meet.google.com/*"],
-      js: ["dist/capture-probe.js"],
-      run_at: "document_start",
-      all_frames: false,
-      world: "MAIN",
-    },
-    {
-      matches: ["https://meet.google.com/*"],
-      js: ["dist/capture-bridge.js"],
-      run_at: "document_idle",
-      all_frames: false,
-    },
-  ];
   return out;
 }
 
