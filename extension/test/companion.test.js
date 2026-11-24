@@ -275,7 +275,7 @@ function syncHarness({ cfg = WANT_AUDIO, sessions = [SESSION], client = {}, chun
     state: async () => (calls.push(["state"]), { ok: true, status: 200, app: "meet-whisper-mac", save: cfg.state?.save }),
     putSession: (id, rec) => ok("putSession", id, rec),
     putTranscript: (id, p) => ok("putTranscript", id, p),
-    putAudio: (id, blob) => ok("putAudio", id, blob),
+    putAudio: async (id, blob) => (calls.push(["putAudio", id, blob]), { ok: true, status: 200, path: `/pasta/${id}.webm` }),
     ...client,
   };
   const sync = createSync({
@@ -328,6 +328,24 @@ test("o App recusa um envio (500): segue para os próximos e tenta esse de novo 
   const h = syncHarness({ client: { putTranscript: async () => ({ ok: false, status: 500 }) } });
   assert.deepEqual(await h.sync.syncNow(), { ran: true, sent: 2 });
   assert.equal(h.synced().s1.transcript, undefined);
+  assert.equal(h.synced().s1.audio, true);
+});
+
+test("áudio que o App aceitou mas não gravou não conta como enviado, e espera antes de tentar de novo", async () => {
+  for (const answer of [{ ok: true, status: 200 }, { ok: false, status: 507 }]) {
+    const h = syncHarness({ client: { putAudio: async () => answer } });
+    assert.deepEqual(await h.sync.syncNow(), { ran: true, sent: 2 });
+    assert.equal(h.synced().s1.audio, undefined);
+    assert.equal(h.synced().s1.audioRetryAt, 777 + AUDIO_RETRY_MS);
+  }
+  const waiting = { s1: { meta: metaFingerprint(SESSION), transcript: 9000, audioRetryAt: 5000 } };
+  assert.deepEqual(planSync([SESSION], waiting, WANT_AUDIO, 4999), []);
+  assert.deepEqual(planSync([SESSION], waiting, WANT_AUDIO, 5000), [{ type: "audio", id: "s1" }]);
+});
+
+test("reunião removida no App (404 no áudio) não é reenviada para sempre", async () => {
+  const h = syncHarness({ client: { putAudio: async () => ({ ok: false, status: 404 }) } });
+  await h.sync.syncNow();
   assert.equal(h.synced().s1.audio, true);
 });
 
@@ -419,7 +437,7 @@ test("gravando, leva a reunião e quem está falando", () => {
 
 // === O elo ===
 
-import { createLink, PULSE_RECORDING_MS, PULSE_IDLE_MS } from "../src/lib/companion.js";
+import { createLink, PULSE_RECORDING_MS, PULSE_IDLE_MS, AUDIO_RETRY_MS } from "../src/lib/companion.js";
 
 function linkHarness({ cfg = LINKED, pushStatus } = {}) {
   let clock = 100_000;

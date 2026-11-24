@@ -60,9 +60,15 @@ const link = createLink({
 
 // O alarm de 1 min só existe com o App pareado: é ele que leva pro App o que
 // aconteceu com o service worker dormindo, e traz a agenda atualizada.
-function syncCompanionAlarm(cfg) {
-  if (isLinked(cfg)) chrome.alarms.create(COMPANION_ALARM, { periodInMinutes: 1 });
-  else chrome.alarms.clear(COMPANION_ALARM);
+//
+// Só cria se ainda não existe: criar um alarm com o mesmo nome recomeça a
+// contagem, e a configuração muda a cada status enviado (`lastSeenAt`). Recriado
+// a cada 30 s, o alarm de 60 s nunca dispararia com uma aba do Meet aberta.
+async function syncCompanionAlarm(cfg) {
+  try {
+    if (!isLinked(cfg)) return void (await chrome.alarms.clear(COMPANION_ALARM));
+    if (!(await chrome.alarms.get(COMPANION_ALARM))) chrome.alarms.create(COMPANION_ALARM, { periodInMinutes: 1 });
+  } catch {}
 }
 
 onCompanionChanged(syncCompanionAlarm);
@@ -594,12 +600,23 @@ function onModelProgress(progress) {
   link.pulse({ recording: true }); // o ritmo de "gravando": o App acompanha a barra
 }
 
+// O envio pra API termina em "upload 100%" e ninguém avisa que acabou (o
+// "ready" só vem do modelo local e da diarização). Sem limpar, o App mostraria
+// "enviando o áudio" pra sempre.
+function clearUploadProgress() {
+  if (modelProgress?.status !== "upload") return;
+  modelProgress = null;
+  chrome.storage.session.remove("modelProgress").catch(() => {});
+}
+
 function onTranscriptionDone() {
   notify("Transcrição pronta", "Clique no ícone da extensão para ler.");
+  clearUploadProgress();
   link.changed();
 }
 
 function onTranscriptionFailed(error) {
+  clearUploadProgress();
   link.changed();
   notify("A transcrição falhou", error ? `${error} — dá para tentar de novo pelo ícone da extensão.` : "Dá para tentar de novo pelo ícone da extensão.");
 }

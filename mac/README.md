@@ -134,7 +134,7 @@ com `Content-Length`. Os horários são em milissegundos, como no JavaScript.
 | `PUT /v1/status` | sim | O que a extensão está fazendo agora. Responde com o mesmo corpo de `/v1/state`. |
 | `PUT /v1/sessions/{id}` | sim | Cria ou atualiza o registro de uma reunião. |
 | `PUT /v1/sessions/{id}/transcript` | sim | `{ session, transcript }`. Guarda e, se configurado, grava o arquivo. Devolve o `path`. |
-| `PUT /v1/sessions/{id}/audio` | sim | O áudio cru no corpo. Grava na pasta, se configurado. |
+| `PUT /v1/sessions/{id}/audio` | sim | O áudio cru no corpo. Grava na pasta, se configurado, e devolve o `path`. Sem `path` (ou com 507, se a pasta falhou) a extensão tenta de novo mais tarde. |
 | `GET /oauth/google/callback` | não | Para onde o Google redireciona o navegador depois do consentimento. |
 
 O token vai em `Authorization: Bearer <token>`. Pedidos com `Origin` que não

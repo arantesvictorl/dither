@@ -235,13 +235,14 @@ export function transcriptPayload(session, transcript) {
 
 const DONE = "done";
 const RECORDING = "recording";
+export const AUDIO_RETRY_MS = 10 * 60 * 1000;
 
 /**
  * O que falta mandar. Puro: recebe as Sessões, o que já foi enviado
  * (`{ [id]: { meta, transcript, audio } }`) e a configuração.
  * Devolve ações na ordem em que devem sair, da Sessão mais antiga pra mais nova.
  */
-export function planSync(sessions, synced = {}, cfg = {}) {
+export function planSync(sessions, synced = {}, cfg = {}, now = Date.now()) {
   const save = cfg.state?.save;
   const wantAudio = Boolean(save?.enabled && save?.audio);
   const actions = [];
@@ -255,7 +256,10 @@ export function planSync(sessions, synced = {}, cfg = {}) {
     // Só o áudio do que foi gravado depois do pareamento: conectar o App não
     // pode disparar o envio de meses de reuniões antigas.
     const afterPairing = cfg.pairedAt != null && (s.startedAt || 0) >= cfg.pairedAt;
-    if (wantAudio && afterPairing && s.status !== RECORDING && !sent.audio) {
+    // Um envio que o App não conseguiu gravar (pasta fora do ar) espera um
+    // pouco antes de tentar de novo: são dezenas de MB a cada tentativa.
+    const waiting = sent.audioRetryAt != null && now < sent.audioRetryAt;
+    if (wantAudio && afterPairing && s.status !== RECORDING && !sent.audio && !waiting) {
       actions.push({ type: "audio", id: s.id });
     }
   }
@@ -309,7 +313,7 @@ export function createSync({
     const synced = pruneSynced(await loadSynced(), byId.keys());
     let sent = 0;
 
-    for (const action of planSync(sessions, synced, fresh)) {
+    for (const action of planSync(sessions, synced, fresh, now())) {
       const s = byId.get(action.id);
       const entry = (synced[s.id] ||= {});
       let res = null;
@@ -329,7 +333,18 @@ export function createSync({
         }
         const blob = new Blob(blobs, { type: blobs[0].type || "audio/webm" });
         res = await client.putAudio(s.id, blob);
-        if (res?.ok) entry.audio = true;
+        // "Enviado" é o arquivo gravado do outro lado (`path`), não um 200: o
+        // App não guarda cópia do áudio, então o que ele não gravou tem que
+        // subir de novo. 404 é a reunião removida no App, e aí é definitivo.
+        if (res?.ok && res.path) {
+          entry.audio = true;
+          delete entry.audioRetryAt;
+        } else if (res?.status === 404) {
+          entry.audio = true;
+        } else if (res) {
+          entry.audioRetryAt = now() + AUDIO_RETRY_MS;
+          res = { ok: false, status: res.status };
+        }
       }
       if (res === null) break; // o App sumiu no meio: o resto fica pra próxima
       if (res.ok) sent++;

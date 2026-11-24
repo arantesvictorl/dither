@@ -38,7 +38,7 @@ public final class BridgeAPI {
 
     public init(
         pairing: PairingManager, library: Library, version: String, home: String = NSHomeDirectory(),
-        timeZone: TimeZone = .current, now: @escaping () -> Date = Date.init,
+        timeZone: TimeZone = .autoupdatingCurrent, now: @escaping () -> Date = Date.init,
         settings: @escaping () -> AppSettings, calendar: @escaping () -> CalendarSnapshot
     ) {
         self.pairing = pairing
@@ -52,6 +52,17 @@ public final class BridgeAPI {
     }
 
     // MARK: Entrada
+
+    /// Quanto corpo um pedido pode mandar, decidido pelos cabeçalhos. Quem não
+    /// está pareado (ou vem de um site) só manda o suficiente para pedir o
+    /// pareamento; o limite grande é só do áudio de uma extensão aprovada.
+    public func bodyLimit(_ head: HTTPRequest) -> Int {
+        let trusted = BridgeAPI.isLoopbackHost(head.header("host"))
+            && (head.header("origin").map(BridgeAPI.isExtensionOrigin) ?? true)
+            && pairing.isKnown(head.bearerToken)
+        guard trusted else { return 64 * 1024 }
+        return head.path.hasSuffix("/audio") ? BridgeAPI.maxBody : 64 * 1024 * 1024
+    }
 
     public func handle(_ request: HTTPRequest) -> HTTPResponse {
         var response = route(request)
@@ -253,11 +264,13 @@ public final class BridgeAPI {
         let current = settings()
         if current.savesToFolder, current.saveAudio {
             let ext = Exporter.audioExtension(contentType: request.header("content-type"))
-            if let path = export(request.body, session: session, ext: ext, previous: session.audioPath, settings: current) {
-                library.update(id) { $0.audioPath = path }
-                body["path"] = path
-                onEvent(.sessionsChanged)
-            }
+            // O app não guarda cópia do áudio: se não gravou, a extensão precisa
+            // saber, para mandar de novo quando a pasta voltar.
+            guard let path = export(request.body, session: session, ext: ext, previous: session.audioPath, settings: current)
+            else { return .error(507, "não deu para gravar o áudio na pasta") }
+            library.update(id) { $0.audioPath = path }
+            body["path"] = path
+            onEvent(.sessionsChanged)
         }
         return .json(200, body)
     }

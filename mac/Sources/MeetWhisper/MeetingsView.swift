@@ -139,10 +139,14 @@ struct MeetingDetail: View {
 
     @ViewBuilder private func actions(_ transcript: Transcript?) -> some View {
         HStack(spacing: 8) {
-            if let path = session.transcriptPath {
+            // O arquivo pode ter sido movido ou apagado, e a pasta ou o formato podem
+            // ter mudado: salvar de novo está sempre à mão.
+            if let path = session.transcriptPath, FileManager.default.fileExists(atPath: path) {
                 Button("Mostrar no Finder") { model.reveal(path) }.buttonStyle(QuietButtonStyle())
-            } else if transcript != nil {
-                Button("Salvar na pasta") { model.export(session) }.buttonStyle(QuietButtonStyle())
+            }
+            if transcript != nil {
+                Button(session.transcriptPath == nil ? "Salvar na pasta" : "Salvar de novo") { model.export(session) }
+                    .buttonStyle(QuietButtonStyle())
             }
             if transcript != nil {
                 Button("Copiar texto") { model.copyTranscript(session) }.buttonStyle(QuietButtonStyle())

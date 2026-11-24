@@ -108,6 +108,13 @@ public final class PairingManager {
         return clients[index]
     }
 
+    /// O token é de um cliente pareado? Não anota nada: serve pra decidir, antes
+    /// de ler o corpo, quanto um pedido pode mandar.
+    public func isKnown(_ token: String?) -> Bool {
+        guard let token, !token.isEmpty else { return false }
+        return clients.contains { PairingManager.constantTimeEquals($0.token, token) }
+    }
+
     public func revoke(_ clientID: String) {
         clients.removeAll { $0.id == clientID }
     }

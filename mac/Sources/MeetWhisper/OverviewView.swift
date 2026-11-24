@@ -81,7 +81,9 @@ struct OverviewView: View {
                     let speakers = live.activeSpeakers ?? []
                     Text(speakers.isEmpty ? "Gravando a reunião." : "Falando: \(speakers.joined(separator: ", "))")
                         .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary).lineLimit(2)
-                } else if let progress = model.live?.modelProgress, let label = progressLabel(progress), model.extensionOnline {
+                } else if let progress = model.live?.modelProgress, let label = progressLabel(progress), model.extensionOnline,
+                    (progress.progress ?? 0) < 100
+                {
                     Label2(dot: Theme.accent, title: label, pulsing: true)
                     if let value = progress.progress {
                         ProgressView(value: min(max(value, 0), 100), total: 100).tint(Theme.accent)
@@ -240,7 +242,8 @@ struct PairRequestCard: View {
                 .foregroundStyle(Theme.accent)
                 .accessibilityLabel("Código \(request.code)")
             Button("Recusar") { model.deny(request) }.buttonStyle(QuietButtonStyle())
-            Button("Aprovar") { model.approve(request) }.buttonStyle(PrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+            // Sem atalho de teclado de propósito: aprovar pede um clique.
+            Button("Aprovar") { model.approve(request) }.buttonStyle(PrimaryButtonStyle())
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.accent.opacity(0.08)))

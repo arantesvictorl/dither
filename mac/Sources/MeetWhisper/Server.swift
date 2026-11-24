@@ -16,10 +16,15 @@ final class BridgeServer {
 
     private var listener: NWListener?
     private let handler: (HTTPRequest) -> HTTPResponse
+    private let bodyLimit: (HTTPRequest) -> Int
     private let onState: (State) -> Void
 
-    init(handler: @escaping (HTTPRequest) -> HTTPResponse, onState: @escaping (State) -> Void) {
+    init(
+        handler: @escaping (HTTPRequest) -> HTTPResponse, bodyLimit: @escaping (HTTPRequest) -> Int,
+        onState: @escaping (State) -> Void
+    ) {
         self.handler = handler
+        self.bodyLimit = bodyLimit
         self.onState = onState
     }
 
@@ -82,7 +87,7 @@ final class BridgeServer {
                 return
             }
             if let chunk { inbox.data.append(chunk) }
-            switch HTTPParser.parse(inbox.data, maxBody: BridgeAPI.maxBody) {
+            switch HTTPParser.parse(inbox.data, limit: self.bodyLimit) {
             case .complete(let request):
                 self.respond(connection, self.handler(request))
             case .invalid(let status, let message):

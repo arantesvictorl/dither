@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.addObserver(
             forName: .showMainWindow, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.openWindow() }
+            MainActor.assumeIsolated { self?.openWindow(activate: false) }
         }
 
         model.start()
@@ -88,7 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Janela
 
-    private func openWindow() {
+    /// `activate: false` traz a janela pra frente sem dar a ela o teclado.
+    private func openWindow(activate: Bool = true) {
         if window == nil {
             let created = NSWindow(contentViewController: NSHostingController(rootView: MainView(model: model)))
             created.title = "Meet Whisper"
@@ -101,6 +102,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             created.center()
             created.setFrameAutosaveName("MeetWhisperMain")
             window = created
+        }
+        guard activate else {
+            window?.orderFrontRegardless()
+            return
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)

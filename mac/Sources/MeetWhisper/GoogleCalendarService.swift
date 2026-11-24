@@ -133,6 +133,9 @@ final class GoogleCalendarService {
         let body = GoogleOAuth.refreshRequestBody(refreshToken: current.refreshToken, clientID: clientID, clientSecret: clientSecret)
         do {
             let renewed = try await requestTokens(body: body, previous: current)
+            // Desconectou (ou reconectou outra conta) enquanto o pedido estava no
+            // ar: guardar este token reconectaria a agenda sozinha.
+            guard tokens?.refreshToken == current.refreshToken else { throw ServiceError.notConnected }
             store(renewed)
             return renewed.accessToken
         } catch GoogleOAuth.TokenError.rejected(let reason) {

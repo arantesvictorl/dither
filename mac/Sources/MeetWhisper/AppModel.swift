@@ -70,6 +70,7 @@ final class AppModel: ObservableObject {
             handler: { [weak self] request in
                 MainActor.assumeIsolated { self?.serve(request) ?? HTTPResponse.error(500, "o app está encerrando") }
             },
+            bodyLimit: { [weak self] head in MainActor.assumeIsolated { self?.bridge.bodyLimit(head) ?? 0 } },
             onState: { [weak self] state in MainActor.assumeIsolated { self?.serverState = state } })
     }
 
@@ -114,6 +115,9 @@ final class AppModel: ObservableObject {
         switch event {
         case .pairRequested:
             pendingPairs = pairing.pending
+            // Mostra a janela, mas sem tomar o foco do teclado: o pedido chega sem
+            // token, de qualquer programa da máquina, e não pode ser aprovado por
+            // um Enter que a pessoa ia dar em outro app.
             NSApp.requestUserAttention(.informationalRequest)
             NotificationCenter.default.post(name: .showMainWindow, object: nil)
         case .status(let status):
@@ -292,6 +296,12 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 let events = try await google.fetchEvents(clientID: settings.googleClientID)
+                // Desconectou enquanto a busca estava no ar: o resultado não vale.
+                guard google.isConnected else {
+                    calendar = CalendarSnapshot()
+                    calendarBusy = false
+                    return
+                }
                 calendar = CalendarSnapshot(connected: true, account: google.account, syncedAt: Date(), events: events)
                 calendarError = nil
                 // A agenda dá nome às reuniões: as que mudaram de nome e já têm

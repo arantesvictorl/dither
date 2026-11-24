@@ -130,6 +130,27 @@ final class BridgeHarness {
         #expect(refused.headers["Access-Control-Allow-Origin"] == nil)
     }
 
+    @Test func onlyAPairedExtensionMaySendALargeBody() {
+        let h = BridgeHarness()
+        func head(_ path: String, token: String?, origin: String? = "chrome-extension://abcdefgh", host: String = "127.0.0.1:47823") -> HTTPRequest {
+            var headers = ["host": host]
+            if let token { headers["authorization"] = "Bearer \(token)" }
+            if let origin { headers["origin"] = origin }
+            return HTTPRequest(method: "PUT", path: path, headers: headers)
+        }
+        let small = 64 * 1024
+        #expect(h.bridge.bodyLimit(head("/v1/sessions/s1/audio", token: h.token)) == BridgeAPI.maxBody)
+        #expect(h.bridge.bodyLimit(head("/v1/sessions/s1/transcript", token: h.token)) == 64 * 1024 * 1024)
+        #expect(h.bridge.bodyLimit(head("/v1/sessions/s1/audio", token: nil)) == small)
+        #expect(h.bridge.bodyLimit(head("/v1/sessions/s1/audio", token: "errado")) == small)
+        #expect(h.bridge.bodyLimit(head("/v1/sessions/s1/audio", token: h.token, origin: "https://exemplo.com")) == small)
+        #expect(h.bridge.bodyLimit(head("/v1/sessions/s1/audio", token: h.token, host: "exemplo.com")) == small)
+
+        // Recusado pelos cabeçalhos, antes de o corpo chegar.
+        let request = "PUT /v1/sessions/s1/audio HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 999999999\r\n\r\n"
+        #expect(HTTPParser.parse(Data(request.utf8), limit: h.bridge.bodyLimit) == .invalid(413, "corpo grande demais"))
+    }
+
     @Test func unknownRoutesAre404() {
         let h = BridgeHarness()
         #expect(h.send("GET", "/v2/state").status == 404)
@@ -350,6 +371,15 @@ final class BridgeHarness {
         _ = h.send("PUT", "/v1/sessions/s1", body: h.json(h.recordJSON()))
         #expect(h.send("PUT", "/v1/sessions/s1/audio").status == 400)
         #expect(h.send("PUT", "/v1/sessions/..%2Fx/audio", body: Data([1])).status == 404)
+    }
+
+    @Test func audioThatCouldNotBeWrittenIsReportedSoTheExtensionRetries() {
+        let h = BridgeHarness()
+        h.settings.saveEnabled = true
+        h.settings.folderPath = "/dev/null/nao-e-pasta"
+        _ = h.send("PUT", "/v1/sessions/s1", body: h.json(h.recordJSON()))
+        #expect(h.send("PUT", "/v1/sessions/s1/audio", body: Data([1, 2, 3])).status == 507)
+        #expect(h.library.session("s1")?.audioPath == nil)
     }
 
     @Test func aFolderThatCannotBeWrittenDoesNotFailTheUpload() {

@@ -45,6 +45,13 @@ public enum HTTPParser {
     public static let maxHeaderBytes = 16 * 1024
 
     public static func parse(_ buffer: Data, maxBody: Int) -> HTTPParseResult {
+        parse(buffer) { _ in maxBody }
+    }
+
+    /// `limit` decide o tamanho máximo do corpo olhando só os cabeçalhos (o pedido
+    /// chega com o corpo vazio). Assim um corpo grande demais para quem pede é
+    /// recusado antes de ser lido, e não depois de ocupar a memória.
+    public static func parse(_ buffer: Data, limit: (HTTPRequest) -> Int) -> HTTPParseResult {
         let separator = Data([13, 10, 13, 10])
         guard let headEnd = buffer.range(of: separator) else {
             return buffer.count > maxHeaderBytes ? .invalid(431, "cabeçalhos grandes demais") : .incomplete
@@ -73,11 +80,6 @@ public enum HTTPParser {
             guard let parsed = Int(raw), parsed >= 0 else { return .invalid(400, "Content-Length inválido") }
             length = parsed
         }
-        if length > maxBody { return .invalid(413, "corpo grande demais") }
-        let bodyStart = headEnd.upperBound
-        guard buffer.endIndex - bodyStart >= length else { return .incomplete }
-        let body = buffer.subdata(in: bodyStart..<(bodyStart + length))
-
         let target = String(requestLine[1])
         let pieces = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
         let rawPath = pieces.isEmpty ? "/" : String(pieces[0])
@@ -92,8 +94,12 @@ public enum HTTPParser {
                 query[key] = kv.count == 2 ? formDecode(String(kv[1])) : ""
             }
         }
-        return .complete(
-            HTTPRequest(method: String(requestLine[0]).uppercased(), path: path, query: query, headers: headers, body: body))
+        var request = HTTPRequest(method: String(requestLine[0]).uppercased(), path: path, query: query, headers: headers)
+        if length > limit(request) { return .invalid(413, "corpo grande demais") }
+        let bodyStart = headEnd.upperBound
+        guard buffer.endIndex - bodyStart >= length else { return .incomplete }
+        request.body = buffer.subdata(in: bodyStart..<(bodyStart + length))
+        return .complete(request)
     }
 
     private static func formDecode(_ value: String) -> String {
@@ -132,7 +138,7 @@ public struct HTTPResponse: Equatable, Sendable {
     }
 
     static let reasons: [Int: String] = [
-        200: "OK", 204: "No Content", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
+        200: "OK", 204: "No Content", 507: "Insufficient Storage", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
         404: "Not Found", 405: "Method Not Allowed", 411: "Length Required", 413: "Payload Too Large",
         429: "Too Many Requests", 431: "Request Header Fields Too Large", 500: "Internal Server Error",
     ]
