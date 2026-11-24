@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["extension/**", "mac/**", ".github/workflows/ci.yml"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  extension:
+    name: Extensão (testes e build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run build:all
+
+  mac:
+    name: App para Mac (build e testes)
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build
+      - run: swift test
+      - run: ./scripts/build-app.sh
+      - name: Confere o pacote
+        run: |
+          test -x build/MeetWhisper.app/Contents/MacOS/MeetWhisper
+          test -f build/MeetWhisper.app/Contents/Resources/MeetWhisper.icns
+          codesign --verify --verbose build/MeetWhisper.app
+      - name: O app sobe e atende a extensão
+        run: ./scripts/smoke-test.sh

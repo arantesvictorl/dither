@@ -292,6 +292,39 @@ silêncio. Sem track de envio no começo, cai num `getUserMedia` próprio e troc
 pro track do Meet assim que ele aparecer. Um track que segue vivo mas que o Meet parou de
 transmitir sai do ramo: a gravação não pega o que a reunião não ouve.
 
+## App
+
+O programa para Mac em `mac/`, **opcional**. A extensão é a dona dos dados e
+funciona igual sem ele; o App é um espelho que mostra o que ela faz e libera o
+que o navegador não deixa: gravar os arquivos em qualquer pasta do disco e
+cruzar as reuniões com o Google Agenda.
+
+Os dois conversam por HTTP em `127.0.0.1` (`lib/companion.js` de um lado,
+`MeetWhisperCore/BridgeAPI.swift` do outro; o protocolo está em
+`mac/README.md`). Três regras:
+
+- **Pareamento**: a extensão pede, o App mostra o pedido com um código curto, a
+  pessoa confere o código nos dois lados e aprova no App. Só então o token
+  desce, uma vez só. Sem token, todo pedido é 401.
+- **A extensão nunca espera o App.** Sem pareamento nada é chamado. Pareada,
+  toda chamada tem prazo curto e devolve `null` quando o App está fechado, e
+  nenhum ponto do caminho da gravação aguarda uma resposta.
+- **Reconciliação, não notificação** (`planSync`). A extensão compara as
+  Sessões com o que já enviou e manda a diferença: o registro quando muda, a
+  transcrição quando fica pronta ou é refeita, o áudio uma vez. Roda depois de
+  cada gravação e transcrição e de minuto em minuto. Reunião gravada com o App
+  fechado sobe quando ele abrir. O áudio só sobe para Sessões gravadas depois
+  do pareamento, para que conectar o App não dispare o envio de meses de
+  gravações.
+
+**Evento** é uma reunião do Google Agenda. Uma Sessão é ligada a um Evento
+quando os dois têm o mesmo código do Meet e a gravação começou dentro do
+horário do Evento, com meia hora de folga (`CalendarMatcher`, no App, e
+`eventForMeeting`, na extensão). Numa reunião recorrente, que repete o código
+toda semana, vale a ocorrência de início mais próximo. O Evento dá o título à
+Sessão que o Meet deixou sem nome, e no arquivo do App o título do Evento vale
+mais que o do Meet.
+
 ## Seam
 
 A fronteira entre os quatro contextos da extensão (background, offscreen,
