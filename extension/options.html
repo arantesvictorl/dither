@@ -207,7 +207,6 @@
               <span class="engine-radio" aria-hidden="true"></span>
               <span class="engine-name">Neste computador</span>
             </div>
-            <div class="engine-desc">Nada sai do computador.</div>
             <span class="engine-tag ok">Privado</span>
           </label>
           <label class="engine">
@@ -216,7 +215,6 @@
               <span class="engine-radio" aria-hidden="true"></span>
               <span class="engine-name">Numa API</span>
             </div>
-            <div class="engine-desc">Mais rápido, pago por minuto.</div>
             <span class="engine-tag warn">Envia o áudio</span>
           </label>
         </div>
@@ -236,14 +234,12 @@
           <div class="row">
             <div class="row-text">
               <label class="row-label" for="model-select">Modelo</label>
-              <span class="cap" id="model-note"></span>
             </div>
             <div class="ctl"><select id="model-select"></select></div>
           </div>
           <div class="row" id="model-custom-field" hidden>
             <div class="row-text">
               <label class="row-label" for="model-custom">Repositório</label>
-              <span class="cap">Um Whisper em ONNX do Hugging Face.</span>
               <span class="cap hub-check" id="model-check"></span>
             </div>
             <div class="ctl">
@@ -256,7 +252,6 @@
             <div class="row">
               <div class="row-text">
                 <label class="row-label" for="precision">Precisão</label>
-                <span class="cap" id="precision-note"></span>
               </div>
               <div class="ctl"><select id="precision"></select></div>
             </div>
@@ -268,14 +263,12 @@
           <div class="row">
             <div class="row-text">
               <label class="row-label" for="provider">Serviço</label>
-              <span class="cap" id="provider-note"></span>
             </div>
             <div class="ctl"><select id="provider"></select></div>
           </div>
           <div class="row">
             <div class="row-text">
               <label class="row-label" for="api-key">Chave da API</label>
-              <span class="cap">Fica só neste computador.</span>
             </div>
             <div class="ctl">
               <input type="password" id="api-key" placeholder="sk-…" autocomplete="off" spellcheck="false" />
@@ -285,7 +278,6 @@
           <div class="row">
             <div class="row-text">
               <label class="row-label" for="api-model">Modelo</label>
-              <span class="cap" id="api-model-note"></span>
             </div>
             <div class="ctl">
               <input type="text" id="api-model" list="api-model-options" placeholder="whisper-1" spellcheck="false" />
@@ -335,7 +327,6 @@
       <!-- QUEM FALOU -->
       <section class="card">
         <h2>Quem falou</h2>
-        <div class="card-sub">Os nomes vêm das legendas do Meet.</div>
         <div class="notice good" id="diarize-builtin-note" hidden>
           <span class="ic" aria-hidden="true">✓</span>
           <span class="txt">O modelo da transcrição já diz quem falou.</span>
@@ -347,7 +338,6 @@
               <span class="engine-radio" aria-hidden="true"></span>
               <span class="engine-name">Neste computador</span>
             </div>
-            <div class="engine-desc">Separa as vozes aqui.</div>
             <span class="engine-tag ok">Privado</span>
           </label>
           <label class="engine">
@@ -356,7 +346,6 @@
               <span class="engine-radio" aria-hidden="true"></span>
               <span class="engine-name">Numa API</span>
             </div>
-            <div class="engine-desc">Separa as vozes na API.</div>
             <span class="engine-tag warn">Envia o áudio</span>
           </label>
           <label class="engine">
@@ -365,7 +354,6 @@
               <span class="engine-radio" aria-hidden="true"></span>
               <span class="engine-name">Só as legendas</span>
             </div>
-            <div class="engine-desc">Menos preciso.</div>
             <span class="engine-tag">Sem download</span>
           </label>
         </div>
@@ -374,14 +362,12 @@
           <div class="row">
             <div class="row-text">
               <label class="row-label" for="diarize-model-select">Modelo</label>
-              <span class="cap" id="diarize-model-note"></span>
             </div>
             <div class="ctl"><select id="diarize-model-select"></select></div>
           </div>
           <div class="row" id="diarize-model-custom-field" hidden>
             <div class="row-text">
               <label class="row-label" for="diarize-model-custom">Repositório</label>
-              <span class="cap">Com os mesmos arquivos do Nemotron 3 em ONNX.</span>
               <span class="cap hub-check" id="diarize-model-check"></span>
             </div>
             <div class="ctl">
@@ -394,7 +380,6 @@
             <div class="row">
               <div class="row-text">
                 <label class="row-label" for="diarize-precision">Processamento</label>
-                <span class="cap" id="diarize-precision-note"></span>
               </div>
               <div class="ctl"><select id="diarize-precision"></select></div>
             </div>
@@ -405,17 +390,15 @@
           <div class="row">
             <div class="row-text">
               <label class="row-label" for="diarize-provider">Serviço</label>
-              <span class="cap" id="diarize-provider-note"></span>
             </div>
             <div class="ctl"><select id="diarize-provider"></select></div>
           </div>
           <div class="row">
             <div class="row-text">
               <label class="row-label" for="diarize-api-key">Chave da API</label>
-              <span class="cap">Vazia, usa a chave da transcrição.</span>
             </div>
             <div class="ctl">
-              <input type="password" id="diarize-api-key" placeholder="sk-…" autocomplete="off" spellcheck="false" />
+              <input type="password" id="diarize-api-key" placeholder="A mesma da transcrição" autocomplete="off" spellcheck="false" />
               <button type="button" class="ghost-btn" id="diarize-key-toggle">Mostrar</button>
             </div>
           </div>
@@ -458,7 +441,6 @@
           <label class="row">
             <span class="row-text">
               <span class="row-label">Gravar ao entrar na reunião</span>
-              <span class="cap" id="auto-start-note"></span>
             </span>
             <input type="checkbox" id="auto-start" />
             <span class="switch" aria-hidden="true"><span class="knob"></span></span>
@@ -466,7 +448,6 @@
           <label class="row">
             <span class="row-text">
               <span class="row-label">Gravar com um clique no ícone</span>
-              <span class="cap">Na aba da reunião, sem abrir o popup.</span>
             </span>
             <input type="checkbox" id="one-click-start" />
             <span class="switch" aria-hidden="true"><span class="knob"></span></span>
@@ -481,7 +462,6 @@
           <div class="row">
             <div class="row-text">
               <label class="row-label" for="autosave-folder">Pasta em Downloads</label>
-              <span class="cap" id="autosave-preview"></span>
             </div>
             <div class="ctl"><input type="text" id="autosave-folder" placeholder="MeetWhisper" spellcheck="false" /></div>
           </div>
@@ -508,7 +488,6 @@
       <!-- APP PARA MAC -->
       <section class="card" id="companion-section">
         <h2>App para Mac</h2>
-        <div class="card-sub">Opcional. Salva onde quiser e lê sua agenda.</div>
 
         <div class="app-link" id="companion-card">
           <span class="dot" aria-hidden="true"></span>
@@ -531,7 +510,6 @@
           <div class="row">
             <div class="row-text">
               <label class="row-label" for="companion-port">Porta do app</label>
-              <span class="cap">A mesma dos Ajustes do app.</span>
             </div>
             <div class="ctl narrow"><input type="number" id="companion-port" min="1024" max="65535" /></div>
           </div>

@@ -134,7 +134,6 @@ struct OverviewView: View {
                 if model.settings.savesToFolder {
                     Text(model.folderDisplay).font(.round(16, .heavy)).foregroundStyle(Theme.text)
                         .lineLimit(1).truncationMode(.middle)
-                    Caption(savingSummary)
                     Button("Abrir a pasta") {
                         NSWorkspace.shared.open(URL(fileURLWithPath: model.settings.folderPath))
                     }
@@ -145,13 +144,6 @@ struct OverviewView: View {
             }
             .frame(minHeight: 96, alignment: .topLeading)
         }
-    }
-
-    private var savingSummary: String {
-        var parts: [String] = []
-        if model.settings.saveTranscript { parts.append("Transcrição") }
-        if model.settings.saveAudio { parts.append("áudio") }
-        return parts.isEmpty ? "Nada marcado" : parts.joined(separator: " e ")
     }
 
     // MARK: Recentes

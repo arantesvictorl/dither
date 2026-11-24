@@ -71,7 +71,7 @@ async function initMicUI() {
   if (MW_BROWSER === "firefox") {
     micAllowBtn.hidden = true;
     micSelect.hidden = true;
-    setMicHint("Usa o microfone do Meet.");
+    setMicHint("");
     return;
   }
   await refreshMicDevices();
@@ -222,7 +222,7 @@ async function refresh() {
     btn.disabled = false;
     btn.textContent = "Parar gravação";
     btn.classList.add("stop");
-    hint.textContent = shortcutHint ? `Atalho: ${shortcutHint}` : "";
+    hint.textContent = "";
     renderSpeakers(status);
   } else {
     btn.classList.remove("stop");
@@ -234,12 +234,12 @@ async function refresh() {
       desc.textContent = "";
       btn.disabled = false;
       btn.textContent = "Iniciar gravação";
-      hint.textContent = shortcutHint ? `Atalho: ${shortcutHint}` : "";
+      hint.textContent = "";
     } else {
       hero.classList.add("no-meet");
       statusText.textContent = "Sem reunião";
       meetCodeEl.textContent = "";
-      desc.textContent = "Entre numa reunião do Meet para gravar.";
+      desc.textContent = "";
       btn.disabled = true;
       btn.textContent = "Iniciar gravação";
       hint.textContent = "";
