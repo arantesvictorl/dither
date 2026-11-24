@@ -1,7 +1,6 @@
 // O App (companheiro para Mac): um programa à parte, opcional, que a extensão
 // alimenta por HTTP em 127.0.0.1. Ele mostra tudo o que a extensão faz e libera
-// o que o navegador não deixa: gravar os arquivos em qualquer pasta do disco e
-// cruzar as reuniões com o Google Agenda.
+// o que o navegador não deixa: gravar os arquivos em qualquer pasta do disco.
 //
 // A regra que este módulo existe para garantir: **a extensão funciona igual sem
 // o App**. Por isso
@@ -28,7 +27,7 @@ export const DEFAULTS = Object.freeze({
   port: DEFAULT_PORT,
   token: "",
   pairedAt: null,
-  // O último `state` que o App devolveu: pasta, formatos e agenda. É cache —
+  // O último `state` que o App devolveu: pasta e formatos. É cache —
   // serve pro popup e pro nome da reunião sem ir à rede.
   state: null,
   lastSeenAt: null,
@@ -397,42 +396,6 @@ export function resetSynced() {
   return chrome.storage.local.remove(SYNCED_KEY).catch(() => {});
 }
 
-// === Agenda ===
-
-// Quanto antes do horário marcado ainda conta como "esta reunião": gente entra
-// adiantada. Depois do fim vale a mesma folga — reunião estoura.
-const EVENT_SLACK_MS = 30 * 60 * 1000;
-
-/**
- * O evento da agenda que corresponde a uma reunião, pelo código do Meet. Uma
- * reunião recorrente usa o mesmo código toda semana, então entre os candidatos
- * vale o que está acontecendo em `at` — ou o mais próximo dele.
- */
-export function eventForMeeting(events, code, at = Date.now()) {
-  if (!code || !Array.isArray(events)) return null;
-  let best = null;
-  let bestDist = Infinity;
-  for (const ev of events) {
-    if (ev?.meetingCode !== code) continue;
-    if (at < ev.start - EVENT_SLACK_MS || at > ev.end + EVENT_SLACK_MS) continue;
-    const dist = Math.abs(at - ev.start);
-    if (dist < bestDist) {
-      best = ev;
-      bestDist = dist;
-    }
-  }
-  return best;
-}
-
-/** As próximas reuniões com link do Meet, da mais próxima em diante. */
-export function upcomingEvents(events, at = Date.now(), limit = 3) {
-  if (!Array.isArray(events)) return [];
-  return events
-    .filter((ev) => /^https:\/\/meet\.google\.com\//.test(ev?.meetUrl || "") && ev.end > at)
-    .sort((a, b) => a.start - b.start)
-    .slice(0, limit);
-}
-
 // === Status ao vivo ===
 
 /** O que o App mostra enquanto a extensão trabalha. */
@@ -502,18 +465,6 @@ export function createLink({
     changed() {
       lastPulseAt = now();
       return quiet(pushStatus().then(() => sync.syncNow()));
-    },
-
-    /** O título que a agenda dá a esta reunião, ou null. Só lê o cache. */
-    async eventTitle(meetUrl, at = now()) {
-      try {
-        const cfg = await load();
-        if (!isLinked(cfg)) return null;
-        const ev = eventForMeeting(cfg.state?.calendar?.events, meetingCode(meetUrl || ""), at);
-        return ev?.title || null;
-      } catch {
-        return null;
-      }
     },
   };
 }

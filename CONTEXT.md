@@ -97,6 +97,14 @@ apagado e o mesmo aviso aparece: uma tentativa sem gesto nunca deixa uma Sessão
 `failed` para trás. No modo `page` valem as regras do Firefox para o Microfone
 (o track que o Meet transmite) e para a Gravação muda (o probe mede os ramos).
 
+O início automático avisa a captura que não houve gesto. Nesse caso o
+`tabCapture` é sondado sem trazer a aba do Meet para a frente: quem entrou na
+reunião e foi para outra aba não tem a janela puxada de volta por uma gravação
+que vai sair pela página. O foco só é pedido quando há gesto, ou quando a ponte
+não responde e resta tentar o caminho de sempre. Os scripts injetados na página
+do Meet saem do build como IIFE, porque os de um mesmo mundo dividem o escopo
+global e, sem o invólucro, um sobrescreve as funções do outro.
+
 **Gravação viva** é a parte da Sessão que só existe enquanto se grava: a aba, o
 relógio, as falas ativas e o watchdog. Não é persistida além do mínimo que
 precisa sobreviver ao service worker dormindo.

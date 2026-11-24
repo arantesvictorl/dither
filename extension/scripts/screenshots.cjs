@@ -18,10 +18,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 const stub = (linked, recording) => `
   const now = Date.now();
   const store = { companion: ${linked} ? { enabled: true, token: "t", port: 47823, pairedAt: 1, lastSeenAt: now,
-    state: { version: "0.1.0", save: { enabled: true, folder: "~/Documents/Reuniões", transcript: true, audio: true, format: "md" },
-      calendar: { connected: true, account: "voce@exemplo.com", events: [
-        { id: "1", title: "Daily do time", start: now + 20*60000, end: now + 50*60000, meetingCode: "abc-defg-hij", meetUrl: "https://meet.google.com/abc-defg-hij" },
-        { id: "2", title: "Revisão de roadmap", start: now + 26*3600000, end: now + 27*3600000, meetingCode: "xyz-uvwx-rst", meetUrl: "https://meet.google.com/xyz-uvwx-rst" } ] } } } : undefined };
+    state: { version: "0.1.0", save: { enabled: true, folder: "~/Documents/Reuniões", transcript: true, audio: true, format: "md" } } } : undefined };
   window.MW_BROWSER = "chrome";
   const status = ${recording} ? { recording: true, sessionId: "live", startedAt: now - 754000, lastAck: now - 2000, activeSpeakers: ["Carla Nogueira"],
     knownSpeakers: [{ name: "Ana Ribeiro", lastSeen: now }, { name: "Carla Nogueira", lastSeen: now }, { name: "Bruno Tavares", lastSeen: now }], modelProgress: { status: "ready" } }

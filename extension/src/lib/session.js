@@ -191,8 +191,12 @@ export function createRecordingState({
     },
 
     // Falha ao iniciar a captura: desfaz o begin sem passar por stop.
-    abandon() {
+    // `forget` é pra tentativa cujo registro vai ser apagado: sem o id, as
+    // falas que o content script ainda mandar não viram linhas de uma Sessão
+    // que não existe mais.
+    abandon({ forget = false } = {}) {
       s.recording = false;
+      if (forget) s.sessionId = null;
       persist();
       stopWatchdog();
     },

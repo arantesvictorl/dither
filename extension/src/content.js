@@ -151,7 +151,10 @@ function start() {
       onMessage: (status) => {
         shortcut = status.shortcut || "";
         setRecording(Boolean(status.recording));
-        if (inCallNow && !status.anyRecording) maybeShowNudge();
+        // Com um início automático a caminho, o aviso espera: mandar clicar no
+        // ícone segundos antes de a gravação começar sozinha só confunde. Se a
+        // tentativa falhar, o background para de avisar e o aviso sai aqui.
+        if (inCallNow && !status.anyRecording && !status.autoStartPending) maybeShowNudge();
       },
       // O service worker dormiu (ou a extensão recarregou): solta o port e deixa
       // o próximo tick reconectar — se o contexto morreu de vez, o tick se mata.

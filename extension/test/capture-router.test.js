@@ -27,6 +27,7 @@ function harness({
   prepareError = null,
   bridge = { ok: true },
   pageStart = { ok: true, micOk: true },
+  pageStop = null, // promise que segura o page.stop, pra testar corrida
   storage = fakeStorage(),
 } = {}) {
   const calls = []; // "lado.metodo", na ordem
@@ -36,12 +37,16 @@ function harness({
     seen[name] = args;
   };
   const modes = []; // [sessionId, modo] anotados na Sessão
+  const prepares = []; // argumentos de cada tab.prepare, na ordem
 
   const tab = {
     init: (...a) => note("tab.init", a),
     prepare: async (...a) => {
       note("tab.prepare", a);
-      if (prepareError) throw prepareError;
+      prepares.push(a);
+      // Função: o erro depende de como o prepare foi chamado (com ou sem foco).
+      const error = typeof prepareError === "function" ? prepareError(...a) : prepareError;
+      if (error) throw error;
       return { streamId: "stream-1" };
     },
     start: async (...a) => (note("tab.start", a), { ok: true, micOk: true }),
@@ -60,7 +65,11 @@ function harness({
       if (pageStart instanceof Error) throw pageStart;
       return pageStart;
     },
-    stop: async (...a) => (note("page.stop", a), { ok: true }),
+    stop: async (...a) => {
+      note("page.stop", a);
+      if (pageStop) await pageStop;
+      return { ok: true };
+    },
     setMicMuted: async (...a) => (note("page.setMicMuted", a), { ok: true }),
     rearmMic: async (...a) => (note("page.rearmMic", a), { ok: true }),
     appendSpeakers: async (...a) => (note("page.appendSpeakers", a), { ok: true }),
@@ -80,7 +89,7 @@ function harness({
         modes.push([sessionId, mode]);
       },
     });
-  return { capture: make(), restart: make, calls, seen, modes, storage };
+  return { capture: make(), restart: make, calls, seen, modes, prepares, storage };
 }
 
 // O warn do "não iniciou pela página" é esperado nos testes de falha.
@@ -198,7 +207,80 @@ test("a página não iniciou: devolve o erro do tabCapture e pede o descarte da 
       assert.match(res.error, NUDGE_RE); // o background mostra o aviso do clique
       assert.deepEqual(h.storage.data, {}); // e nada fica marcado como gravando
       assert.deepEqual(h.modes, []);
+      // O probe pode ter começado a gravar antes de a falha aparecer: a página
+      // é mandada parar, senão o próximo início ali ouviria "já gravando".
+      assert.deepEqual(h.seen["page.stop"], [7]);
     }
+  }));
+
+test("a página não iniciou e a limpeza falha: o descarte sai do mesmo jeito", () =>
+  quietly(async () => {
+    const h = harness({ prepareError: notInvoked(), pageStart: new Error("boom"), pageStop: Promise.reject(new Error("aba sumiu")) });
+    const { res } = await startPage(h);
+    assert.equal(res.discard, true);
+    assert.deepEqual(h.storage.data, {});
+  }));
+
+// === Início automático: sem gesto, sem puxar a aba pra frente ===
+
+test("início automático sem gesto: sonda o tabCapture sem foco e grava pela página", () =>
+  quietly(async () => {
+    const h = harness({ prepareError: notInvoked() });
+    const prep = await h.capture.prepare(7, { gesture: false });
+    assert.equal(prep.mode, "page");
+    // Uma tentativa só, e ela não pede foco: a aba do Meet fica onde está.
+    assert.deepEqual(h.prepares, [[7, { focus: false }]]);
+  }));
+
+test("início automático com a invocação ainda valendo: grava pela aba, sem foco", async () => {
+  const h = harness();
+  const prep = await h.capture.prepare(7, { gesture: false });
+  assert.deepEqual(prep, { mode: "tab", streamId: "stream-1" });
+  assert.deepEqual(h.prepares, [[7, { focus: false }]]);
+});
+
+test("início automático sem ponte: cai no prepare de sempre e sobe o erro original", async () => {
+  const original = notInvoked();
+  const h = harness({ prepareError: original, bridge: null });
+  await assert.rejects(() => h.capture.prepare(7, { gesture: false }), (err) => err === original);
+  assert.deepEqual(h.prepares, [[7, { focus: false }], [7]]);
+  // A ponte é consultada uma vez só, não uma por tentativa.
+  assert.equal(h.calls.filter((c) => c === "pingBridge").length, 1);
+});
+
+test("início automático: se só o prepare com foco funciona, ele ainda é tentado", async () => {
+  const h = harness({ prepareError: (tabId, opts) => (opts?.focus === false ? new Error("Tab is not active") : null) });
+  const prep = await h.capture.prepare(7, { gesture: false });
+  assert.deepEqual(prep, { mode: "tab", streamId: "stream-1" });
+  assert.ok(!h.calls.includes("pingBridge"));
+});
+
+test("com gesto, o prepare não muda: uma chamada, sem opções", async () => {
+  const h = harness();
+  await h.capture.prepare(7);
+  assert.deepEqual(h.prepares, [[7]]);
+});
+
+// === Stop lento, gravação nova no meio ===
+
+test("um stop que demora não apaga o modo da gravação que começou no meio", () =>
+  quietly(async () => {
+    let release;
+    const pageStop = new Promise((r) => (release = r));
+    const h = harness({ prepareError: notInvoked(), pageStop });
+    await startPage(h, "s1", 7);
+    const stopping = h.capture.stop(7); // preso esperando a página
+    await new Promise((r) => setTimeout(r, 0));
+    await startPage(h, "s2", 9); // outra aba começa a gravar
+    release();
+    await stopping;
+
+    assert.deepEqual(h.storage.data.captureMode, { mode: "page", sessionId: "s2" });
+    await h.capture.setMicMuted(true, 9);
+    assert.equal(h.calls.at(-1), "page.setMicMuted");
+    await h.capture.stop(9);
+    assert.equal(h.calls.at(-1), "page.stop");
+    assert.deepEqual(h.storage.data, {});
   }));
 
 test("o modo sobrevive ao service worker reiniciar: stop e resume chegam na página", () =>

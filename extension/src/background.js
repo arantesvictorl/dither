@@ -60,7 +60,7 @@ const link = createLink({
 });
 
 // O alarm de 1 min só existe com o App pareado: é ele que leva pro App o que
-// aconteceu com o service worker dormindo, e traz a agenda atualizada.
+// aconteceu com o service worker dormindo.
 //
 // Só cria se ainda não existe: criar um alarm com o mesmo nome recomeça a
 // contagem, e a configuração muda a cada status enviado (`lastSeenAt`). Recriado
@@ -313,17 +313,26 @@ function warmUp() {
 // atalho e início automático.
 let startInFlight = null;
 
-async function startRecording(tabId, meetUrl, captureMic = true, micDeviceId = null) {
+// A aba cujo início pela página ainda não foi confirmado. Enquanto ele não se
+// confirma, o heartbeat dela segue respondendo "não está gravando": se a
+// tentativa falhar, o content script não chegou a ligar e desligar as legendas
+// do Meet por uma gravação que nunca existiu.
+let unconfirmedStartTab = null;
+
+// `gesture: false` é o início automático: ninguém clicou em nada, e a captura
+// usa isso pra não trazer a aba do Meet pra frente à toa.
+async function startRecording(tabId, meetUrl, captureMic = true, micDeviceId = null, { gesture = true } = {}) {
   if (startInFlight) return { ok: false, error: "outra gravação já está sendo iniciada" };
-  startInFlight = doStartRecording(tabId, meetUrl, captureMic, micDeviceId);
+  startInFlight = doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture);
   try {
     return await startInFlight;
   } finally {
     startInFlight = null;
+    unconfirmedStartTab = null;
   }
 }
 
-async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
+async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture) {
   console.log(`[meet-whisper] startRecording: tab=${tabId} captureMic=${captureMic} mic=${micDeviceId ?? "(auto)"}`);
   if (rec.isRecording()) return { ok: false, error: "já gravando" };
   if (tabId == null) return { ok: false, error: "aba do Meet não encontrada" };
@@ -331,14 +340,14 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
 
   // O que precisa vir antes da Sessão existir (no Chrome: foco + streamId do
   // tabCapture, que falha sem gesto — e aí nenhum registro é criado à toa).
-  const prep = await capture.prepare(tabId);
+  const prep = await capture.prepare(tabId, { gesture });
   console.log("[meet-whisper] startRecording: prepare ok");
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const startedAt = Date.now();
-  // Reunião sem nome no Meet: se a agenda (via App) sabe o título, vale ele.
-  const meetName = rec.meetingName() || (await link.eventTitle(meetUrl, startedAt));
+  const meetName = rec.meetingName();
   await beginRecord({ id, meetUrl, meetName, startedAt });
+  if (prep?.mode === "page") unconfirmedStartTab = tabId;
   rec.begin({ sessionId: id, tabId, startedAt });
   resetSilenceWatch();
 
@@ -347,7 +356,9 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
   const res = await capture.start({ prep, tabId, sessionId: id, captureMic, micDeviceId, meetMic });
   console.log("[meet-whisper] startRecording: capture.start →", JSON.stringify(res));
   if (!res?.ok) {
-    rec.abandon();
+    // No descarte a Sessão some, então o id dela também: as falas que o content
+    // script ainda mandar não podem virar linhas de um registro apagado.
+    rec.abandon({ forget: Boolean(res?.discard) });
     const error = res?.error || "falha ao iniciar captura";
     console.error(`[meet-whisper] startRecording FALHOU: ${error}`);
     // `discard` vem do roteador do Chrome quando a captura pela página não
@@ -358,6 +369,7 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
     else await markFailed(id, error);
     return { ok: false, error };
   }
+  unconfirmedStartTab = null;
   Promise.resolve(capture.warm()).catch(() => {});
   callTab(tabId, "recordingStarted", { startedAt });
   // Gravando, o clique no ícone volta a abrir o popup (é onde se para) — na
@@ -432,9 +444,23 @@ async function autoStop(title, detail = title) {
 // recarregada, áudio da página ainda suspenso), o que falha vira o aviso de
 // sempre em vez de uma sessão quebrada: ou `capture.prepare` estoura ANTES de
 // qualquer registro ser criado, ou o registro é apagado (`discard`).
+// Abas com um início automático a caminho (da entrada na call até a tentativa
+// terminar). O heartbeat avisa o content script, que segura o aviso "clique no
+// ícone pra gravar": pedir um clique segundos antes de a gravação começar
+// sozinha só confunde. Se a tentativa falhar, o aviso sai no tick seguinte.
+const autoStartPending = new Set();
+
 async function maybeAutoStart(tabId) {
   if (tabId == null || autoStartDone.has(tabId) || rec.isRecording()) return;
+  autoStartPending.add(tabId);
+  try {
+    await tryAutoStart(tabId);
+  } finally {
+    autoStartPending.delete(tabId);
+  }
+}
 
+async function tryAutoStart(tabId) {
   let autoStart = false;
   try {
     ({ autoStart } = await getSettings());
@@ -453,7 +479,7 @@ async function maybeAutoStart(tabId) {
 
   console.log(`[meet-whisper] início automático: gravando a aba ${tabId}`);
   const { captureMic = true, micDeviceId = null } = await chrome.storage.local.get(["captureMic", "micDeviceId"]);
-  const res = await startRecording(tabId, tab.url, captureMic, micDeviceId).catch((e) => ({
+  const res = await startRecording(tabId, tab.url, captureMic, micDeviceId, { gesture: false }).catch((e) => ({
     ok: false,
     error: String(e?.message || e),
   }));
@@ -773,7 +799,12 @@ chrome.runtime.onConnect.addListener((port) => {
       maybeAutoStart(tabId); // solto: o heartbeat não espera a gravação começar
     }
     try {
-      port.postMessage({ recording: hb.recording, anyRecording: hb.anyRecording, shortcut });
+      port.postMessage({
+        recording: hb.recording && tabId !== unconfirmedStartTab,
+        anyRecording: hb.anyRecording,
+        autoStartPending: autoStartPending.has(tabId),
+        shortcut,
+      });
     } catch {} // a aba fechou entre a mensagem e a resposta
 
     // Em call, nada gravando (em nenhuma aba — segunda gravação não existe) e

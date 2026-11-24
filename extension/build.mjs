@@ -63,18 +63,41 @@ const common = {
 const sharedEntries = {
   background: "src/background.js",
   popup: "src/popup.js",
-  content: "src/content.js",
-  "mic-probe": "src/mic-probe.js",
   viewer: "src/viewer.js",
   options: "src/options.js",
   // Worker da diarização: carregado por URL (new Worker), não por <script>.
   "diarize-worker": "src/diarize-worker.js",
+};
+
+// O que é injetado na página do Meet. Sai como IIFE, não como módulo: content
+// script roda como script clássico, e os de um mesmo mundo dividem UM escopo
+// global. Sem o invólucro, as funções de topo de content.js e capture-bridge.js
+// caem no mesmo lugar e a que carrega depois sobrescreve a outra (no build
+// minificado os nomes viram letras soltas e colidem de verdade), e as do MAIN
+// world viram propriedades do `window` da página do Meet.
+const contentEntries = {
+  content: "src/content.js",
+  "mic-probe": "src/mic-probe.js",
   // A captura na página do Meet (probe no MAIN world + ponte isolada). Nasceu
   // só do Firefox; o Chrome passou a usá-la pra gravar sem o gesto que o
   // tabCapture exige (ver src/capture/router.js).
   "capture-bridge": "src/capture-bridge.js",
   "capture-probe": "src/capture-probe.js",
 };
+
+// Confere o que saiu, em vez de confiar na configuração: um content script que
+// volte a sair sem o invólucro quebra só no pacote minificado, longe dos testes.
+const IIFE_START = /^\s*(?:"use strict";\s*)?\(\s*\(\s*\)\s*=>\s*\{/;
+
+async function assertContentScriptsWrapped(outdir) {
+  for (const name of Object.keys(contentEntries)) {
+    const file = join(outdir, `${name}.js`);
+    const code = await readFile(file, "utf8");
+    if (!IIFE_START.test(code)) {
+      throw new Error(`[build] ${file} saiu sem o invólucro IIFE: os content scripts dividiriam o escopo global`);
+    }
+  }
+}
 
 const targetConfig = {
   chrome: {
@@ -147,6 +170,7 @@ async function assembleFirefoxTree() {
 }
 
 async function finishTarget(name) {
+  await assertContentScriptsWrapped(targetConfig[name].outdir);
   if (name === "firefox") {
     await copyOrtRuntime(join(FIREFOX_ROOT, "dist", "ort"));
     await assembleFirefoxTree();
@@ -158,29 +182,33 @@ async function finishTarget(name) {
 const contexts = [];
 for (const name of targets) {
   const cfg = targetConfig[name];
+  const perTarget = { target: cfg.target, outdir: cfg.outdir, plugins: cfg.plugins, define: cfg.define };
   contexts.push({
     name,
-    ctx: await esbuild.context({
-      ...common,
-      target: cfg.target,
-      outdir: cfg.outdir,
-      plugins: cfg.plugins,
-      define: cfg.define,
-      entryPoints: cfg.entryPoints,
-    }),
+    ctxs: [
+      await esbuild.context({ ...common, ...perTarget, entryPoints: cfg.entryPoints }),
+      await esbuild.context({ ...common, ...perTarget, format: "iife", entryPoints: contentEntries }),
+    ],
   });
 }
 
 if (watch) {
-  for (const { name, ctx } of contexts) {
-    await ctx.watch();
+  for (const { name, ctxs } of contexts) {
+    for (const ctx of ctxs) {
+      // O watch não espera o primeiro build; o rebuild garante os arquivos em
+      // disco antes da conferência do finishTarget.
+      await ctx.rebuild();
+      await ctx.watch();
+    }
     await finishTarget(name);
   }
   console.log(`watching for changes (${targets.join(", ")})...`);
 } else {
-  for (const { name, ctx } of contexts) {
-    await ctx.rebuild();
-    await ctx.dispose();
+  for (const { name, ctxs } of contexts) {
+    for (const ctx of ctxs) {
+      await ctx.rebuild();
+      await ctx.dispose();
+    }
     await finishTarget(name);
   }
   console.log(`build done (${targets.join(", ")}).`);

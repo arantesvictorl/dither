@@ -117,12 +117,6 @@ input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:foc
 .stat-bar { height: 8px !important; border-radius: 999px !important; border: 1.5px solid var(--ink); }
 .stat-bar span { background: var(--sun) !important; }
 .session-actions a { font-family: var(--font-display); font-weight: 600; }
-.agenda .when {
-  font-family: var(--font-display) !important; font-weight: 600 !important; font-size: 11px !important;
-  color: var(--sun-ink) !important; background: var(--sun); border: 1.5px solid var(--ink);
-  border-radius: 999px; padding: 1px 8px;
-}
-.agenda a { align-items: center !important; font-weight: 700; }
 .companion-head .where { font-family: var(--font-sans) !important; font-weight: 700 !important; }
 
 /* === Configurações e viewer === */

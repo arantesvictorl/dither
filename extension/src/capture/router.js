@@ -22,6 +22,11 @@ export const NOT_INVOKED_RE = /has not been invoked|invoked for the current page
 
 const MODE_KEY = "captureMode";
 
+// Quanto o roteador espera a página confirmar que parou depois de um início
+// que falhou. Aba travada não responde nunca, e o início seguinte (o clique do
+// usuário) não pode ficar preso atrás dessa limpeza.
+const CLEANUP_TIMEOUT_MS = 3000;
+
 /**
  * `tab` e `page`: os dois backends. `storage`: { get(key), set(key, value),
  * remove(key) } que sobrevive ao service worker dormir. `pingBridge(tabId)`:
@@ -76,7 +81,42 @@ export function createChromeCapture({ tab, page, storage, pingBridge, recordMode
       page.init(handlers);
     },
 
-    async prepare(tabId) {
+    /**
+     * `gesture: false` é o início automático avisando que ninguém clicou em
+     * nada. Aí a primeira tentativa do tabCapture vai sem trazer a aba pra
+     * frente: quem entrou na reunião e foi pra outra aba ou outro programa não
+     * pode ter a janela do Meet puxada de volta por uma gravação que vai sair
+     * pela página, que nunca precisou de foco. Se nem a página serve, cai no
+     * prepare de sempre (com foco), e o resultado é o de antes.
+     */
+    async prepare(tabId, { gesture = true } = {}) {
+      // null = a ponte ainda não foi consultada nesta chamada.
+      let alive = null;
+      const bridgeAlive = async () => {
+        if (alive === null) {
+          try {
+            alive = (await pingBridge(tabId))?.ok === true;
+          } catch {
+            alive = false;
+          }
+        }
+        return alive;
+      };
+      const pagePrep = (message) => {
+        console.log("[meet-whisper] capture: tabCapture sem gesto, gravando pela página");
+        return { mode: "page", gestureError: message };
+      };
+
+      if (!gesture) {
+        try {
+          const prep = await tab.prepare(tabId, { focus: false });
+          return { ...prep, mode: "tab" };
+        } catch (err) {
+          const message = String(err?.message || err);
+          if (NOT_INVOKED_RE.test(message) && (await bridgeAlive())) return pagePrep(message);
+        }
+      }
+
       try {
         const prep = await tab.prepare(tabId);
         return { ...prep, mode: "tab" };
@@ -86,13 +126,8 @@ export function createChromeCapture({ tab, page, storage, pingBridge, recordMode
         // Sem gesto. A página só serve se a ponte está viva nesta aba: numa aba
         // aberta antes de a extensão ser instalada ou recarregada ela não
         // existe, e aí o erro original segue pro aviso que pede o clique.
-        let alive = false;
-        try {
-          alive = (await pingBridge(tabId))?.ok === true;
-        } catch {}
-        if (!alive) throw err;
-        console.log("[meet-whisper] capture: tabCapture sem gesto, gravando pela página");
-        return { mode: "page", gestureError: message };
+        if (!(await bridgeAlive())) throw err;
+        return pagePrep(message);
       }
     },
 
@@ -121,6 +156,21 @@ export function createChromeCapture({ tab, page, storage, pingBridge, recordMode
         // tabCapture, que vira aquele aviso. `discard` pede ao background que
         // apague o registro em vez de deixar uma Sessão "falhou" a cada reunião.
         console.warn(`[meet-whisper] capture: a captura pela página não iniciou: ${res?.error || "sem resposta"}`);
+        // O início pode ter falhado DEPOIS de o probe começar a gravar (a
+        // resposta se perdeu, a escrita no banco falhou). Sem mandar parar, ele
+        // seguiria gravando pra uma Sessão que vai ser apagada, e todo início
+        // seguinte nesta aba ouviria "já gravando". Com prazo: aba travada não
+        // responde, e esta limpeza não pode segurar o início seguinte.
+        let timer;
+        await Promise.race([
+          Promise.resolve()
+            .then(() => page.stop(args.tabId))
+            .catch(() => {}),
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, CLEANUP_TIMEOUT_MS);
+          }),
+        ]);
+        clearTimeout(timer);
         await forget();
         return {
           ok: false,
@@ -136,10 +186,15 @@ export function createChromeCapture({ tab, page, storage, pingBridge, recordMode
 
     async stop(tabId) {
       const mode = await currentMode();
+      // O stop da página pode demorar (ela esvazia a fila de chunks antes de
+      // responder), e nesse meio tempo outra aba pode começar a gravar. Só
+      // esquece o modo se ele ainda é o da gravação que este stop encerrou:
+      // apagar o da gravação nova mandaria o stop dela pro lado errado.
+      const mine = active;
       try {
         return await (mode === "page" ? page.stop(tabId) : tab.stop(tabId));
       } finally {
-        await forget();
+        if (active === mine) await forget();
       }
     },
 

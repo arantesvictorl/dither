@@ -3,7 +3,7 @@
 
 import {
   DEFAULT_PORT, HOST_PATTERN, createClient, getCompanion, saveCompanion, onCompanionChanged,
-  isLinked, pair, resetSynced, upcomingEvents,
+  isLinked, pair, resetSynced,
 } from "./lib/companion.js";
 import { call, BACKGROUND } from "./lib/bus.js";
 
@@ -51,14 +51,6 @@ function describeSave(save) {
   return `${save.folder || "Pasta do app"}, ${what.join(" e ") || "nada marcado"}`;
 }
 
-function describeCalendar(calendar) {
-  if (!calendar?.connected) return "Conecte o Google Agenda no app.";
-  const next = upcomingEvents(calendar.events, Date.now(), 1)[0];
-  if (!next) return `${calendar.account || "Conectado"}. Sem reuniões próximas.`;
-  const when = new Date(next.start).toLocaleString("pt-BR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
-  return `${calendar.account || "Conectado"}. Próxima: ${next.title} (${when}).`;
-}
-
 function render(cfg) {
   const linked = isLinked(cfg);
   const waiting = Boolean(pairing);
@@ -88,8 +80,7 @@ function render(cfg) {
     : "As reuniões vão quando o app abrir.";
   const facts = $("companion-facts");
   facts.replaceChildren(
-    fact("Arquivos", describeSave(cfg.state?.save)),
-    fact("Agenda", describeCalendar(cfg.state?.calendar))
+    fact("Arquivos", describeSave(cfg.state?.save))
   );
 }
 

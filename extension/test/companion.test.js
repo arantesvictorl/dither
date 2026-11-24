@@ -2,8 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_PORT, DEFAULTS, normalize, isLinked, baseUrl, createClient, pair, sessionRecord,
-  metaFingerprint, transcriptPayload, planSync, pruneSynced, createSync, eventForMeeting,
-  upcomingEvents, liveStatus,
+  metaFingerprint, transcriptPayload, planSync, pruneSynced, createSync, liveStatus,
 } from "../src/lib/companion.js";
 
 // O que estes testes pregam no chão: o App é opcional. Sem pareamento a extensão
@@ -379,34 +378,6 @@ test("dois pedidos juntos não mandam o mesmo áudio duas vezes", async () => {
   assert.equal(h.calls.filter((c) => c[0] === "putAudio").length, 1);
 });
 
-// === Agenda ===
-
-const HOUR = 3600_000;
-const EVENTS = [
-  { id: "e1", title: "Daily", start: 10 * HOUR, end: 10.5 * HOUR, meetingCode: "abc-defg-hij", meetUrl: "https://meet.google.com/abc-defg-hij" },
-  { id: "e2", title: "Daily (amanhã)", start: 34 * HOUR, end: 34.5 * HOUR, meetingCode: "abc-defg-hij", meetUrl: "https://meet.google.com/abc-defg-hij" },
-  { id: "e3", title: "1:1", start: 11 * HOUR, end: 12 * HOUR, meetingCode: "xyz-uvwx-rst", meetUrl: "https://meet.google.com/xyz-uvwx-rst" },
-  { id: "e4", title: "Almoço", start: 12 * HOUR, end: 13 * HOUR, meetingCode: null, meetUrl: null },
-];
-
-test("reunião recorrente: vale a ocorrência que está acontecendo agora", () => {
-  assert.equal(eventForMeeting(EVENTS, "abc-defg-hij", 10 * HOUR + 60_000).id, "e1");
-  assert.equal(eventForMeeting(EVENTS, "abc-defg-hij", 34 * HOUR - 5 * 60_000).id, "e2");
-});
-
-test("fora do horário, ou com outro código, não há evento", () => {
-  assert.equal(eventForMeeting(EVENTS, "abc-defg-hij", 20 * HOUR), null);
-  assert.equal(eventForMeeting(EVENTS, "nao-exis-tee", 10 * HOUR), null);
-  assert.equal(eventForMeeting(EVENTS, null, 10 * HOUR), null);
-  assert.equal(eventForMeeting(null, "abc-defg-hij", 10 * HOUR), null);
-});
-
-test("próximas reuniões: só as com link do Meet, que ainda não acabaram, em ordem", () => {
-  assert.deepEqual(upcomingEvents(EVENTS, 10.75 * HOUR).map((e) => e.id), ["e3", "e2"]);
-  assert.deepEqual(upcomingEvents(EVENTS, 0, 1).map((e) => e.id), ["e1"]);
-  assert.deepEqual(upcomingEvents(undefined), []);
-});
-
 // === Status ao vivo ===
 
 test("parado, o status não carrega restos da gravação anterior", () => {
@@ -461,7 +432,6 @@ test("sem parear, o elo não manda status nem sincroniza nada de fato", async ()
   await h.link.pulse();
   await h.link.changed();
   assert.deepEqual(h.calls.filter((c) => c[0] === "status"), []);
-  assert.equal(await h.link.eventTitle("https://meet.google.com/abc-defg-hij"), null);
 });
 
 test("o pulso é contido: 30 s parado, 5 s gravando", async () => {
@@ -503,11 +473,4 @@ test("401 no status desfaz o pareamento", async () => {
   const h = linkHarness({ pushStatus: async () => ({ ok: false, status: 401 }) });
   await h.link.pulse();
   assert.equal(isLinked(h.config()), false);
-});
-
-test("o título da agenda vem do cache, pela reunião e pelo horário", async () => {
-  const h = linkHarness({ cfg: { ...LINKED, state: { calendar: { events: EVENTS } } } });
-  assert.equal(await h.link.eventTitle("https://meet.google.com/abc-defg-hij", 10 * HOUR), "Daily");
-  assert.equal(await h.link.eventTitle("https://meet.google.com/abc-defg-hij", 20 * HOUR), null);
-  assert.equal(await h.link.eventTitle("https://example.com", 10 * HOUR), null);
 });

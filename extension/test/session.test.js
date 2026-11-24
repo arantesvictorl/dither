@@ -135,4 +135,15 @@ test("abandon desfaz a gravação quando a captura nem chegou a começar", () =>
   h.rec.begin({ sessionId: "s1", tabId: 7 });
   h.rec.abandon();
   assert.equal(h.rec.isRecording(), false);
+  // O registro fica (marcado como falha), então o id segue valendo.
+  assert.equal(h.rec.sessionId(), "s1");
+});
+
+test("abandon com forget solta o id: a Sessão vai ser apagada", () => {
+  const h = harness();
+  h.rec.begin({ sessionId: "s1", tabId: 7 });
+  h.rec.abandon({ forget: true });
+  assert.equal(h.rec.isRecording(), false);
+  assert.equal(h.rec.sessionId(), null);
+  assert.equal(h.rec.snapshot().sessionId, null);
 });
