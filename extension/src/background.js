@@ -13,7 +13,10 @@ import { beginRecord, markStopped, markFailed, createRecordingState } from "./li
 import { serve, callTab, BACKGROUND, HEARTBEAT_PORT } from "./lib/bus.js";
 import { isMeetingUrl, meetingCode } from "./lib/meet.js";
 import { getSettings, onSettingsChanged } from "./lib/settings.js";
-import { appendCaptureEvent } from "./lib/db.js";
+import { appendCaptureEvent, listSessions, getTranscript, getChunkBlobs } from "./lib/db.js";
+import {
+  createClient, createSync, createLink, liveStatus, getCompanion, isLinked, onCompanionChanged,
+} from "./lib/companion.js";
 import { createSilenceWatch } from "./lib/silence.js";
 import { savedPathOf } from "./lib/download.js";
 
@@ -29,6 +32,40 @@ const rec = createRecordingState({
 let modelProgress = null;
 let shortcut = "";
 let warmRequested = false;
+
+// === O App para Mac (opcional) ===
+// Quando o usuário pareou o App, o background o mantém a par: status ao vivo,
+// Sessões, transcrições e áudio (ver lib/companion.js). Sem pareamento, `link`
+// não faz nada — e mesmo pareado, nenhuma chamada daqui é esperada pelo caminho
+// da gravação: o App fechado não pode atrasar nem quebrar coisa alguma.
+const COMPANION_ALARM = "companion-sync";
+const companionClient = createClient();
+const link = createLink({
+  client: companionClient,
+  sync: createSync({ client: companionClient, listSessions, getTranscript, getChunkBlobs }),
+  buildStatus: async () => {
+    const tab = rec.isRecording()
+      ? await chrome.tabs.get(rec.tabId()).catch(() => null)
+      : await findMeetTab().catch(() => null);
+    return liveStatus({
+      snapshot: rec.snapshot(),
+      meetUrl: tab?.url || null,
+      meetingName: rec.meetingName(),
+      modelProgress,
+      browser: MW_BROWSER,
+      version: chrome.runtime.getManifest().version,
+    });
+  },
+});
+
+// O alarm de 1 min só existe com o App pareado: é ele que leva pro App o que
+// aconteceu com o service worker dormindo, e traz a agenda atualizada.
+function syncCompanionAlarm(cfg) {
+  if (isLinked(cfg)) chrome.alarms.create(COMPANION_ALARM, { periodInMinutes: 1 });
+  else chrome.alarms.clear(COMPANION_ALARM);
+}
+
+onCompanionChanged(syncCompanionAlarm);
 
 // === Um clique no ícone inicia a gravação ===
 // O clique no ícone é o único gesto de mouse que o Chrome aceita como invocação
@@ -181,6 +218,7 @@ function restored() {
       try {
         ({ oneClickStart } = await getSettings());
       } catch {}
+      syncCompanionAlarm(await getCompanion());
       // O que o background anterior deixou pela metade (transcrição interrompida,
       // gravação sem stop). Solto e um pouco depois: não atrasa nenhuma entrada.
       if (capture.recover) setTimeout(runRecovery, RECOVER_DELAY_MS);
@@ -291,7 +329,9 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const startedAt = Date.now();
-  await beginRecord({ id, meetUrl, meetName: rec.meetingName(), startedAt });
+  // Reunião sem nome no Meet: se a agenda (via App) sabe o título, vale ele.
+  const meetName = rec.meetingName() || (await link.eventTitle(meetUrl, startedAt));
+  await beginRecord({ id, meetUrl, meetName, startedAt });
   rec.begin({ sessionId: id, tabId, startedAt });
   resetSilenceWatch();
 
@@ -322,6 +362,7 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
   notify("Gravação iniciada", micNote);
   startBadgeLoop();
   chrome.alarms.create(WATCHDOG_ALARM, { periodInMinutes: 1 });
+  link.changed();
   return { ok: true, sessionId: id };
 }
 
@@ -344,6 +385,7 @@ async function stopRecording(reason = null, detail = null) {
   // completo, e amarrá-lo à transcrição deixava o arquivo sem sair quando ela
   // está desligada. Só age se o salvamento automático estiver ligado.
   await capture.saveAudio(sid).catch((e) => console.error("[meet-whisper] auto-save do áudio falhou:", e));
+  link.changed();
 
   // Transcrever na hora é o padrão; desligado, a gravação fica esperando o
   // usuário mandar transcrever pelo popup — o áudio já está salvo.
@@ -479,7 +521,7 @@ function fmtHMS(totalSec) {
 // lembrando de clicar no ícone (tabCapture exige um gesto no ícone/atalho).
 function startReadyBadge() {
   if (readyBadgeTimer || rec.isRecording()) return;
-  chrome.action.setBadgeBackgroundColor({ color: "#1a73e8" });
+  chrome.action.setBadgeBackgroundColor({ color: "#2447e0" });
   chrome.action.setTitle({ title: "Meet Whisper — clique para gravar" });
   let on = true;
   chrome.action.setBadgeText({ text: "●" });
@@ -549,13 +591,16 @@ async function onChunkAck() {
 function onModelProgress(progress) {
   modelProgress = progress;
   chrome.storage.session.set({ modelProgress: progress }).catch(() => {});
+  link.pulse({ recording: true }); // o ritmo de "gravando": o App acompanha a barra
 }
 
 function onTranscriptionDone() {
   notify("Transcrição pronta", "Clique no ícone da extensão para ler.");
+  link.changed();
 }
 
 function onTranscriptionFailed(error) {
+  link.changed();
   notify("A transcrição falhou", error ? `${error} — dá para tentar de novo pelo ícone da extensão.` : "Dá para tentar de novo pelo ícone da extensão.");
 }
 
@@ -674,6 +719,12 @@ serve(BACKGROUND, {
   },
 
   findMeetTab: () => findMeetTab(),
+
+  // Pedido das Configurações (acabou de parear) e do popup: fala com o App agora.
+  companionSync: async () => {
+    await restored();
+    return (await link.changed()) || { ran: false };
+  },
 });
 
 // === Heartbeat (port) ===
@@ -702,6 +753,8 @@ chrome.runtime.onConnect.addListener((port) => {
     // mic resolvido: o clique no ícone desta aba grava direto. Qualquer outra
     // situação devolve o popup. Depois do postMessage: o sinal de vida não
     // espera a consulta de permissão.
+    link.pulse({ recording: hb.anyRecording });
+
     const idleInCall = oneClickStart && msg.inCall && !hb.anyRecording;
     syncActionPopup(tabId, idleInCall && (await oneClickReady()));
   });
@@ -798,6 +851,11 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
 // O tick do watchdog que sobrevive ao SW dormir: acorda, reidrata e checa se os
 // heartbeats "em call" sumiram há tempo demais.
 chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === COMPANION_ALARM) {
+    await restored();
+    link.changed();
+    return;
+  }
   if (alarm.name !== WATCHDOG_ALARM) return;
   await restored();
   if (!rec.isRecording()) {

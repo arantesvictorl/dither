@@ -7,6 +7,7 @@ import { listMics, permissionState, ensurePermission } from "./lib/mic.js";
 import { call, BACKGROUND } from "./lib/bus.js";
 import { meetingCode } from "./lib/meet.js";
 import { API, getSettings, onSettingsChanged, resolveApi, isUsable, problemsWith, sendsAudioOut, downloadPath } from "./lib/settings.js";
+import { getCompanion, isLinked, upcomingEvents } from "./lib/companion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -278,6 +279,53 @@ async function refresh() {
   clearBtn.disabled = sessions.length === 0 || sessions.some((s) => s.status === STATUS.RECORDING);
 
   renderStorage(await getStorageUsage());
+  renderCompanion(await getCompanion());
+}
+
+// O App para Mac, quando pareado: se está aberto, para onde vão os arquivos e
+// as próximas reuniões da agenda. Sem pareamento o bloco nem existe na tela.
+let lastCompanionFp = "";
+function renderCompanion(cfg) {
+  const box = $("companion");
+  box.hidden = !isLinked(cfg);
+  if (box.hidden) return;
+
+  const online = Boolean(cfg.lastSeenAt && Date.now() - cfg.lastSeenAt < 3 * 60_000);
+  const save = cfg.state?.save;
+  const events = upcomingEvents(cfg.state?.calendar?.events, Date.now(), 2);
+  const fp = JSON.stringify([online, save?.enabled, save?.folder, events.map((e) => [e.id, e.start, e.title])]);
+  if (fp === lastCompanionFp) return;
+  lastCompanionFp = fp;
+
+  box.classList.toggle("on", online);
+  $("companion-label").textContent = online ? "APP PARA MAC" : "APP PARA MAC (FECHADO)";
+  $("companion-where").textContent = save?.enabled ? `salvando em ${save.folder}` : "";
+
+  const agenda = $("agenda");
+  agenda.hidden = events.length === 0;
+  agenda.replaceChildren(
+    ...events.map((ev) => {
+      const a = document.createElement("a");
+      a.href = ev.meetUrl;
+      a.target = "_blank";
+      a.rel = "noreferrer";
+      const when = document.createElement("span");
+      when.className = "when";
+      when.textContent = fmtEventTime(ev.start);
+      const title = document.createElement("span");
+      title.className = "t";
+      title.textContent = ev.title || "Reunião";
+      a.append(when, title);
+      return a;
+    })
+  );
+}
+
+function fmtEventTime(ms) {
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const today = new Date().toDateString() === d.toDateString();
+  return today ? time : `${d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")} ${time}`;
 }
 
 function meetCode(url) {

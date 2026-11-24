@@ -149,6 +149,27 @@
       .notice .txt { font-size: 12px; color: var(--text-2); line-height: 1.55; }
       .notice .txt strong { color: var(--text); font-weight: 600; }
 
+      /* === APP PARA MAC === */
+      .app-link {
+        display: flex; align-items: center; gap: 12px;
+        background: var(--surface-2); border: 1px solid var(--line);
+        border-radius: 10px; padding: 13px 14px;
+      }
+      .app-link .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); flex-shrink: 0; }
+      .app-link.on .dot { background: var(--ok); }
+      .app-link.wait .dot { background: var(--accent); animation: pulseDot 1.2s ease-in-out infinite; }
+      .app-link .txt { flex: 1; min-width: 0; }
+      .app-link .title { font-size: 13px; font-weight: 600; color: var(--text); }
+      .app-link .sub { font-size: 12px; color: var(--text-2); margin-top: 2px; line-height: 1.5; }
+      .app-link .actions { display: flex; gap: 8px; flex-shrink: 0; }
+      .pair-code {
+        font-family: var(--font-mono); font-size: 22px; font-weight: 500;
+        letter-spacing: 0.22em; color: var(--accent);
+      }
+      .app-facts { margin: 13px 0 0; padding: 0; list-style: none; display: grid; gap: 7px; }
+      .app-facts li { display: flex; gap: 9px; font-size: 12.5px; color: var(--text-2); line-height: 1.5; }
+      .app-facts li b { color: var(--text); font-weight: 500; flex: 0 0 92px; }
+
       /* === RODAPÉ === */
       .footer {
         display: flex; align-items: center; gap: 11px;
@@ -513,6 +534,42 @@
                 <span>Áudio (.webm)</span>
               </label>
             </div>
+          </div>
+        </div>
+
+        <!-- APP PARA MAC -->
+        <div class="section" id="companion-section">
+          <div class="section-label">APP PARA MAC</div>
+          <div class="section-desc">
+            Opcional. O app Meet Whisper para Mac acompanha as gravações, salva
+            os arquivos em qualquer pasta do computador e cruza as reuniões com
+            o Google Agenda. A extensão funciona igual sem ele.
+          </div>
+
+          <div class="app-link" id="companion-card">
+            <span class="dot" aria-hidden="true"></span>
+            <div class="txt">
+              <div class="title" id="companion-title">Não conectado</div>
+              <div class="sub" id="companion-sub">Abra o app no Mac e clique em Conectar.</div>
+            </div>
+            <div class="actions">
+              <button type="button" class="secondary" id="companion-sync" hidden>Sincronizar agora</button>
+              <button type="button" class="secondary" id="companion-disconnect" hidden>Desconectar</button>
+              <button type="button" class="secondary" id="companion-cancel" hidden>Cancelar</button>
+              <button type="button" class="primary" id="companion-connect">Conectar</button>
+            </div>
+          </div>
+
+          <ul class="app-facts" id="companion-facts" hidden></ul>
+
+          <div class="field" id="companion-port-field">
+            <label for="companion-port">Porta do app</label>
+            <input type="number" id="companion-port" class="mono" min="1024" max="65535" style="max-width: 130px" />
+            <span class="help">
+              Só mude se você trocou a porta nos Ajustes do app. A conversa
+              acontece dentro deste computador (127.0.0.1) e nada sai para a
+              internet.
+            </span>
           </div>
         </div>
 

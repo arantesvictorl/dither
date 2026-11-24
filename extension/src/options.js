@@ -24,6 +24,7 @@ import {
 import { probe } from "./lib/stt-api.js";
 import { TRANSCRIPTION, DIARIZATION, checkRepo, searchModels, describeCheck } from "./lib/hub.js";
 import { initThemeToggle } from "./lib/theme.js";
+import { initCompanionSection } from "./options-companion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -457,3 +458,5 @@ getSettings().then((s) => {
   hubCheck(TRANSCRIPTION);
   hubCheck(DIARIZATION);
 });
+
+initCompanionSection();
