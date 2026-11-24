@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 const sid = new URLSearchParams(location.search).get("sid");
 
 // Paleta de cores por participante (atribuída por ordem de aparição).
-const PALETTE = ["#35c4d0", "#6f8bff", "#d98a4a", "#b98cff", "#4ecb8b", "#e0a458", "#ff6060", "#5ac8fa"];
+const PALETTE = ["#7d99ff", "#35c4d0", "#d98a4a", "#b98cff", "#4ecb8b", "#e0a458", "#ff6060", "#5ac8fa"];
 
 const state = { query: "", speakerFilter: null, activeIdx: -1 };
 let SEGS = [];
