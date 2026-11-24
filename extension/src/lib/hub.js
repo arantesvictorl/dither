@@ -102,13 +102,13 @@ export async function searchModels(kind, query, { fetchImpl = fetch } = {}) {
 /** A mensagem pra tela, a partir do veredito. */
 export function describeCheck(result, kind) {
   if (result.ok === null) return result.error;
-  if (result.notFound) return "Repositório não encontrado (ou é privado).";
-  if (result.gated) return "Esse repositório pede login no Hugging Face, e a extensão não consegue baixá-lo.";
+  if (result.notFound) return "Repositório não encontrado.";
+  if (result.gated) return "Esse repositório exige login no Hugging Face.";
   if (result.missing.length) {
     const hint = kind === DIARIZATION
-      ? " Ele precisa ter os mesmos arquivos do NealCaren/Nemotron-3-Diarization-ONNX."
-      : " Tente outra precisão ou um modelo da onnx-community.";
-    return `Não serve: faltam ${result.missing.join(", ")}.${hint}`;
+      ? " Use um repositório no formato do Nemotron."
+      : " Tente outra precisão.";
+    return `Faltam ${result.missing.join(", ")}.${hint}`;
   }
-  return "Encontrado. Tem tudo o que precisa.";
+  return "Modelo encontrado.";
 }

@@ -548,26 +548,26 @@ export function problemsWith(settings) {
   if (s.engine === LOCAL) {
     if (!s.local.model) out.push("Escolha um modelo do Hugging Face.");
     else if (!HF_REPO.test(s.local.model)) {
-      out.push("O modelo deve estar no formato organização/modelo, como onnx-community/whisper-base.");
+      out.push("Use o formato organização/modelo.");
     }
   } else {
     const api = resolveApi(s);
     if (!api.baseUrl) out.push("Falta a URL da API.");
-    else if (!/^https?:\/\//i.test(api.baseUrl)) out.push("A URL da API precisa começar com https:// (ou http:// se for local).");
+    else if (!/^https?:\/\//i.test(api.baseUrl)) out.push("A URL da API deve começar com https://.");
     if (!api.apiKey) out.push("Falta a chave da API.");
-    if (!api.model) out.push("Falta o modelo, por exemplo whisper-1.");
+    if (!api.model) out.push("Falta o modelo da API.");
   }
 
   const d = s.diarization;
   if (d.method === LOCAL && !HF_REPO.test(d.local.model)) {
-    out.push("Em “Quem falou”, o modelo deve estar no formato organização/modelo.");
+    out.push("Quem falou: use o formato organização/modelo.");
   }
   if (d.method === API) {
     const api = resolveDiarizeApi(s);
-    if (!api.baseUrl) out.push("Em “Quem falou”, falta a URL da API.");
-    else if (!/^https?:\/\//i.test(api.baseUrl)) out.push("Em “Quem falou”, a URL da API precisa começar com https://.");
-    if (!api.apiKey) out.push("Em “Quem falou”, falta a chave da API.");
-    if (!api.model) out.push("Em “Quem falou”, falta o modelo.");
+    if (!api.baseUrl) out.push("Quem falou: falta a URL da API.");
+    else if (!/^https?:\/\//i.test(api.baseUrl)) out.push("Quem falou: a URL deve começar com https://.");
+    if (!api.apiKey) out.push("Quem falou: falta a chave da API.");
+    if (!api.model) out.push("Quem falou: falta o modelo.");
   }
   return out;
 }

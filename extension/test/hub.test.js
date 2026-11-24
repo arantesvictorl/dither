@@ -85,5 +85,5 @@ test("searchModels devolve ids e engole falha de rede", async () => {
 test("describeCheck explica o layout exigido quando faltam arquivos de diarização", () => {
   const msg = describeCheck({ ok: false, missing: ["embed.onnx"], gated: false }, DIARIZATION);
   assert.match(msg, /embed\.onnx/);
-  assert.match(msg, /NealCaren/);
+  assert.match(msg, /Nemotron/);
 });

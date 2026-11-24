@@ -27,7 +27,9 @@ body {
 }
 .app { border-radius: 24px !important; box-shadow: 0 6px 0 var(--ink) !important; }
 .session, .stat-card, .companion { margin-bottom: 11px; }
-.engine:has(input:checked) { background: var(--accent-weak) !important; border-color: var(--ink) !important; }
+/* O escolhido: amarelo-claro no tema claro; no escuro, um índigo mais claro com
+   contorno amarelo (amarelo translúcido sobre o painel escuro ficava marrom). */
+.engine:has(input:checked) { background: var(--select-bg) !important; border-color: var(--select-edge) !important; box-shadow: 0 4px 0 var(--select-edge) !important; }
 .engine:has(input:checked) .engine-radio { border-color: var(--ink) !important; background: var(--sun); }
 .engine:has(input:checked) .engine-radio::after { background: var(--sun-ink) !important; }
 .hero.recording { border-color: var(--ink) !important; }
@@ -142,3 +144,5 @@ input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:foc
 .session-actions { gap: 11px !important; flex-wrap: wrap; }
 .session-actions a { font-size: 12px !important; }
 .badge { text-transform: none !important; }
+/* Etiqueta neutra (sem cor de estado): texto do tema, pra não sumir no escuro. */
+.engine-tag:not(.ok):not(.warn) { color: var(--text-2) !important; border-color: var(--text-3) !important; background: transparent !important; }

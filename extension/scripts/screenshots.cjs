@@ -90,6 +90,7 @@ const seed = async () => {
     ["transcricao", "viewer.html?sid=s1", 1180, 760, "light", false, false, null],
     ["transcricao-escuro", "viewer.html?sid=s1", 1180, 760, "dark", false, false, null],
     ["configuracoes", "options.html", 900, 1180, "light", true, false, "top"],
+    ["configuracoes-escuro", "options.html", 900, 1180, "dark", true, false, "top"],
     ["configuracoes-app", "options.html", 900, 760, "light", true, false, "companion-section"],
     ["microfone", "mic-permission.html", 700, 420, "light", false, false, null],
   ];
