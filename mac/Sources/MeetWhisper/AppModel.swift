@@ -34,10 +34,12 @@ final class AppModel: ObservableObject {
     private var timers: [Timer] = []
     private var listeningPort: Int?
 
-    init() {
+    /// `demoDirectory`: uma pasta descartável no lugar da biblioteca de verdade,
+    /// para as fotos das telas (ver Demo.swift). O servidor não sobe.
+    init(demoDirectory: URL? = nil) {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let directory = support.appendingPathComponent("MeetWhisper", isDirectory: true)
+        let directory = demoDirectory ?? support.appendingPathComponent("MeetWhisper", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
         // Locais primeiro: num init de classe, `self` só pode ser lido depois de
@@ -322,6 +324,31 @@ final class AppModel: ObservableObject {
     var upcoming: [CalendarEvent] {
         let now = Date()
         return calendar.events.filter { $0.meetingCode != nil && $0.endDate > now }.sorted { $0.start < $1.start }
+    }
+}
+
+// MARK: Dados de exemplo
+
+extension AppModel {
+    /// Põe o app num estado de exemplo: usado só para fotografar as telas.
+    func loadDemo(_ demo: DemoData) {
+        for (record, transcript, eventTitle, attendees, path) in demo.sessions {
+            library.upsert(record)
+            if let transcript { try? library.saveTranscript(transcript, for: record.id) }
+            library.update(record.id) {
+                $0.calendarTitle = eventTitle
+                $0.attendees = attendees
+                $0.transcriptPath = path
+            }
+        }
+        sessions = library.sessions
+        settings = demo.settings
+        calendar = demo.calendar
+        clients = demo.clients
+        lastSeen = Date()
+        live = demo.live
+        pendingPairs = demo.pendingPairs
+        serverState = .listening(settings.port)
     }
 }
 

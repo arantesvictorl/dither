@@ -7,6 +7,14 @@ public struct PairedClient: Codable, Equatable, Identifiable, Sendable {
     public var token: String
     public var pairedAt: Date
     public var lastSeenAt: Date?
+
+    public init(id: String, name: String, token: String, pairedAt: Date, lastSeenAt: Date? = nil) {
+        self.id = id
+        self.name = name
+        self.token = token
+        self.pairedAt = pairedAt
+        self.lastSeenAt = lastSeenAt
+    }
 }
 
 public enum PairStatus: String, Equatable, Sendable {
@@ -21,6 +29,14 @@ public struct PairRequest: Equatable, Identifiable, Sendable {
     public var client: String
     public var createdAt: Date
     public var status: PairStatus
+
+    public init(id: String, code: String, client: String, createdAt: Date, status: PairStatus) {
+        self.id = id
+        self.code = code
+        self.client = client
+        self.createdAt = createdAt
+        self.status = status
+    }
 }
 
 /// O pareamento: a extensão pede, o app mostra, a pessoa aprova, o token desce.

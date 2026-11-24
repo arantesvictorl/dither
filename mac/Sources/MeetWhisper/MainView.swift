@@ -37,8 +37,14 @@ enum AppSection: String, CaseIterable, Identifiable {
 /// A janela: barra lateral à esquerda, a seção escolhida à direita.
 struct MainView: View {
     @ObservedObject var model: AppModel
-    @State private var section = AppSection.overview
+    @State private var section: AppSection
     @State private var selectedSession: String?
+
+    init(model: AppModel, section: AppSection = .overview, selectedSession: String? = nil) {
+        self.model = model
+        _section = State(initialValue: section)
+        _selectedSession = State(initialValue: selectedSession)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
