@@ -43,6 +43,8 @@
   --text-3: #7479ac;
   --accent: #9db1ff;
   --accent-weak: rgba(157, 177, 255, 0.24);
+  --scroll: rgba(255, 255, 255, 0.45);
+  --scroll-hover: rgba(255, 255, 255, 0.7);
   --select-bg: #343b78;
   --select-edge: #ffd43b;
   --accent-ink: #141b4d;
@@ -77,6 +79,8 @@
     --text-3: #8a90bf;
     --accent: #2447e0;
     --accent-weak: rgba(255, 212, 59, 0.38);
+    --scroll: rgba(20, 27, 77, 0.45);
+    --scroll-hover: rgba(20, 27, 77, 0.7);
     --select-bg: #ffeeb0;
     --select-edge: #141b4d;
     --accent-ink: #ffffff;
@@ -100,6 +104,8 @@
   --text-3: #8a90bf;
   --accent: #2447e0;
   --accent-weak: rgba(255, 212, 59, 0.38);
+  --scroll: rgba(20, 27, 77, 0.45);
+  --scroll-hover: rgba(20, 27, 77, 0.7);
   --select-bg: #ffeeb0;
   --select-edge: #141b4d;
   --accent-ink: #ffffff;
@@ -112,11 +118,15 @@
 
 ::selection { background: var(--accent-weak); }
 
-*::-webkit-scrollbar { width: 10px; height: 10px; }
+/* A barra de rolagem usa uma cor própria (--scroll). Antes usava --line, que no
+   tema escuro é quase preta e sumia sobre o fundo. */
+* { scrollbar-color: var(--scroll) transparent; }
+*::-webkit-scrollbar { width: 12px; height: 12px; }
 *::-webkit-scrollbar-thumb {
-  background: var(--line); border-radius: 5px;
-  border: 2px solid transparent; background-clip: padding-box;
+  background: var(--scroll); border-radius: 999px;
+  border: 3px solid transparent; background-clip: padding-box;
 }
+*::-webkit-scrollbar-thumb:hover { background: var(--scroll-hover); background-clip: padding-box; }
 *::-webkit-scrollbar-track { background: transparent; }
 
 @keyframes pulseRec {
