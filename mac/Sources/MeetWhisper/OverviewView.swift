@@ -37,7 +37,6 @@ struct OverviewView: View {
                 Eyebrow("Extensão")
                 if model.clients.isEmpty {
                     Headline(dot: Theme.surfaceMuted, title: "Não conectada")
-                    Caption("Clique em Conectar nas Configurações da extensão.")
                 } else {
                     Headline(dot: model.extensionOnline ? Theme.ok : Theme.surfaceMuted, title: model.extensionOnline ? "Conectada" : "Sem sinal")
                     Caption(extensionDetail)
@@ -73,7 +72,7 @@ struct OverviewView: View {
                         }
                     }
                     let speakers = live.activeSpeakers ?? []
-                    Caption(speakers.isEmpty ? "Gravando" : speakers.joined(separator: ", "))
+                    if !speakers.isEmpty { Caption(speakers.joined(separator: ", ")) }
                 } else if let progress = model.live?.modelProgress, let label = progressLabel(progress), model.extensionOnline,
                     (progress.progress ?? 0) < 100
                 {

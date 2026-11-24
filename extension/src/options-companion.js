@@ -77,7 +77,7 @@ function render(cfg) {
 
   if (!linked) {
     $("companion-title").textContent = "Não conectado";
-    $("companion-sub").textContent = notice || "Abra o app no Mac e toque em Conectar.";
+    $("companion-sub").textContent = notice || "";
     return;
   }
 
