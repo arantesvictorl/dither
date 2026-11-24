@@ -209,8 +209,8 @@ function start() {
     // tabCapture; o que este aviso faz é apontar o gesto que conta.
     readyNudge: () => {
       maybeShowNudge(true, shortcut
-        ? `Auto-gravação: o Chrome exige um gesto seu — use ${shortcut} ou clique no ícone da extensão`
-        : "Auto-gravação: o Chrome exige um gesto seu — clique no ícone da extensão");
+        ? `Meet Whisper: para gravar, use ${shortcut} ou clique no ícone da extensão.`
+        : "Meet Whisper: para gravar, clique no ícone da extensão.");
     },
   });
 
@@ -244,8 +244,8 @@ function start() {
 
     const text = document.createElement("span");
     text.textContent = customText || (shortcut
-      ? `Meet Whisper: para gravar esta reunião, clique no ícone da extensão ou use ${shortcut}.`
-      : "Meet Whisper: para gravar esta reunião, clique no ícone da extensão.");
+      ? `Meet Whisper: para gravar, use ${shortcut} ou clique no ícone da extensão.`
+      : "Meet Whisper: para gravar, clique no ícone da extensão.");
 
     const close = document.createElement("button");
     close.textContent = "✕";

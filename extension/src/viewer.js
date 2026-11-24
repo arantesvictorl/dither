@@ -20,7 +20,8 @@ async function main() {
   initThemeToggle($("theme-btn"));
   const session = sid ? await getSession(sid) : null;
   if (!session) {
-    $("segments").innerHTML = `<div class="empty">Gravação não encontrada. Ela pode ter sido apagada.</div>`;
+    $("app").classList.add("blank");
+    $("segments").innerHTML = `<div class="empty">Gravação não encontrada.</div>`;
     return;
   }
   // O texto mora na store de transcripts desde a v2; tudo abaixo (segments,
@@ -29,7 +30,7 @@ async function main() {
 
   const title = session.meetName || "Transcrição";
   $("title").textContent = title;
-  document.title = `Meet Whisper — ${title}`;
+  document.title = title;
 
   // Herda a voz nos trechos que o alinhamento deixou órfãos, para que uma fala
   // contínua não apareça atribuída só no primeiro pedaço. Substituir `speakers`
@@ -46,7 +47,8 @@ async function main() {
   renderSummary();
 
   if (SEGS.length === 0) {
-    $("segments").innerHTML = `<div class="empty">Esta gravação ainda não foi transcrita. Use “Transcrever” no ícone da extensão.</div>`;
+    $("app").classList.add("no-text");
+    $("segments").innerHTML = `<div class="empty">Ainda sem transcrição.</div>`;
   } else {
     renderSegments();
   }
@@ -115,7 +117,7 @@ function speakerShares() {
 
 // ---------- render ----------
 
-const MONTHS = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
 function renderMeta(session) {
   const d = new Date(session.startedAt);
@@ -123,14 +125,16 @@ function renderMeta(session) {
     `${String(d.getDate()).padStart(2, "0")} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`,
     d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
   ];
-  if (TOTAL) parts.push(fmtClock(TOTAL));
-  const paxCount = Object.keys(colorOf).length || (session.uniqueSpeakerCount ?? 0);
-  if (paxCount) parts.push(`${paxCount} ${paxCount === 1 ? "PESSOA" : "PESSOAS"}`);
+  // Duração e pessoas ficam só no painel lateral; sem áudio nem vozes detectadas
+  // (painel vazio), a contagem de pessoas que a sessão guardou aparece aqui.
+  const detected = Object.keys(colorOf).length;
+  const paxCount = detected ? 0 : session.uniqueSpeakerCount ?? 0;
+  if (paxCount) parts.push(`${paxCount} ${paxCount === 1 ? "pessoa" : "pessoas"}`);
 
-  let html = parts.map((p, i) => (i ? `<span class="sep"></span>` : "") + `<span>${escapeHtml(p)}</span>`).join("");
+  let html = parts.map((p) => `<span>${escapeHtml(p)}</span>`).join("");
   if (session.meetUrl) {
     const short = session.meetUrl.replace(/^https:\/\//, "");
-    html += `<span class="sep"></span><a href="${escapeHtml(session.meetUrl)}" target="_blank" rel="noreferrer">${escapeHtml(short)}</a>`;
+    html += `<a href="${escapeHtml(session.meetUrl)}" target="_blank" rel="noreferrer">${escapeHtml(short)}</a>`;
   }
   $("meta").innerHTML = html;
 }
@@ -140,10 +144,12 @@ function renderLegend() {
   const shares = speakerShares();
   el.innerHTML = "";
   for (const sp of shares) {
-    const chip = document.createElement("span");
+    // A porcentagem de cada pessoa fica só no painel lateral; aqui o chip é filtro.
+    const chip = document.createElement("button");
+    chip.type = "button";
     chip.className = "chip";
     applyChipState(chip, sp);
-    chip.innerHTML = `<span class="swatch" style="background:${sp.color}"></span>${escapeHtml(sp.name)} <span class="share">${sp.pct}%</span>`;
+    chip.innerHTML = `<span class="swatch" style="background:${sp.color}"></span>${escapeHtml(sp.name)}`;
     chip.addEventListener("click", () => toggleFilter(sp.name));
     el.appendChild(chip);
   }
@@ -151,8 +157,8 @@ function renderLegend() {
 
 function applyChipState(chip, sp) {
   const on = state.speakerFilter === sp.name;
-  chip.style.borderColor = on ? sp.color : "var(--line)";
-  chip.style.background = on ? withAlpha(sp.color, 0.14) : "transparent";
+  chip.classList.toggle("on", on);
+  chip.setAttribute("aria-pressed", String(on));
 }
 
 function toggleFilter(name) {
@@ -164,13 +170,13 @@ function toggleFilter(name) {
 function renderDistribution() {
   const el = $("dist");
   const shares = speakerShares();
-  const label = el.previousElementSibling; // .rail-label "DISTRIBUIÇÃO DA FALA"
+  const section = el.closest(".rail-sec"); // o bloco "Quem mais falou" inteiro
   if (shares.length === 0) {
     el.innerHTML = "";
-    if (label) label.style.display = "none";
+    if (section) section.hidden = true;
     return;
   }
-  if (label) label.style.display = "";
+  if (section) section.hidden = false;
 
   // Donut: cada fatia é um arco de <circle> com stroke-dasharray; o gap de 2px
   // entre fatias revela a surface (codificação secundária, além da cor).
@@ -181,12 +187,13 @@ function renderDistribution() {
   const C = 2 * Math.PI * r;
   const gap = shares.length > 1 ? 2 : 0;
 
+  const restLabel = shares.length === 1 ? "Pessoa" : "Pessoas";
   let cum = 0;
   const slices = shares
     .map((sp) => {
       const len = sp.frac * C;
       const dash = Math.max(0.001, len - gap);
-      const seg = `<circle class="slice" cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${sp.color}" stroke-width="${stroke}" stroke-dasharray="${dash} ${C - dash}" stroke-dashoffset="${-cum}" transform="rotate(-90 ${c} ${c})"><title>${escapeHtml(sp.name)} · ${sp.pct}%</title></circle>`;
+      const seg = `<circle class="slice" cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${sp.color}" stroke-width="${stroke}" stroke-dasharray="${dash} ${C - dash}" stroke-dashoffset="${-cum}" transform="rotate(-90 ${c} ${c})"><title>${escapeHtml(sp.name)}: ${sp.pct}%</title></circle>`;
       cum += len;
       return seg;
     })
@@ -194,9 +201,9 @@ function renderDistribution() {
 
   el.innerHTML = `
     <div class="donut-wrap">
-      <svg class="donut" viewBox="0 0 ${size} ${size}" role="img" aria-label="Distribuição da fala por participante">
+      <svg class="donut" viewBox="0 0 ${size} ${size}" role="img" aria-label="Quem mais falou">
         ${slices}
-        <text class="donut-center-top" x="${c}" y="${c - 7}" text-anchor="middle">VOZES</text>
+        <text class="donut-center-top" x="${c}" y="${c - 7}" text-anchor="middle">${restLabel}</text>
         <text class="donut-center-main" x="${c}" y="${c + 16}" text-anchor="middle">${shares.length}</text>
       </svg>
     </div>
@@ -219,7 +226,7 @@ function renderDistribution() {
     donut.classList.remove("hovering");
     sliceEls.forEach((s) => s.classList.remove("on"));
     legendRows.forEach((r2) => r2.classList.remove("on"));
-    topEl.textContent = "PESSOAS";
+    topEl.textContent = restLabel;
     mainEl.textContent = String(shares.length);
     mainEl.classList.remove("pct");
   };
@@ -228,7 +235,7 @@ function renderDistribution() {
       donut.classList.add("hovering");
       sliceEls.forEach((s, j) => s.classList.toggle("on", j === i));
       legendRows.forEach((r2, j) => r2.classList.toggle("on", j === i));
-      topEl.textContent = sp.name.split(" ")[0].toUpperCase();
+      topEl.textContent = sp.name.split(" ")[0];
       mainEl.textContent = sp.pct + "%";
       mainEl.classList.add("pct");
     };
@@ -242,9 +249,9 @@ function renderDistribution() {
 function renderSummary() {
   const words = SEGS.reduce((a, s) => a + (s.text ? s.text.trim().split(/\s+/).filter(Boolean).length : 0), 0);
   const rows = [
+    ["Duração", fmtClock(TOTAL)],
     ["Palavras", words.toLocaleString("pt-BR")],
     ["Falas", String(SEGS.length)],
-    ["Duração", fmtClock(TOTAL)],
   ];
   $("summary").innerHTML = rows
     .map(([k, v]) => `<div class="row"><span class="k">${k}</span><span class="v">${escapeHtml(v)}</span></div>`)
@@ -281,7 +288,7 @@ function renderSegments() {
   );
 
   if (visible.length === 0) {
-    container.innerHTML = `<div class="empty">Nada encontrado para “${escapeHtml(state.query)}”.</div>`;
+    container.innerHTML = `<div class="empty">Nada encontrado.</div>`;
     return;
   }
 
@@ -298,7 +305,7 @@ function renderSegments() {
     const ts = document.createElement("div");
     ts.className = "ts";
     ts.textContent = fmtClock(first.start);
-    ts.title = "Tocar a partir daqui";
+    ts.title = "Tocar daqui";
     ts.addEventListener("click", () => seekTo(first.start || 0));
 
     const bodyEl = document.createElement("div");
@@ -323,7 +330,7 @@ function renderSegments() {
       const span = document.createElement("span");
       span.className = "chunk";
       span.dataset.idx = String(i);
-      span.title = `Tocar a partir de ${fmtClock(s.start)}`;
+      span.title = `Tocar de ${fmtClock(s.start)}`;
       span.innerHTML = highlight(s.text || "", state.query);
       span.addEventListener("click", () => seekTo(s.start || 0));
       text.appendChild(span);
@@ -452,12 +459,6 @@ function highlight(text, query) {
   if (!q) return escaped;
   const escQ = escapeHtml(q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return escaped.replace(new RegExp(escQ, "gi"), (m) => `<mark>${m}</mark>`);
-}
-
-function withAlpha(hex, a) {
-  if (!hex || hex[0] !== "#") return hex;
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
 function escapeHtml(s) {

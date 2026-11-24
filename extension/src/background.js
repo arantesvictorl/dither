@@ -266,9 +266,9 @@ function resetSilenceWatch() {
 }
 
 const SILENCE_TEXT = {
-  mic: ["Sua voz não está sendo gravada", "O Meet mostra você falando, mas o microfone não chega na gravação. Confira o microfone escolhido no Meet."],
-  remote: ["O som da reunião não está sendo gravado", "O Meet mostra gente falando, mas o som dos outros não chega na gravação."],
-  all: ["A gravação está sem som", "O Meet mostra gente falando, mas nada chega na gravação."],
+  mic: ["Sua voz não está sendo gravada", "Confira o microfone escolhido no Meet."],
+  remote: ["O som da reunião não está sendo gravado", "A voz dos outros não está chegando na gravação."],
+  all: ["A gravação está sem som", "Há gente falando, mas nada chega na gravação."],
 };
 
 async function onLevels(samples) {
@@ -362,8 +362,8 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId) {
   // não existe nem resolve; sem mic ali significa que o Meet não abriu device.
   const micNote = captureMic && !res.micOk
     ? (MW_BROWSER === "firefox"
-        ? "Sua voz não está sendo gravada: o Meet não está usando o microfone nesta aba."
-        : "Sua voz não está sendo gravada. Permita o microfone clicando no ícone da extensão.")
+        ? "Sem a sua voz: o Meet não está usando o microfone."
+        : "Sem a sua voz. Permita o microfone pelo ícone da extensão.")
     : "Para parar, clique no ícone da extensão.";
   notify("Gravação iniciada", micNote);
   startBadgeLoop();
@@ -399,9 +399,9 @@ async function stopRecording(reason = null, detail = null) {
   console.log(`[meet-whisper] stopRecording: captura parada (autoTranscribe=${autoTranscribe})`);
   if (autoTranscribe) {
     capture.transcribe(sid);
-    notify("Gravação encerrada", "Transcrevendo agora. Você recebe um aviso quando terminar.");
+    notify("Gravação encerrada", "Transcrevendo. Avisamos quando terminar.");
   } else {
-    notify("Gravação encerrada", "O áudio está salvo. Para transcrever, clique no ícone da extensão.");
+    notify("Gravação encerrada", "Áudio salvo. Transcreva pelo ícone da extensão.");
   }
   return { ok: true, sessionId: sid };
 }
@@ -459,8 +459,8 @@ async function maybeAutoStart(tabId) {
   notify(
     "Pronto para gravar",
     needsGesture
-      ? `O Chrome só deixa gravar depois de um clique seu: ${gesture}.`
-      : `Não deu para começar sozinho (${res.error || "erro desconhecido"}). Clique no ícone da extensão.`
+      ? `Para começar, ${gesture}.`
+      : `Não deu para começar sozinho. Clique no ícone da extensão.`
   );
   // O aviso DENTRO da página, na hora — mais visível que a notificação do
   // sistema, e diz o gesto que falta. Botão clicável não existe de propósito:
@@ -501,8 +501,8 @@ function startBadgeLoop() {
     const elapsed = fmtHMS(rec.elapsedSec());
     chrome.action.setTitle({
       title: rec.isStalled()
-        ? `Meet Whisper — Gravando ${elapsed} (o áudio não está sendo salvo, confira a aba)`
-        : `Meet Whisper — Gravando ${elapsed}`,
+        ? `Meet Whisper: gravando ${elapsed}, mas o áudio não está sendo salvo. Confira a aba.`
+        : `Meet Whisper: gravando ${elapsed}`,
     });
   }, 1000);
 }
@@ -528,12 +528,12 @@ function fmtHMS(totalSec) {
 function startReadyBadge() {
   if (readyBadgeTimer || rec.isRecording()) return;
   chrome.action.setBadgeBackgroundColor({ color: "#2447e0" });
-  chrome.action.setTitle({ title: "Meet Whisper — clique para gravar" });
+  chrome.action.setTitle({ title: "Meet Whisper: clique para gravar" });
   let on = true;
-  chrome.action.setBadgeText({ text: "●" });
+  chrome.action.setBadgeText({ text: "!" });
   readyBadgeTimer = setInterval(() => {
     on = !on;
-    chrome.action.setBadgeText({ text: on ? "●" : "" });
+    chrome.action.setBadgeText({ text: on ? "!" : "" });
   }, 700);
   // Para depois de 30s pra não ficar piscando pra sempre.
   setTimeout(() => stopReadyBadge(), 30_000);
@@ -575,7 +575,7 @@ async function onMicLost() {
   await new Promise((r) => setTimeout(r, MIC_LOST_GRACE_MS));
   if (!rec.isRecording() || rec.sessionId() !== sid) return;
   appendCaptureEvent(rec.sessionId(), { type: "micLost" }).catch(() => {});
-  notify("Microfone desconectado", "A gravação continua com o som da reunião e volta a pegar sua voz quando o Meet usar um microfone de novo.");
+  notify("Microfone desconectado", "A gravação continua só com o som da reunião.");
 }
 
 // O probe passou a seguir outro track do Meet (device trocado, reconexão). Não é
@@ -618,7 +618,7 @@ function onTranscriptionDone() {
 function onTranscriptionFailed(error) {
   clearUploadProgress();
   link.changed();
-  notify("A transcrição falhou", error ? `${error} — dá para tentar de novo pelo ícone da extensão.` : "Dá para tentar de novo pelo ícone da extensão.");
+  notify("A transcrição falhou", error ? `${/[.!?]$/.test(error) ? error : `${error}.`} Tente de novo pelo ícone da extensão.` : "Tente de novo pelo ícone da extensão.");
 }
 
 capture.init({ onCaptureLost, onMicLost, onChunkAck, onLevels, onModelProgress, onTranscriptionDone, onTranscriptionFailed });
@@ -807,7 +807,7 @@ chrome.action.onClicked.addListener(async (tab) => {
   // nas configurações do navegador): gravar mudo seria pior do que não gravar,
   // então manda pra aba de permissão — que é o caminho que o popup daria.
   if (captureMic && (await micPermissionFresh()) !== "granted") {
-    notify("Permissão de microfone", "Autorize o microfone pra gravar a sua voz — abrimos a página numa aba.");
+    notify("Permissão de microfone", "Autorize o microfone na aba que abrimos.");
     openMicPermissionTab();
     return;
   }
@@ -826,7 +826,7 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab || !isMeetingUrl(tab.url)) {
-    notify("Meet Whisper", "Deixe a aba da reunião do Meet ativa e use o atalho de novo.");
+    notify("Meet Whisper", "Abra a aba do Meet e use o atalho de novo.");
     return;
   }
   const { captureMic = true, micDeviceId = null } = await chrome.storage.local.get(["captureMic", "micDeviceId"]);

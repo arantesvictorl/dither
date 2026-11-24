@@ -6,7 +6,7 @@ import { initThemeToggle } from "./lib/theme.js";
 import { listMics, permissionState, ensurePermission } from "./lib/mic.js";
 import { call, BACKGROUND } from "./lib/bus.js";
 import { meetingCode } from "./lib/meet.js";
-import { API, getSettings, onSettingsChanged, resolveApi, isUsable, problemsWith, sendsAudioOut, downloadPath } from "./lib/settings.js";
+import { API, getSettings, onSettingsChanged, isUsable, problemsWith, sendsAudioOut, downloadPath } from "./lib/settings.js";
 import { getCompanion, isLinked, upcomingEvents } from "./lib/companion.js";
 
 const $ = (id) => document.getElementById(id);
@@ -20,7 +20,7 @@ $("settings-btn").addEventListener("click", () => chrome.runtime.openOptionsPage
 // Delegação: a lista é reconstruída a cada mudança; um listener no container
 // vale pra todas as linhas, sem reanexar nada por render.
 $("sessions").addEventListener("click", (e) => {
-  const a = e.target.closest("a[data-action]");
+  const a = e.target.closest("[data-action]");
   if (a) handleAction(a.dataset.action, a.dataset.sid);
 });
 
@@ -71,7 +71,7 @@ async function initMicUI() {
   if (MW_BROWSER === "firefox") {
     micAllowBtn.hidden = true;
     micSelect.hidden = true;
-    setMicHint("Grava o mesmo microfone que o Meet transmite (automático).");
+    setMicHint("Usa o microfone do Meet.");
     return;
   }
   await refreshMicDevices();
@@ -116,7 +116,7 @@ function setMicHint(text, warn = false) {
 function showMicPermissionHelp(error) {
   if (error === "blocked") {
     micHint.classList.remove("warn");
-    micHint.innerHTML = `O microfone está bloqueado para a extensão. <a href="#" id="open-mic-settings">Liberar</a>`;
+    micHint.innerHTML = `Microfone bloqueado. <a href="#" id="open-mic-settings">Liberar</a>`;
     document.getElementById("open-mic-settings")?.addEventListener("click", (ev) => {
       ev.preventDefault();
       openMicSettings();
@@ -131,7 +131,7 @@ async function onClearAll() {
   if (sessions.length === 0) return;
   const recordingNow = sessions.some((s) => s.status === STATUS.RECORDING);
   if (recordingNow) {
-    alert("Não dá pra apagar enquanto está gravando. Pare primeiro.");
+    alert("Pare a gravação antes de apagar.");
     return;
   }
   const total = sessions.length;
@@ -216,13 +216,13 @@ async function refresh() {
   if (status?.recording) {
     hero.classList.add("recording");
     statusText.textContent = "Gravando";
-    meetCodeEl.textContent = tab ? meetCode(tab.url) : "—";
+    meetCodeEl.textContent = tab ? meetCode(tab.url) : "";
     desc.textContent = tab ? shortenUrl(tab.url) : "A aba do Meet foi fechada.";
     timerEl.textContent = fmtHMS(Math.floor((Date.now() - status.startedAt) / 1000));
     btn.disabled = false;
     btn.textContent = "Parar gravação";
     btn.classList.add("stop");
-    hint.textContent = shortcutHint ? `Ou aperte ${shortcutHint}` : "";
+    hint.textContent = shortcutHint ? `Atalho: ${shortcutHint}` : "";
     renderSpeakers(status);
   } else {
     btn.classList.remove("stop");
@@ -234,11 +234,11 @@ async function refresh() {
       desc.textContent = "";
       btn.disabled = false;
       btn.textContent = "Iniciar gravação";
-      hint.textContent = shortcutHint ? `Ou aperte ${shortcutHint}` : "";
+      hint.textContent = shortcutHint ? `Atalho: ${shortcutHint}` : "";
     } else {
       hero.classList.add("no-meet");
       statusText.textContent = "Sem reunião";
-      meetCodeEl.textContent = "—";
+      meetCodeEl.textContent = "";
       desc.textContent = "Entre numa reunião do Meet para gravar.";
       btn.disabled = true;
       btn.textContent = "Iniciar gravação";
@@ -247,9 +247,9 @@ async function refresh() {
     $("speakers-list").innerHTML = "";
   }
 
-  $("ack-text").innerHTML = status?.lastAck
-    ? `<span style="font-size:11px;color:var(--text-3);font-family:var(--font-mono)">há</span> ${Math.floor((Date.now() - status.lastAck) / 1000)}s`
-    : "—";
+  $("ack-text").textContent = status?.recording && status.lastAck
+    ? `Áudio salvo há ${Math.floor((Date.now() - status.lastAck) / 1000)}s`
+    : "";
 
   renderEngine();
   renderModel(status?.modelProgress);
@@ -258,7 +258,7 @@ async function refresh() {
   // na frente, quando o áudio já foi capturado. Avisar antes é mais barato.
   if (settings && !isUsable(settings) && !status?.recording) {
     const [problem] = problemsWith(settings);
-    hint.innerHTML = `${escapeHtml(problem)} — <a href="#" id="open-settings">abrir configurações</a>`;
+    hint.innerHTML = `${escapeHtml(problem)} <a href="#" id="open-settings">Abrir configurações</a>`;
     $("open-settings").addEventListener("click", (ev) => {
       ev.preventDefault();
       chrome.runtime.openOptionsPage();
@@ -271,10 +271,6 @@ async function refresh() {
     lastSessionsFp = fp;
     renderSessions(sessions);
   }
-  $("sessions-count").textContent = sessions.length
-    ? ""
-    : "";
-
   const clearBtn = $("clear-all");
   clearBtn.disabled = sessions.length === 0 || sessions.some((s) => s.status === STATUS.RECORDING);
 
@@ -298,8 +294,9 @@ function renderCompanion(cfg) {
   lastCompanionFp = fp;
 
   box.classList.toggle("on", online);
-  $("companion-label").textContent = online ? "APP PARA MAC" : "APP PARA MAC (FECHADO)";
-  $("companion-where").textContent = save?.enabled ? `salvando em ${save.folder}` : "";
+  $("companion-label").textContent = online ? "App para Mac" : "App para Mac fechado";
+  $("companion-where").textContent = save?.enabled ? save.folder : "";
+  $("companion-where").title = save?.enabled ? `Salvando em ${save.folder}` : "";
 
   const agenda = $("agenda");
   agenda.hidden = events.length === 0;
@@ -329,7 +326,7 @@ function fmtEventTime(ms) {
 }
 
 function meetCode(url) {
-  return meetingCode(url) || "—";
+  return meetingCode(url) || "";
 }
 
 // O selo diz uma coisa só: o áudio sai ou não sai deste computador. É sobre o
@@ -349,49 +346,42 @@ function renderEngine() {
     : "O áudio não sai deste computador.";
 }
 
-// "onnx-community/whisper-large-v3-turbo" → "whisper-large-v3-turbo": o card é
-// estreito, e a organização não ajuda ninguém a reconhecer o modelo.
-const shortModel = (id) => String(id || "").split("/").pop();
-
-function setModel(text, pct, color) {
+// A linha de atividade só existe enquanto há algo andando: baixar um modelo,
+// enviar áudio, separar vozes. Parado, o nome do modelo fica nas configurações.
+function setModel(text, pct) {
+  const busy = Boolean(text) && pct < 100;
+  $("activity").hidden = !busy;
+  if (!busy) return;
   $("model-text").textContent = text;
-  $("model-bar").style.width = `${pct}%`;
-  $("model-bar").style.background = color;
+  $("model-bar").style.width = `${Math.max(pct, 4)}%`;
 }
 
 function renderModel(p) {
-  // O modelo de vozes roda depois da transcrição, nos dois motores — então o
-  // progresso dele passa na frente de tudo.
+  const pct = Math.round(p?.progress || 0);
+
+  // O modelo de vozes roda depois da transcrição, nos dois motores: o progresso
+  // dele passa na frente de tudo.
   if (p?.what === "diarizer") {
-    const pct = Math.round(p.progress || 0);
-    setModel(p.status === "download" ? `baixando vozes ${pct}%` : `separando vozes ${pct}%`, pct, "var(--accent)");
+    setModel(p.status === "download" ? `Baixando vozes ${pct}%` : `Separando vozes ${pct}%`, pct);
     return;
   }
 
-  // Numa API não há modelo pra baixar: ou está configurada, ou falta terminar.
-  // O progresso, quando existe, é o envio dos pedaços de áudio.
+  // Numa API não há modelo pra baixar. O progresso, quando existe, é o envio
+  // dos pedaços de áudio; o que falta configurar aparece sob o botão.
   if (settings?.engine === API) {
-    if (p?.status === "upload") {
-      setModel(`enviando ${p.part} de ${p.total}`, Math.round(p.progress || 0), "var(--accent)");
-      return;
-    }
-    const ready = isUsable(settings);
-    setModel(ready ? resolveApi(settings).model : "falta configurar", ready ? 100 : 0, ready ? "var(--ok)" : "var(--warn)");
+    if (p?.status === "upload") setModel(`Enviando ${p.part} de ${p.total}`, Math.min(pct, 99));
+    else setModel("", 0);
     return;
   }
 
   // Sem progresso não quer dizer "não baixado": o modelo pode estar no cache e
-  // só não ter sido aberto ainda. O nome dele é a informação honesta.
-  const name = shortModel(settings?.local?.model) || "—";
-  if (!p) {
-    setModel(name, 0, "var(--text-3)");
-  } else if (p.status === "ready" || p.status === "done") {
-    setModel(name, 100, "var(--accent)");
+  // só não ter sido aberto ainda. Não há o que mostrar.
+  if (!p || p.status === "ready" || p.status === "done") {
+    setModel("", 0);
   } else if (p.status === "progress" || p.status === "download") {
-    const pct = Math.round(p.progress || 0);
-    setModel(`${p.status === "download" ? "baixando" : "carregando"} ${pct}%`, pct, "var(--accent)");
+    setModel(`${p.status === "download" ? "Baixando" : "Carregando"} modelo ${pct}%`, pct);
   } else {
-    setModel("preparando…", 8, "var(--warn)");
+    setModel("Preparando…", 8);
   }
 }
 
@@ -411,11 +401,11 @@ function renderStorage(storage) {
   block.style.display = "";
   const pct = Math.min(100, (storage.usage / storage.quota) * 100);
   $("storage-bar-fill").style.width = `${Math.max(pct, storage.usage > 0 ? 2 : 0)}%`;
-  $("storage-info").textContent = `${fmtBytes(storage.usage)} de ${fmtBytes(storage.quota)} usados no navegador`;
+  $("storage-info").textContent = `${fmtBytes(storage.usage)} de ${fmtBytes(storage.quota)}`;
 }
 
 function shortenUrl(url) {
-  if (!url) return "—";
+  if (!url) return "";
   return url.replace(/^https:\/\//, "").slice(0, 40);
 }
 
@@ -433,7 +423,7 @@ function renderSpeakers(status) {
   const known = status.knownSpeakers || [];
   const active = new Set(status.activeSpeakers || []);
   if (known.length === 0) {
-    list.innerHTML = `<span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3)">ninguém falou ainda</span>`;
+    list.innerHTML = `<span class="speakers-empty">Ninguém falou ainda.</span>`;
     return;
   }
   // Ordena por: ativo primeiro, depois por última fala mais recente
@@ -482,70 +472,72 @@ function renderSessions(sessions) {
       ? s.audioDurationSec
       : ((s.stoppedAt || Date.now()) - s.startedAt) / 1000;
     const dur = fmtHMS(Math.round(durSec));
-    const segs = s.segmentCount ?? s.transcript?.segments?.length;
     const pax = s.uniqueSpeakerCount;
-    const title = s.meetName || `${dateLabel}, ${timeLabel}`;
+    const when = `${dateLabel}, ${timeLabel}`;
+    const title = s.meetName || when;
 
-    const metrics = [dur];
-    if (pax) metrics.push(`${pax} ${pax === 1 ? "pessoa" : "pessoas"}`);
+    // Uma legenda só: cada dado no seu elemento, separados por espaço.
+    const caption = [];
+    if (s.meetName) caption.push(when);
+    caption.push(dur);
+    if (pax) caption.push(`${pax} ${pax === 1 ? "pessoa" : "pessoas"}`);
 
-    const subParts = [];
-    if (s.meetName) subParts.push(`${dateLabel}, ${timeLabel}`);
+    const done = s.status === STATUS.DONE;
+    const act = (action, label, tip, cls = "") =>
+      `<button type="button" class="act ${cls}" data-sid="${s.id}" data-action="${action}"${tip ? ` title="${tip}"` : ""}>${label}</button>`;
+    const iconAct = (action, icon, tip, cls = "") =>
+      `<button type="button" class="act icon ${cls}" data-sid="${s.id}" data-action="${action}" title="${tip}" aria-label="${tip}">${icon}</button>`;
 
     const actions = [];
-    if (s.status === STATUS.DONE) {
-      actions.push(`<a class="view" data-sid="${s.id}" data-action="view">Ver</a>`);
-      actions.push(`<a data-sid="${s.id}" data-action="download-txt" title="Baixar a transcrição">.txt</a>`);
+    if (done) {
+      actions.push(act("view", "Ver", "", "main"));
+      actions.push(act("download-txt", "Texto", "Baixar a transcrição"));
     }
     // Parada = auto-transcrição desligada (ou o navegador fechou no meio);
     // falhou = dá pra tentar de novo, útil depois de trocar modelo ou API.
     if (s.status === STATUS.STOPPED || s.status === STATUS.FAILED) {
-      actions.push(`<a data-sid="${s.id}" data-action="transcribe">Transcrever</a>`);
+      actions.push(act("transcribe", "Transcrever", "", "main"));
     }
+    actions.push(act("download-audio", "Áudio", "Baixar o áudio"));
     // Pronta = dá pra refazer (depois de trocar modelo, API ou a forma de dizer
     // quem falou). Pede confirmação: substitui a transcrição e, numa API, custa.
-    if (s.status === STATUS.DONE) {
-      actions.push(`<a data-sid="${s.id}" data-action="retranscribe" title="Refaz a transcrição e substitui a atual">Transcrever de novo</a>`);
-    }
-    actions.push(`<a data-sid="${s.id}" data-action="download-audio" title="Baixar o áudio">Áudio</a>`);
-    actions.push(`<a class="danger" data-sid="${s.id}" data-action="delete">Apagar</a>`);
+    if (done) actions.push(iconAct("retranscribe", ICON_REDO, "Transcrever de novo", "push"));
+    actions.push(iconAct("delete", ICON_TRASH, "Apagar", done ? "danger" : "danger push"));
 
     const div = document.createElement("div");
     div.className = "session";
     div.innerHTML = `
       <div class="session-top">
-        <span class="session-name">${escapeHtml(title)}</span>
-        <span class="session-metrics">${joinMeta(metrics)}</span>
-      </div>
-      ${subParts.length ? `<div class="session-sub">${joinMeta(subParts)}</div>` : ""}
-      <div class="session-foot">
+        <span class="session-name" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
         ${statusBadge(s)}
-        <div class="session-actions">${actions.join("")}</div>
       </div>
+      <div class="session-sub">${caption.map((c) => `<span>${escapeHtml(c)}</span>`).join("")}</div>
+      <div class="session-actions">${actions.join("")}</div>
     `;
     container.appendChild(div);
   }
 }
 
-function joinMeta(parts) {
-  return parts
-    .map((p, i) => (i ? `<span class="sep"></span>` : "") + `<span>${escapeHtml(p)}</span>`)
-    .join("");
-}
+const svgIcon = (paths) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const ICON_REDO = svgIcon(`<path d="M3 12a9 9 0 0 1 15.3-6.4L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.3 6.4L3 16"/><path d="M3 21v-5h5"/>`);
+const ICON_TRASH = svgIcon(`<path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>`);
 
+// Pronta é o estado normal e o botão "Ver" já diz isso: o selo só aparece
+// quando há algo a saber.
 function statusBadge(s) {
+  if (s.status === STATUS.DONE) return "";
   const map = {
-    [STATUS.DONE]: ["badge-done", "Pronta"],
     [STATUS.RECORDING]: ["badge-recording", "Gravando"],
     [STATUS.TRANSCRIBING]: ["badge-transcribing", "Transcrevendo"],
     [STATUS.STOPPED]: ["badge-stopped", "Sem transcrição"],
     [STATUS.FAILED]: ["badge-failed", "Falhou"],
   };
-  const [cls, label] = map[s.status] || ["badge-stopped", s.status || "—"];
+  const [cls, label] = map[s.status] || ["badge-stopped", s.status || "Parada"];
   // O erro inteiro vai no title: cortado dentro do selo, ele empurrava as ações
   // pra fora do cartão e não dizia nada útil.
   const tip = s.status === STATUS.FAILED && s.error ? ` title="${escapeHtml(s.error)}"` : "";
-  return `<span class="badge ${cls}"${tip}>${escapeHtml(label.toUpperCase())}</span>`;
+  return `<span class="badge ${cls}"${tip}>${escapeHtml(label)}</span>`;
 }
 
 async function handleAction(action, sid) {
@@ -589,7 +581,7 @@ async function handleAction(action, sid) {
     const { autoSave } = await getSettings();
     downloadBlob(full, downloadPath(autoSave.folder, filenameFor(session, "webm"))).catch(() => {});
   } else if (action === "delete") {
-    if (!confirm("Apagar essa sessão (áudio + transcrição)?")) return;
+    if (!confirm("Apagar esta gravação, com áudio e transcrição?")) return;
     await deleteSession(sid);
     refresh();
   }

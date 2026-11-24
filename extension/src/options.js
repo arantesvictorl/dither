@@ -30,6 +30,20 @@ const $ = (id) => document.getElementById(id);
 
 const CUSTOM_MODEL = "__custom__";
 
+// As notas de lib/settings.js servem a outras telas e algumas são longas para
+// uma legenda de linha. Aqui ficam as versões curtas; sem entrada, vale a da lib.
+const SHORT_NOTES = {
+  model: { "onnx-community/whisper-large-v3-turbo": "A melhor qualidade. Baixa cerca de 800 MB." },
+  provider: {
+    groq: "O mais barato, cerca de US$ 0,04 por hora.",
+    azure: "Em Modelo, use o nome do seu deployment.",
+  },
+  diarizeModel: { [LOCAL_DIARIZE_MODELS[0]?.id]: "Separa até 8 vozes. Baixa cerca de 400 MB." },
+  diarizePrecision: { int8: "Baixa só 100 MB, mas é bem mais lento." },
+  diarizeProvider: { custom: "Um servidor seu, no formato da OpenAI ou da Together." },
+};
+const noteOf = (group, item) => (item ? SHORT_NOTES[group][item.id] || item.note || "" : "");
+
 const LANGUAGES = [
   ["portuguese", "Português"],
   ["english", "Inglês"],
@@ -156,19 +170,19 @@ function render() {
 
   const picked = $("model-select").value;
   $("model-custom-field").hidden = picked !== CUSTOM_MODEL;
-  $("model-note").textContent = LOCAL_MODELS.find((m) => m.id === picked)?.note || "";
+  $("model-note").textContent = noteOf("model", LOCAL_MODELS.find((m) => m.id === picked));
   $("precision-note").textContent = PRECISIONS.find((p) => p.id === $("precision").value)?.note || "";
 
   renderDiarization();
 
   const preset = providerById($("provider").value);
-  $("provider-note").textContent = preset.note;
+  $("provider-note").textContent = noteOf("provider", preset);
   $("base-url").placeholder = preset.baseUrl || "https://seu-servidor/v1";
   $("api-model").placeholder = preset.model || "whisper-1";
   // Os gpt-4o-transcribe não retornam timestamps, e sem eles o align.js não tem
   // como cruzar os trechos com as Falas — a transcrição sai sem quem falou.
   $("api-model-note").textContent = preset.id === "openai"
-    ? "Use whisper-1 ou gpt-4o-transcribe-diarize. Os outros não informam quando cada frase foi dita, e aí não dá para saber quem falou."
+    ? "Para nomes, use whisper-1 ou gpt-4o-transcribe-diarize."
     : "";
 
   const datalist = $("api-model-options");
@@ -181,22 +195,26 @@ function render() {
   const builtIn = builtInSpeakers(form);
   const model = resolveApi(form).model;
   $("api-speakers-note").textContent = builtIn
-    ? "A reunião vai comprimida, inteira ou em poucos pedaços grandes, e volta com o texto e quem falou. A seção “Quem falou” não é usada."
+    ? "Sim. A seção Quem falou não é usada."
     : $("api-speakers").value === "auto" && model
-      ? `“${model}” não está entre os modelos que sabidamente dizem quem falou (Scribe v2, MAI Transcribe, gpt-4o-transcribe-diarize). Se o seu diz, escolha “Sim”.`
-      : "Quem falou vem da seção abaixo.";
+      ? "Não reconheci este modelo. Se ele diz, escolha Sim."
+      : "";
   $("diarize-builtin-note").hidden = !builtIn;
 
   // O erro mais fácil de cometer aqui é colar a rota inteira e receber 404 sem
   // explicação. Mostrar a URL final resolve isso antes de acontecer.
   const url = endpointOf($("base-url").value || preset.baseUrl);
-  $("endpoint-preview").textContent = url ? `Vai chamar ${url}` : "";
+  $("endpoint-preview").textContent = url
+    ? `Vai chamar ${url}`
+    : preset.id === "azure" ? "Inclua a api-version na URL." : "";
+  // A URL mora em "Avançado", mas sem ela Azure e servidor próprio não andam.
+  if (!preset.baseUrl) $("api-advanced").open = true;
 
   $("autosave-details").hidden = !$("autosave-enabled").checked;
   // O campo é livre e a pasta é saneada na hora de salvar ("C:\x" vira "x"):
   // mostrar o caminho final evita a surpresa de procurar arquivo onde não está.
   const folder = sanitizeFolder($("autosave-folder").value);
-  $("autosave-preview").textContent = `Exemplo: Downloads/${downloadPath(folder, "2026-08-12_14h30_Daily.txt")}`;
+  $("autosave-preview").textContent = `Salva em Downloads/${downloadPath(folder, "")}`.replace(/\/$/, "");
 }
 
 function renderDiarization() {
@@ -207,16 +225,17 @@ function renderDiarization() {
 
   const picked = $("diarize-model-select").value;
   $("diarize-model-custom-field").hidden = picked !== CUSTOM_MODEL;
-  $("diarize-model-note").textContent = LOCAL_DIARIZE_MODELS.find((m) => m.id === picked)?.note || "";
+  $("diarize-model-note").textContent = noteOf("diarizeModel", LOCAL_DIARIZE_MODELS.find((m) => m.id === picked));
   $("diarize-precision-note").textContent =
-    DIARIZE_PRECISIONS.find((p) => p.id === $("diarize-precision").value)?.note || "";
+    noteOf("diarizePrecision", DIARIZE_PRECISIONS.find((p) => p.id === $("diarize-precision").value));
 
   const preset = diarizeProviderById($("diarize-provider").value);
-  $("diarize-provider-note").textContent = preset.note;
+  $("diarize-provider-note").textContent = noteOf("diarizeProvider", preset);
   $("diarize-base-url").placeholder = preset.baseUrl || "https://seu-servidor/v1";
   $("diarize-api-model").placeholder = preset.model || "nome-do-modelo";
   // Presets já sabem o dialeto; só a URL própria precisa dizer qual fala.
   $("diarize-format-field").hidden = Boolean(preset.format);
+  if (!preset.baseUrl) $("diarize-advanced").open = true;
   const datalist = $("diarize-api-model-options");
   datalist.innerHTML = "";
   for (const m of preset.models) datalist.appendChild(new Option(m));
@@ -225,10 +244,10 @@ function renderDiarization() {
   const form = fromForm();
   $("diarize-shared-note").textContent = method === API
     ? diarizesInTranscription(form)
-      ? "É o mesmo serviço e modelo da transcrição, então o áudio vai uma vez só."
+      ? "O áudio vai uma vez só."
       : form.engine === API
-        ? "Como é diferente do serviço da transcrição, o áudio vai duas vezes (e é cobrado duas vezes)."
-        : "O texto continua sendo feito neste computador. Só a separação de vozes usa a API."
+        ? "O áudio é enviado e cobrado duas vezes."
+        : "Só a separação de vozes usa a API."
     : "";
 }
 
@@ -281,18 +300,18 @@ async function hubCheck(kind) {
   const precision = f.precision();
   if (!REPO.test(repo)) {
     el.textContent = repo ? "Use o formato organização/modelo." : "";
-    el.className = "help hub-check";
+    el.className = "cap hub-check";
     return null;
   }
   const key = `${repo}|${precision}`;
   if (hubVerdict[kind]?.key === key) return hubVerdict[kind].result;
   el.textContent = "Verificando…";
-  el.className = "help hub-check";
+  el.className = "cap hub-check";
   const result = await checkRepo(repo, kind, precision);
   hubVerdict[kind] = { key, result };
   if (`${$(f.input).value.trim()}|${f.precision()}` === key) {
     el.textContent = describeCheck(result, kind);
-    el.className = `help hub-check ${result.ok ? "ok" : result.ok === false ? "err" : ""}`;
+    el.className = `cap hub-check ${result.ok ? "ok" : result.ok === false ? "err" : ""}`;
   }
   return result;
 }
@@ -382,7 +401,7 @@ async function onSave() {
   $("autosave-folder").value = current.autoSave.folder;
   render();
   setStatus(
-    granted ? "Salvo." : "Salvo, mas sem permissão para acessar esse endereço. A conexão pode falhar.",
+    granted ? "Salvo." : "Salvo, mas sem permissão para esse endereço.",
     granted ? "ok" : "err"
   );
 }
@@ -417,8 +436,8 @@ initThemeToggle($("theme-btn"));
 // recusado. No Firefox a captura acontece dentro da página e não há esse pedágio.
 $("auto-start-note").textContent =
   MW_BROWSER === "firefox"
-    ? "Começa alguns segundos depois que você entra. Se você parar, ela só volta na próxima reunião."
-    : "O Chrome só deixa gravar uma aba depois que você clica no ícone da extensão nela. Sem esse clique, aparece um aviso pedindo.";
+    ? "Começa alguns segundos depois de você entrar."
+    : "O Chrome pede antes um clique no ícone da extensão.";
 
 for (const id of [
   "engine-local", "engine-api", "model-select", "precision", "provider",

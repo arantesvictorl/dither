@@ -22,10 +22,16 @@ async function refresh() {
   const state = await permissionState();
   if (state === "granted") {
     $("allow").hidden = true;
-    show("Microfone já permitido. Pode fechar esta aba e voltar à reunião.", "ok");
+    $("intro").hidden = true;
+    show("Microfone permitido. Pode fechar esta aba.", "ok");
   } else if (state === "denied") {
+    // Bloqueado de vez: pedir de novo não adianta, então a única ação da tela
+    // (e por isso a principal) é abrir as configurações.
     $("allow").hidden = true;
+    $("intro").hidden = true;
+    $("open-settings").classList.remove("secondary");
     $("blocked").hidden = false;
+    show("Microfone bloqueado.", "warn");
   }
 }
 
@@ -35,16 +41,18 @@ $("allow").addEventListener("click", async () => {
     stream.getTracks().forEach((t) => t.stop());
     $("allow").hidden = true;
     $("blocked").hidden = true;
-    show("Pronto! Microfone permitido. Esta aba vai fechar sozinha.", "ok");
+    $("intro").hidden = true;
+    show("Microfone permitido. Pode fechar esta aba.", "ok");
     // Aba aberta pela extensão pode se fechar; se o navegador recusar, o texto
     // acima já disse que pode fechar na mão.
     setTimeout(() => window.close(), 1500);
   } catch (e) {
     if (e?.name === "NotAllowedError") {
+      $("intro").hidden = true;
       $("blocked").hidden = false;
       show("O navegador recusou o acesso.", "warn");
     } else {
-      show(`Não deu pra abrir o microfone: ${e?.message || e}`, "warn");
+      show(`Erro no microfone: ${e?.message || e}`, "warn");
     }
   }
 });

@@ -82,7 +82,7 @@ export function formatTranscript(session) {
   const speakers = resolveSpeakers(segments);
   const lines = segments.map((s, i) => {
     const speaker = speakers[i].join(" + ") || "Não identificado";
-    return `[${fmtClock(s.start)}–${fmtClock(s.end)}] ${speaker}: ${s.text}`;
+    return `[${fmtClock(s.start)} a ${fmtClock(s.end)}] ${speaker}: ${s.text}`;
   });
   return header + lines.join("\n");
 }

@@ -14,9 +14,9 @@ let pairing = null; // { cancelled } enquanto um pedido espera a aprovação no 
 let notice = null; // mensagem do último pedido que não deu certo
 
 const REASONS = {
-  offline: "Não encontrei o app aberto neste Mac. Abra o Meet Whisper para Mac e tente de novo.",
+  offline: "App não encontrado. Abra o Meet Whisper no Mac e tente de novo.",
   denied: "O pedido foi recusado no app.",
-  expired: "O pedido expirou sem resposta. Tente de novo com o app aberto.",
+  expired: "O pedido expirou. Tente de novo.",
   cancelled: "",
 };
 
@@ -46,15 +46,15 @@ function fact(label, text) {
 }
 
 function describeSave(save) {
-  if (!save?.enabled) return "Desligado no app. Ligue em Ajustes para salvar numa pasta do Mac.";
+  if (!save?.enabled) return "Desligado no app.";
   const what = [save.transcript && `transcrição (.${save.format || "md"})`, save.audio && "áudio (.webm)"].filter(Boolean);
-  return `${save.folder || "pasta escolhida no app"}: ${what.join(" e ") || "nada marcado"}`;
+  return `${save.folder || "Pasta do app"}, ${what.join(" e ") || "nada marcado"}`;
 }
 
 function describeCalendar(calendar) {
-  if (!calendar?.connected) return "Não conectado. Conecte o Google Agenda na aba Agenda do app.";
+  if (!calendar?.connected) return "Conecte o Google Agenda no app.";
   const next = upcomingEvents(calendar.events, Date.now(), 1)[0];
-  if (!next) return `${calendar.account || "Conectado"}. Nenhuma reunião com Meet nos próximos dias.`;
+  if (!next) return `${calendar.account || "Conectado"}. Sem reuniões próximas.`;
   const when = new Date(next.start).toLocaleString("pt-BR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
   return `${calendar.account || "Conectado"}. Próxima: ${next.title} (${when}).`;
 }
@@ -77,15 +77,15 @@ function render(cfg) {
 
   if (!linked) {
     $("companion-title").textContent = "Não conectado";
-    $("companion-sub").textContent = notice || "Abra o app no Mac e clique em Conectar.";
+    $("companion-sub").textContent = notice || "Abra o app no Mac e toque em Conectar.";
     return;
   }
 
   const seen = cfg.lastSeenAt && Date.now() - cfg.lastSeenAt < 3 * 60_000;
-  $("companion-title").textContent = seen ? "Conectado" : "Conectado (app fechado)";
+  $("companion-title").textContent = seen ? "Conectado" : "Conectado, app fechado";
   $("companion-sub").textContent = seen
     ? `Meet Whisper para Mac ${cfg.state?.version || ""}`.trim()
-    : "As reuniões são enviadas quando o app abrir de novo.";
+    : "As reuniões vão quando o app abrir.";
   const facts = $("companion-facts");
   facts.replaceChildren(
     fact("Arquivos", describeSave(cfg.state?.save)),
@@ -110,9 +110,9 @@ async function onConnect() {
     info: { client: MW_BROWSER === "firefox" ? "Firefox" : "Chrome", extensionVersion: chrome.runtime.getManifest().version },
     cancelled: () => mine.cancelled,
     onCode: (code) => {
-      $("companion-title").innerHTML = `Confirme no app: <span class="pair-code"></span>`;
+      $("companion-title").innerHTML = `Confirme no app <span class="pair-code"></span>`;
       $("companion-title").querySelector(".pair-code").textContent = code;
-      $("companion-sub").textContent = "O app está mostrando este código. Clique em Aprovar lá.";
+      $("companion-sub").textContent = "Toque em Aprovar no app.";
     },
   });
   if (pairing === mine) pairing = null;
@@ -139,7 +139,7 @@ async function onSync() {
   btn.textContent = "Sincronizando…";
   await call(BACKGROUND, "companionSync");
   btn.disabled = false;
-  btn.textContent = "Sincronizar agora";
+  btn.textContent = "Sincronizar";
   render(await getCompanion());
 }
 

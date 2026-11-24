@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Meet Whisper — Transcrição</title>
+    <title>Transcrição</title>
     <link rel="stylesheet" href="theme.css" />
     <style>
       html, body { height: 100%; }
@@ -36,23 +36,35 @@
       h1 {
         font-family: var(--font-display); font-weight: 700; font-size: 22px;
         letter-spacing: -0.015em; margin: 0; color: var(--text);
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        line-height: 1.2; overflow-wrap: anywhere;
       }
       .appbar-meta {
-        display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
-        font-family: var(--font-mono); font-size: 11px; color: var(--text-2); margin-top: 4px;
+        display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px;
+        color: var(--text-2); margin-top: 4px;
       }
+      /* Vence o rótulo de 11px espaçado de skin.css: aqui é legenda calma. */
+      .appbar .appbar-meta {
+        font-family: var(--font-sans) !important; font-size: 13px !important;
+        font-weight: 600 !important; letter-spacing: 0 !important;
+      }
+      /* O padding só aumenta a área de toque do link, sem mexer na linha. */
+      .appbar-meta a { text-decoration: none; overflow-wrap: anywhere; padding: 9px 0; margin: -9px 0; }
+      .appbar-meta a:hover { text-decoration: underline; }
       .appbar-meta .sep { width: 1px; height: 10px; background: var(--line); }
       .appbar-meta a { color: var(--text-2); }
-      .appbar-actions { display: flex; gap: 8px; flex-shrink: 0; }
+      .appbar-actions { display: flex; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
       .appbar-actions button {
-        padding: 7px 13px; border-radius: 9px; border: 1px solid var(--line);
+        min-height: 36px; padding: 0 16px; white-space: nowrap; border-radius: 9px; border: 1px solid var(--line);
         background: transparent; color: var(--text-2);
-        font-family: var(--font-sans); font-size: 12px; font-weight: 500;
+        font-family: var(--font-sans); font-size: 13px; font-weight: 500;
         cursor: pointer; transition: border-color 0.15s, color 0.15s;
       }
       .appbar-actions button:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
       .appbar-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+      .appbar .theme-btn { width: 36px !important; height: 36px !important; }
+      /* Sem gravação não há o que copiar, buscar ou resumir: fica só o aviso. */
+      .app.blank .appbar-actions, .app.blank .toolbar, .app.blank .rail,
+      .app.no-text .toolbar { display: none; }
 
       /* === BODY === */
       .body { flex: 1; display: flex; min-height: 0; }
@@ -60,43 +72,46 @@
 
       .toolbar {
         padding: 16px 24px; border-bottom: 1px solid var(--line);
-        display: flex; flex-direction: column; gap: 13px; flex-shrink: 0;
+        display: flex; flex-direction: column; gap: 12px; flex-shrink: 0;
       }
       .search {
         display: flex; align-items: center; gap: 10px;
         background: var(--surface-2); border: 1px solid var(--line);
-        border-radius: 10px; padding: 10px 13px;
+        border-radius: 10px; padding: 0 14px; min-height: 40px;
       }
-      .search .ic { font-family: var(--font-mono); font-size: 13px; color: var(--text-3); }
+      .search .ic { width: 16px; height: 16px; flex-shrink: 0; color: var(--text-2); }
       .search input {
-        flex: 1; border: none; background: transparent; outline: none;
-        font-family: var(--font-sans); font-size: 13px; color: var(--text);
+        flex: 1; align-self: stretch; border: none; background: transparent; outline: none;
+        font-family: var(--font-sans); font-size: 14px; color: var(--text); min-width: 0;
       }
-      .search input::placeholder { color: var(--text-3); }
+      .search input::placeholder { color: var(--text-2); }
 
-      .legend { display: flex; flex-wrap: wrap; gap: 7px; }
+      .legend { display: flex; flex-wrap: wrap; gap: 8px; }
       .legend:empty { display: none; }
       .chip {
         display: inline-flex; align-items: center; gap: 7px;
-        padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line);
+        min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line);
         background: transparent; color: var(--text); font-size: 12px; font-weight: 500;
-        cursor: pointer; transition: border-color 0.15s, background 0.15s;
+        cursor: pointer; transition: background 0.15s;
       }
+      .legend .chip { font-size: 13px !important; }
+      /* Filtro ligado: amarelo, como tudo o que está escolhido. */
+      .legend .chip.on { background: var(--sun) !important; color: var(--sun-ink) !important; }
       .chip .swatch { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
-      .chip .share { font-family: var(--font-mono); font-size: 10px; opacity: 0.65; }
+      .legend .chip.on .swatch { outline: 1.5px solid var(--sun-ink); }
 
-      .segments { flex: 1; overflow-y: auto; padding: 10px 18px 18px; }
+      .segments { flex: 1; overflow-y: auto; padding: 16px 12px 24px; }
       /* Cada .seg é um turno de fala (o nome + o timestamp no topo, o texto como
          um parágrafo). Turnos respiram entre si. */
       .seg {
-        display: grid; grid-template-columns: 68px 1fr; gap: 14px;
-        padding: 10px 13px; border-radius: 11px;
+        display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px;
+        padding: 12px; border-radius: 11px;
         border-left: 3px solid transparent; transition: background 0.15s;
       }
-      .seg + .seg { margin-top: 8px; }
+      .seg + .seg { margin-top: 4px; }
       .seg .ts {
-        font-family: var(--font-mono); font-size: 11px; color: var(--text-3);
-        padding-top: 3px; cursor: pointer; white-space: nowrap; transition: color 0.15s;
+        font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--text-2);
+        padding: 2px 0 14px; align-self: start; cursor: pointer; white-space: nowrap; transition: color 0.15s;
       }
       .seg .ts:hover, .seg.active .ts { color: var(--accent); }
       .seg .speaker {
@@ -104,8 +119,8 @@
       }
       /* Turno em que o Meet não detectou quem falava: rótulo neutro, sem cor de
          participante, para não passar por um nome real. */
-      .seg .speaker.unknown { font-weight: 500; font-style: italic; color: var(--text-3); }
-      .seg .text { font-size: 14.5px; line-height: 1.68; color: var(--text); }
+      .seg .speaker.unknown { font-weight: 500; font-style: italic; color: var(--text-2); }
+      .seg .text { font-size: 15px; line-height: 1.7; color: var(--text); max-width: 66ch; overflow-wrap: anywhere; }
       /* Cada trecho do Whisper é um <span> clicável dentro do parágrafo: hover
          convida ao clique (seek) e o trecho que está tocando fica destacado. */
       .seg .text .chunk { cursor: pointer; border-radius: 4px; transition: background 0.12s; }
@@ -113,14 +128,14 @@
       .seg .text .chunk.active { background: var(--accent-weak); }
       .seg .text mark { background: var(--warn); color: #000; border-radius: 3px; padding: 0 2px; }
       .empty {
-        padding: 48px 24px; text-align: center; color: var(--text-3);
-        font-family: var(--font-mono); font-size: 13px; letter-spacing: 0.02em;
+        padding: 48px 24px; text-align: center; color: var(--text-2);
+        font-size: 14px; font-weight: 600;
       }
 
       /* === PLAYER === */
       .player {
-        display: flex; align-items: center; gap: 15px; flex-shrink: 0;
-        border-top: 1px solid var(--line); background: var(--surface-2); padding: 13px 22px;
+        display: flex; align-items: center; gap: 16px; flex-shrink: 0;
+        border-top: 1px solid var(--line); background: var(--surface-2); padding: 12px 24px;
       }
       .player[hidden] { display: none; }
       .play {
@@ -132,8 +147,10 @@
         font-family: var(--font-mono); font-size: 12px; color: var(--text);
         font-variant-numeric: tabular-nums; min-width: 44px;
       }
-      .player .clock.total { color: var(--text-3); text-align: right; }
+      .player .clock.total { color: var(--text-2); text-align: right; }
       .scrub { flex: 1; height: 5px; border-radius: 3px; background: var(--line); position: relative; cursor: pointer; }
+      /* Área de toque maior que a trilha fina. */
+      .scrub::before { content: ""; position: absolute; inset: -14px 0; }
       .scrub .fill { position: absolute; left: 0; top: 0; height: 100%; width: 0%; border-radius: 3px; background: var(--accent); }
       .scrub .knob {
         position: absolute; top: 50%; left: 0%; width: 12px; height: 12px; border-radius: 50%;
@@ -143,51 +160,66 @@
       /* === RAIL === */
       .rail {
         width: 260px; flex-shrink: 0; border-left: 1px solid var(--line);
-        background: var(--surface-2); padding: 20px; overflow-y: auto;
+        background: var(--surface-2); padding: 24px; overflow-y: auto;
       }
-      .rail-label { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.16em; color: var(--text-3); }
-      .rail-div { height: 1px; background: var(--line); margin: 20px 0; }
-      .dist { margin-top: 14px; }
+      .rail-label { color: var(--text-2); margin-bottom: 12px; }
+      .rail .rail-label { font-size: 13px !important; letter-spacing: 0 !important; }
+      .rail-sec[hidden] { display: none; }
+      .rail-sec:not([hidden]) + .rail-sec {
+        border-top: 1px solid var(--line-soft); margin-top: 24px; padding-top: 24px;
+      }
+      .dist { margin-top: 0; }
       .dist:empty { display: none; }
       .donut-wrap { display: flex; justify-content: center; padding: 2px 0 16px; }
       .donut { width: 168px; height: 168px; }
       .donut .slice { transition: opacity 0.15s; }
       .donut.hovering .slice { opacity: 0.3; }
       .donut.hovering .slice.on { opacity: 1; }
-      .donut-center-top {
-        font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.14em; fill: var(--text-3);
-      }
+      .donut-center-top { fill: var(--text-2); }
+      .rail .donut-center-top { font-size: 12px !important; letter-spacing: 0 !important; }
       .donut-center-main {
         font-family: var(--font-display); font-weight: 700; font-size: 26px; fill: var(--text);
       }
-      .donut-legend { display: flex; flex-direction: column; gap: 9px; }
+      .donut-legend { display: flex; flex-direction: column; gap: 8px; }
       .dist-legend-row {
-        display: flex; align-items: center; gap: 8px; font-size: 12.5px;
+        display: flex; align-items: baseline; gap: 8px; font-size: 13px;
         padding: 2px 4px; margin: 0 -4px; border-radius: 6px; cursor: default;
       }
       .dist-legend-row.on { background: var(--accent-weak); }
       .dist-legend-row .swatch { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
-      .dist-legend-row .nm { flex: 1; min-width: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .dist-legend-row .pc { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
-      .summary { display: flex; flex-direction: column; gap: 9px; font-family: var(--font-mono); font-size: 12px; }
+      .dist-legend-row .nm { flex: 1; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+      .dist-legend-row .pc { font-size: 12px; color: var(--text-2); }
+      .summary { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
       .summary .row { display: flex; justify-content: space-between; }
-      .summary .k { color: var(--text-3); }
+      .summary .k { color: var(--text-2); font-weight: 600; }
       .summary .v { color: var(--text); }
 
       @media (max-width: 900px) {
-        .page { height: auto; padding: 14px; }
-        .app { height: auto; }
-        .appbar { flex-wrap: wrap; }
+        /* Tela estreita: a página inteira rola (sem rolagem aninhada) e o
+           player fica preso embaixo, à mão. */
+        html, body { height: auto; }
+        .page { height: auto; padding: 16px; }
+        .app { height: auto; overflow: visible; }
+        .appbar { flex-wrap: wrap; align-items: flex-start; gap: 12px; padding: 16px; }
+        .appbar-text { flex-basis: calc(100% - 110px); }
+        h1 { font-size: 20px; }
+        .appbar-actions { order: 3; flex-basis: 100%; }
+        .toolbar { padding: 16px; }
         .body { flex-direction: column; }
-        .segments { max-height: 62vh; }
-        .rail { width: auto; border-left: none; border-top: 1px solid var(--line); }
+        .segments { overflow: visible; padding: 8px 4px 16px; }
+        .player { padding: 12px 16px; position: sticky; bottom: 0; }
+        .rail {
+          width: auto; border-left: none; border-top: 1px solid var(--line);
+          padding: 24px 16px; border-radius: 0 0 22px 22px;
+        }
+        .rail-sec { max-width: 420px; margin-inline: auto; }
       }
     </style>
     <link rel="stylesheet" href="skin.css" />
   </head>
   <body>
     <div class="page">
-      <div class="app">
+      <div class="app" id="app">
         <div class="appbar">
           <span class="logo eq-logo" aria-hidden="true">
             <span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="b4"></span><span class="b5"></span>
@@ -197,9 +229,9 @@
             <div class="appbar-meta" id="meta"></div>
           </div>
           <div class="appbar-actions">
-            <button id="copy" title="Copiar o texto todo">Copiar</button>
-            <button id="download-txt" title="Baixar a transcrição">Baixar .txt</button>
-            <button id="download-audio" title="Baixar o áudio da reunião">Baixar áudio</button>
+            <button id="copy" type="button">Copiar</button>
+            <button id="download-txt" type="button">Baixar texto</button>
+            <button id="download-audio" type="button">Baixar áudio</button>
           </div>
           <button id="theme-btn" class="theme-btn" type="button"></button>
         </div>
@@ -208,14 +240,14 @@
           <div class="main">
             <div class="toolbar">
               <div class="search">
-                <span class="ic" aria-hidden="true">⌕</span>
-                <input id="search" type="search" placeholder="Buscar na transcrição…" />
+                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+                <input id="search" type="search" placeholder="Buscar" aria-label="Buscar na transcrição" />
               </div>
               <div class="legend" id="legend"></div>
             </div>
             <div class="segments" id="segments"></div>
             <div class="player" id="player-bar" hidden>
-              <button id="play-btn" class="play" aria-label="Tocar / pausar">▶</button>
+              <button id="play-btn" class="play" aria-label="Tocar ou pausar">▶</button>
               <span class="clock" id="playhead">00:00</span>
               <div class="scrub" id="scrub">
                 <span class="fill" id="scrub-fill"></span>
@@ -226,11 +258,14 @@
           </div>
 
           <aside class="rail">
-            <div class="rail-label">QUEM MAIS FALOU</div>
-            <div class="dist" id="dist"></div>
-            <div class="rail-div"></div>
-            <div class="rail-label">EM NÚMEROS</div>
-            <div class="summary" id="summary"></div>
+            <section class="rail-sec" hidden>
+              <div class="rail-label">Quem mais falou</div>
+              <div class="dist" id="dist"></div>
+            </section>
+            <section class="rail-sec">
+              <div class="rail-label">Resumo</div>
+              <div class="summary" id="summary"></div>
+            </section>
           </aside>
         </div>
       </div>
