@@ -20,13 +20,13 @@ body {
 .sep { display: none !important; }
 
 /* === Adesivos === */
-.hero, .mic-option, .stat-card, .session, .companion, .app, .engine, .app-link, .card {
+.hero, .mic-option, .stat-card, .session, .app, .engine, .card {
   border: 2px solid var(--ink) !important;
   box-shadow: 0 4px 0 var(--ink) !important;
   border-radius: 18px !important;
 }
 .app { border-radius: 24px !important; box-shadow: 0 6px 0 var(--ink) !important; }
-.session, .stat-card, .companion { margin-bottom: 11px; }
+.session, .stat-card { margin-bottom: 11px; }
 /* O escolhido: amarelo-claro no tema claro; no escuro, um índigo mais claro com
    contorno amarelo (amarelo translúcido sobre o painel escuro ficava marrom). */
 .engine:has(input:checked) { background: var(--select-bg) !important; border-color: var(--select-edge) !important; box-shadow: 0 4px 0 var(--select-edge) !important; }
@@ -85,12 +85,12 @@ input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:foc
 .chip .swatch, .dist-legend-row .swatch { width: 10px; height: 10px; border-radius: 50%; }
 
 /* === Rótulos: sem caixa-alta espaçada de terminal, na letra do jogo === */
-.section-label, .speakers-label, .stat-label, .rail-label, .sessions-head .title, .companion-head, .brand-sub,
+.section-label, .speakers-label, .stat-label, .rail-label, .sessions-head .title, .brand-sub,
 .appbar-meta, .hint, .donut-center-top {
   font-family: var(--font-display) !important; font-weight: 600 !important;
   letter-spacing: 0.06em !important; font-size: 11px !important;
 }
-.section-label, .speakers-label, .stat-label, .rail-label, .companion-head { color: var(--accent) !important; }
+.section-label, .speakers-label, .stat-label, .rail-label { color: var(--accent) !important; }
 .brand-name, h1, .engine-name, .session-name, .timer, .donut-center-main, .stat-chunk .chunk-val {
   font-family: var(--font-display) !important; font-weight: 700 !important; letter-spacing: 0 !important;
 }
@@ -103,7 +103,7 @@ input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:foc
 .empty-state { font-family: var(--font-display) !important; font-weight: 600; font-size: 13px !important; }
 
 /* === Popup === */
-.status-line .dot, .companion-head .dot, .app-link .dot, .speaker-pill .dot {
+.status-line .dot, .speaker-pill .dot {
   width: 11px !important; height: 11px !important; border: 1.5px solid var(--ink); box-sizing: border-box;
 }
 .status-line #status-text { font-family: var(--font-display) !important; font-weight: 700 !important; font-size: 13px !important; letter-spacing: 0.03em !important; }
@@ -117,11 +117,9 @@ input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:foc
 .stat-bar { height: 8px !important; border-radius: 999px !important; border: 1.5px solid var(--ink); }
 .stat-bar span { background: var(--sun) !important; }
 .session-actions a { font-family: var(--font-display); font-weight: 600; }
-.companion-head .where { font-family: var(--font-sans) !important; font-weight: 700 !important; }
 
 /* === Configurações e viewer === */
 .page > .app { background: var(--surface) !important; }
-.pair-code { font-family: var(--font-display) !important; color: var(--text) !important; }
 .notice { border: 2px solid var(--ink) !important; background: var(--fill-warn) !important; border-radius: 16px !important; }
 .notice .txt, .notice .txt strong, .notice .ic { color: var(--sun-ink) !important; }
 .seg .speaker { font-family: var(--font-display) !important; font-weight: 700 !important; font-size: 13px !important; }

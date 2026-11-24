@@ -8,6 +8,3 @@ extension/web-ext-artifacts/
 extension/*.xpi
 .env
 .env.*
-mac/.build/
-mac/build/
-mac/.swiftpm/

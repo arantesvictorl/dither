@@ -15,10 +15,9 @@ const ROOT = path.join(__dirname, "..");
 const filter = process.argv[2] || "";
 const out = path.resolve(process.argv[3] || path.join(ROOT, "docs")) + path.sep;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".woff2": "font/woff2", ".map": "application/json", ".wasm": "application/wasm", ".mjs": "text/javascript" };
-const stub = (linked, recording) => `
+const stub = (recording) => `
   const now = Date.now();
-  const store = { companion: ${linked} ? { enabled: true, token: "t", port: 47823, pairedAt: 1, lastSeenAt: now,
-    state: { version: "0.1.0", save: { enabled: true, folder: "~/Documents/Reuniões", transcript: true, audio: true, format: "md" } } } : undefined };
+  const store = {};
   window.MW_BROWSER = "chrome";
   const status = ${recording} ? { recording: true, sessionId: "live", startedAt: now - 754000, lastAck: now - 2000, activeSpeakers: ["Carla Nogueira"],
     knownSpeakers: [{ name: "Ana Ribeiro", lastSeen: now }, { name: "Carla Nogueira", lastSeen: now }, { name: "Bruno Tavares", lastSeen: now }], modelProgress: { status: "ready" } }
@@ -88,14 +87,13 @@ const seed = async () => {
     ["transcricao-escuro", "viewer.html?sid=s1", 1180, 760, "dark", false, false, null],
     ["configuracoes", "options.html", 900, 1180, "light", true, false, "top"],
     ["configuracoes-escuro", "options.html", 900, 1180, "dark", true, false, "top"],
-    ["configuracoes-app", "options.html", 900, 760, "light", true, false, "companion-section"],
     ["microfone", "mic-permission.html", 700, 420, "light", false, false, null],
   ];
   for (const [name, page, w, h, scheme, linked, recording, scroll] of shots.filter((s) => s[0].includes(filter))) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, deviceScaleFactor: 2 });
     const p = await ctx.newPage();
     p.on("pageerror", (e) => console.log(name, "pageerror:", e.message));
-    await p.addInitScript(stub(linked, recording));
+    await p.addInitScript(stub(recording));
     await p.goto(root + "theme.css");
     await p.evaluate(seed);
     await p.goto(root + page);

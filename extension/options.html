@@ -135,27 +135,6 @@
       .card .notice.good { background: var(--fill-ok) !important; margin: 0 0 16px; }
 
       /* === APP PARA MAC === */
-      .app-link { display: flex; align-items: center; gap: 12px; background: var(--bg); padding: 16px; flex-wrap: wrap; }
-      .card .app-link { border-radius: 16px !important; box-shadow: 0 3px 0 var(--ink) !important; }
-      .app-link .dot { border-radius: 50%; background: var(--text-3); flex-shrink: 0; }
-      .app-link.on .dot { background: var(--fill-ok); }
-      .app-link.wait .dot { background: var(--sun); animation: pulseDot 1.2s ease-in-out infinite; }
-      .app-link .txt { flex: 1 1 200px; min-width: 0; }
-      .app-link .title { font-family: var(--font-display); font-size: 15px; font-weight: 700; color: var(--text); }
-      .app-link .sub { font-size: 13px; color: var(--text-2); margin-top: 2px; }
-      .app-link .sub:empty { display: none; }
-      .app-link .actions { display: flex; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
-      .pair-code { font-size: 22px; letter-spacing: 0.18em; margin-left: 4px; }
-      .app-facts { margin: 12px 0 0; padding: 0; list-style: none; }
-      .app-facts li {
-        display: flex; gap: 16px; align-items: baseline; padding: 12px 0;
-        border-top: 2px solid var(--line-soft); font-size: 13px;
-      }
-      .app-facts li:first-child { border-top: none; }
-      .app-facts li b { flex: 0 0 96px; font-size: 14px; font-weight: 700; color: var(--text); }
-      .app-facts li span { flex: 1; min-width: 0; text-align: right; color: var(--text-2); overflow-wrap: anywhere; }
-      .app-link + details.more { border-top: none; margin-top: 8px; }
-      .app-link:has(~ details[hidden]) { margin-bottom: 8px; }
 
       /* === BOTÕES E RODAPÉ === */
       button.primary, button.secondary { height: 40px; padding: 0 18px; font-size: 14px; cursor: pointer; white-space: nowrap; }
@@ -180,9 +159,6 @@
         .footer .status { flex-basis: 100%; }
         .footer .status:empty { display: none; }
         .footer button.primary { flex: 1; height: 44px; }
-        .app-facts li { flex-direction: column; gap: 2px; }
-        .app-facts li b { flex: none; }
-        .app-facts li span { text-align: left; }
       }
     </style>
     <link rel="stylesheet" href="skin.css" />
@@ -483,37 +459,6 @@
             </label>
           </div>
         </div>
-      </section>
-
-      <!-- APP PARA MAC -->
-      <section class="card" id="companion-section">
-        <h2>App para Mac</h2>
-
-        <div class="app-link" id="companion-card">
-          <span class="dot" aria-hidden="true"></span>
-          <div class="txt">
-            <div class="title" id="companion-title">Não conectado</div>
-            <div class="sub" id="companion-sub"></div>
-          </div>
-          <div class="actions">
-            <button type="button" class="secondary" id="companion-sync" hidden>Sincronizar</button>
-            <button type="button" class="secondary" id="companion-disconnect" hidden>Desconectar</button>
-            <button type="button" class="secondary" id="companion-cancel" hidden>Cancelar</button>
-            <button type="button" class="primary" id="companion-connect">Conectar</button>
-          </div>
-        </div>
-
-        <ul class="app-facts" id="companion-facts" hidden></ul>
-
-        <details class="more" id="companion-port-field">
-          <summary>Avançado</summary>
-          <div class="row">
-            <div class="row-text">
-              <label class="row-label" for="companion-port">Porta do app</label>
-            </div>
-            <div class="ctl narrow"><input type="number" id="companion-port" min="1024" max="65535" /></div>
-          </div>
-        </details>
       </section>
 
       <div class="footer card">

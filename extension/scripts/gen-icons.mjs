@@ -1,11 +1,10 @@
-// Gera os ícones da extensão e o ícone do app para Mac a partir de UMA marca,
+// Gera os ícones da extensão a partir de UMA marca,
 // desenhada aqui no estilo das telas: adesivo de contorno grosso em tinta, com
 // as barras de voz dentro.
 //
 //   icons/icon{16,32,48,128}.png      ícone normal
 //   icons/icon-rec{...}.png           gravando (ponto coral no canto)
 //   icons/source.svg / source.png     a marca em 1024, pra reuso
-//   ../mac/Resources/AppIcon.png      a marca na grade de ícones da Apple
 //   docs/icones.png                   as variações lado a lado (--sheet)
 //
 //   node scripts/gen-icons.mjs [sol|noite|balao] [--sheet]
@@ -13,7 +12,6 @@
 // As cores são as de theme.css (--sun, --sun-ink, o degradê do fundo).
 import sharp from "sharp";
 import { mkdir, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
 
 const SUN = "#ffd43b";
 const INK = "#141b4d";
@@ -133,10 +131,4 @@ for (const size of [16, 32, 48, 128]) {
   const overlay = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><circle cx="${c}" cy="${dot / 2}" r="${dot / 2}" fill="${INK}"/><circle cx="${c}" cy="${dot / 2}" r="${dot / 2 - ring}" fill="${REC}"/></svg>`;
   await sharp(logo).composite([{ input: Buffer.from(overlay) }]).png().toFile(`icons/icon-rec${size}.png`);
   console.log(`icons/icon${size}.png + icon-rec${size}.png (${variant})`);
-}
-
-// O ícone do app: a grade da Apple pede a forma em 824 px num canvas de 1024.
-if (existsSync("../mac/Resources")) {
-  await png(markSvg(1024, { box: 824, variant })).toFile("../mac/Resources/AppIcon.png");
-  console.log("../mac/Resources/AppIcon.png");
 }

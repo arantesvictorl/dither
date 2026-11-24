@@ -7,7 +7,6 @@ import { listMics, permissionState, ensurePermission } from "./lib/mic.js";
 import { call, BACKGROUND } from "./lib/bus.js";
 import { meetingCode } from "./lib/meet.js";
 import { API, getSettings, onSettingsChanged, isUsable, problemsWith, sendsAudioOut, downloadPath } from "./lib/settings.js";
-import { getCompanion, isLinked } from "./lib/companion.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -275,27 +274,6 @@ async function refresh() {
   clearBtn.disabled = sessions.length === 0 || sessions.some((s) => s.status === STATUS.RECORDING);
 
   renderStorage(await getStorageUsage());
-  renderCompanion(await getCompanion());
-}
-
-// O App para Mac, quando pareado: se está aberto e para onde vão os arquivos.
-// Sem pareamento o bloco nem existe na tela.
-let lastCompanionFp = "";
-function renderCompanion(cfg) {
-  const box = $("companion");
-  box.hidden = !isLinked(cfg);
-  if (box.hidden) return;
-
-  const online = Boolean(cfg.lastSeenAt && Date.now() - cfg.lastSeenAt < 3 * 60_000);
-  const save = cfg.state?.save;
-  const fp = JSON.stringify([online, save?.enabled, save?.folder]);
-  if (fp === lastCompanionFp) return;
-  lastCompanionFp = fp;
-
-  box.classList.toggle("on", online);
-  $("companion-label").textContent = online ? "App para Mac" : "App para Mac fechado";
-  $("companion-where").textContent = save?.enabled ? save.folder : "";
-  $("companion-where").title = save?.enabled ? `Salvando em ${save.folder}` : "";
 }
 
 function meetCode(url) {

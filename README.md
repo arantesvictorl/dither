@@ -4,13 +4,6 @@ Extensão do Chrome que grava reuniões do Google Meet e transcreve localmente
 com Whisper rodando em WebGPU. Sem servidor, sem API externa, tudo local — e,
 se você preferir, apontando pra uma API de transcrição da sua escolha.
 
-## App para Mac (opcional)
-
-Em `mac/` há um app companheiro para macOS. A extensão funciona igual sem ele;
-conectada a ele, as reuniões podem ser acompanhadas numa janela, salvas em
-qualquer pasta do computador (e não só em Downloads). Instalação, uso e o protocolo entre os dois estão em
-[mac/README.md](mac/README.md).
-
 ## Features
 
 - Captura áudio da aba do Meet + microfone, mixados
@@ -237,7 +230,6 @@ extension/
 │       ├── silence.js      a Gravação muda: legendas com fala × nível de cada ramo
 │       ├── recovery.js     o que retomar quando o background renasce (Firefox)
 │       ├── settings.js     as Configurações: motor, modelo, credencial, idioma
-│       ├── companion.js    o elo opcional com o App para Mac: pareamento e reconciliação
 │       ├── meet.js         adapter do DOM do Meet (seletores, nome de participante, falas)
 │       ├── mic.js          qual microfone abrir e por quê (Bluetooth = HFP = escuta mono)
 │       ├── bus.js          o seam entre os contextos (serve/call/post)
@@ -274,12 +266,5 @@ npm test
 Cobrem os módulos de `lib/` (a Sessão, o microfone, o alinhamento, o adapter do
 Meet). Rodam no runner nativo do Node — sem browser e sem dependência.
 
-O app para Mac tem os seus, em Swift:
-
-```bash
-cd mac
-make test
-```
-
-O CI (`.github/workflows/ci.yml`) roda os dois a cada push fora da `main`, monta
-o `.app` e conversa com ele por HTTP como a extensão faria.
+O CI (`.github/workflows/ci.yml`) roda os testes e o build dos dois navegadores a
+cada push fora da `main`.

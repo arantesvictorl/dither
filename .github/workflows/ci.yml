@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches-ignore: [main]
-    paths: ["extension/**", "mac/**", ".github/workflows/ci.yml"]
+    paths: ["extension/**", ".github/workflows/ci.yml"]
   pull_request:
   workflow_dispatch:
 
@@ -28,36 +28,3 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build:all
-
-  mac:
-    name: App para Mac (build e testes)
-    runs-on: macos-15
-    permissions:
-      contents: write
-    defaults:
-      run:
-        working-directory: mac
-    steps:
-      - uses: actions/checkout@v4
-      - run: swift --version
-      - run: swift build
-      - run: swift test
-      - run: ./scripts/build-app.sh
-      - name: Confere o pacote
-        run: |
-          test -x build/MeetWhisper.app/Contents/MacOS/MeetWhisper
-          test -f build/MeetWhisper.app/Contents/Resources/MeetWhisper.icns
-          codesign --verify --verbose build/MeetWhisper.app
-      - name: O app sobe e atende a extensão
-        run: ./scripts/smoke-test.sh
-      # As fotos das telas (mac/docs) são tiradas pelo próprio app, com dados de
-      # exemplo, e só quando o commit pede com [fotos]: elas mudam a cada execução.
-      - name: Fotos das telas
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[fotos]')
-        run: |
-          build/MeetWhisper.app/Contents/MacOS/MeetWhisper --snapshot docs
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs
-          git commit -m "Atualize as fotos das telas do app [skip ci]"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
