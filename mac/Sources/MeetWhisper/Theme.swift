@@ -1,35 +1,50 @@
 import AppKit
 import SwiftUI
 
-/// Cobalto sobre papel: tinta, papel e um único azul chapado, em superfícies
-/// neutras de borda fina. Os mesmos valores de extension/theme.css — a extensão e
-/// o app são o mesmo produto e têm que parecer.
+/// O visual do app: um menu de jogo. Fundo azul vivo com bolinhas, painéis creme
+/// com contorno grosso e sombra dura (como adesivos), botões-pílula com um degrau
+/// que afunda ao clicar, amarelo para o que está escolhido e letra arredondada.
+/// O cobalto da marca (o mesmo da extensão) é a base do fundo.
 enum Theme {
-    static let ink = Color(hex: 0x0D1017)
-    static let paper = Color(hex: 0xF3F4F6)
     static let cobalt = Color(hex: 0x2447E0)
-    static let cobaltSoft = Color(hex: 0x7D99FF)
+    static let paper = Color(hex: 0xF3F4F6)
+    /// O amarelo do que está selecionado e do botão principal.
+    static let sun = Color(hex: 0xFFD43B)
+    /// A tinta do texto sobre as cores cheias (amarelo, verde, coral): não muda com o tema.
+    static let sunInk = Color(hex: 0x141B4D)
 
-    /// O azul que se lê nos dois temas: cobalto no claro, o tom suave no escuro.
-    static let accent = dynamic(light: 0x2447E0, dark: 0x7D99FF)
-    static let background = dynamic(light: 0xF3F4F6, dark: 0x0D1017)
-    static let surface = dynamic(light: 0xFFFFFF, dark: 0x141922)
-    static let surfaceMuted = dynamic(light: 0xF9FAFB, dark: 0x1A202B)
-    static let line = dynamic(light: 0xE5E7EB, dark: 0x272E3B)
-    static let text = dynamic(light: 0x0D1017, dark: 0xF3F4F6)
-    static let textSecondary = dynamic(light: 0x4B5563, dark: 0xA3ADBB)
-    static let textTertiary = dynamic(light: 0x6B7280, dark: 0x6F7A8A)
-    static let recording = dynamic(light: 0xDC2626, dark: 0xFF6B6B)
-    static let ok = dynamic(light: 0x15803D, dark: 0x4ADE80)
-    static let warning = dynamic(light: 0xB45309, dark: 0xF0B35A)
+    /// O contorno e a sombra dura dos painéis e botões.
+    static let ink = dynamic(light: 0x141B4D, dark: 0x05071A)
+    static let text = dynamic(light: 0x141B4D, dark: 0xF4F5FF)
+    static let textSecondary = dynamic(light: 0x5A6199, dark: 0xA9AEDD)
+    static let textTertiary = dynamic(light: 0x8A90BF, dark: 0x7479AC)
+    static let surface = dynamic(light: 0xFFFDF5, dark: 0x1C2148)
+    static let surfaceMuted = dynamic(light: 0xF0EDFF, dark: 0x282E60)
+    static let line = dynamic(light: 0xE4E0F5, dark: 0x30376E)
+    static let accent = dynamic(light: 0x2447E0, dark: 0x9DB1FF)
+    static let backdropTop = dynamic(light: 0x2F5BFF, dark: 0x111747)
+    static let backdropBottom = dynamic(light: 0x6A3DF0, dark: 0x1D1157)
+    /// O texto que fica direto sobre o fundo azul.
+    static let onBackdrop = Color.white
 
-    static let radius: CGFloat = 10
+    static let recording = Color(hex: 0xFF5A5F)
+    static let ok = Color(hex: 0x2FCB71)
+    static let warning = Color(hex: 0xFFA726)
+
+    static let radius: CGFloat = 20
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(
             nsColor: NSColor(name: nil) { appearance in
                 appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(hex: dark) : NSColor(hex: light)
             })
+    }
+}
+
+extension Font {
+    /// A letra do app: a do sistema, arredondada.
+    static func round(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
+        .system(size: size, weight: weight, design: .rounded)
     }
 }
 
@@ -45,6 +60,47 @@ extension NSColor {
         self.init(
             srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
             blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+}
+
+/// O fundo da janela: degradê azul-violeta com uma malha de bolinhas.
+struct Backdrop: View {
+    var body: some View {
+        LinearGradient(colors: [Theme.backdropTop, Theme.backdropBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay(
+                Canvas { context, size in
+                    let step: CGFloat = 26
+                    var row = 0
+                    var y: CGFloat = 8
+                    while y < size.height {
+                        var x: CGFloat = row % 2 == 0 ? 8 : 8 + step / 2
+                        while x < size.width {
+                            context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 5, height: 5)), with: .color(.white.opacity(0.07)))
+                            x += step
+                        }
+                        y += step * 0.8
+                        row += 1
+                    }
+                }
+            )
+            .accessibilityHidden(true)
+    }
+}
+
+/// O "adesivo": preenchimento, contorno grosso e uma sombra dura logo abaixo.
+struct Sticker<S: InsettableShape>: ViewModifier {
+    var shape: S
+    var fill: Color
+    var lift: CGFloat = 5
+    var stroke: CGFloat = 2.5
+
+    func body(content: Content) -> some View {
+        content.background(
+            ZStack {
+                shape.fill(Theme.ink).offset(y: lift)
+                shape.fill(fill)
+                shape.strokeBorder(Theme.ink, lineWidth: stroke)
+            })
     }
 }
 
@@ -76,31 +132,34 @@ struct AppMark: View {
     var size: CGFloat = 28
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
-            .fill(Theme.cobalt)
+        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+            .fill(Theme.sun)
+            .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).strokeBorder(Theme.sunInk, lineWidth: 2))
             .frame(width: size, height: size)
-            .overlay(BarsMark().fill(Theme.paper))
+            .overlay(BarsMark().fill(Theme.sunInk))
             .accessibilityHidden(true)
     }
 }
 
 // MARK: Peças de tela
 
-/// Um cartão: superfície clara, borda fina, raio curto.
+/// Um painel: creme, contorno grosso, cantos bem redondos.
 struct Card<Content: View>: View {
-    var padding: CGFloat = 16
+    var padding: CGFloat = 18
     @ViewBuilder var content: Content
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.surface))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).stroke(Theme.line, lineWidth: 1))
+            .clipShape(shape)
+            .modifier(Sticker(shape: shape, fill: Theme.surface))
+            .padding(.bottom, 5)
     }
 }
 
-/// O rótulo pequeno em caixa alta que abre cada cartão.
+/// O rótulo que abre cada painel.
 struct Eyebrow: View {
     var text: String
 
@@ -108,9 +167,9 @@ struct Eyebrow: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 10, weight: .medium, design: .monospaced))
-            .tracking(1.2)
-            .foregroundStyle(Theme.textTertiary)
+            .font(.round(10.5, .heavy))
+            .tracking(1.1)
+            .foregroundStyle(Theme.accent)
     }
 }
 
@@ -122,60 +181,86 @@ struct StatusDot: View {
     var body: some View {
         Circle()
             .fill(color)
-            .frame(width: 8, height: 8)
-            .opacity(pulsing && dim ? 0.35 : 1)
+            .overlay(Circle().strokeBorder(Theme.ink, lineWidth: 1.5))
+            .frame(width: 12, height: 12)
+            .scaleEffect(pulsing && dim ? 0.7 : 1)
             .onAppear {
                 guard pulsing else { return }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
+                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { dim = true }
             }
             .accessibilityHidden(true)
     }
 }
 
-/// Uma etiqueta de estado ("Pronta", "Gravando"…).
+/// Uma etiqueta de estado: pílula de cor cheia.
 struct Badge: View {
     var text: String
     var color: Color
 
     var body: some View {
         Text(text)
-            .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2.5)
-            .background(Capsule().fill(color.opacity(0.13)))
+            .font(.round(10.5, .bold))
+            .foregroundStyle(Theme.sunInk)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .modifier(Sticker(shape: Capsule(), fill: color, lift: 0, stroke: 1.5))
     }
 }
 
-/// O botão principal: cobalto cheio.
+/// O botão do app: uma pílula com um degrau embaixo, que afunda ao clicar.
+struct ChunkyButton: View {
+    let configuration: ButtonStyleConfiguration
+    var fill: Color
+    var label: Color
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        let pressed = configuration.isPressed
+        configuration.label
+            .font(.round(12.5, .bold))
+            .foregroundStyle(label)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 15)
+            .padding(.vertical, 7)
+            .modifier(Sticker(shape: Capsule(), fill: fill, lift: pressed ? 0 : 3, stroke: 2))
+            .offset(y: pressed ? 3 : 0)
+            .padding(.bottom, 3)
+            .opacity(enabled ? 1 : 0.5)
+            .animation(.spring(response: 0.18, dampingFraction: 0.55), value: pressed)
+    }
+}
+
+/// O botão principal: amarelo.
 struct PrimaryButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 13)
-            .padding(.vertical, 6.5)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.cobalt))
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+        ChunkyButton(configuration: configuration, fill: Theme.sun, label: Theme.sunInk)
     }
 }
 
-/// O botão secundário: só contorno.
+/// O botão secundário: da cor do painel.
 struct QuietButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12.5, weight: .medium))
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.surface))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Theme.line, lineWidth: 1))
-            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.45)
+        ChunkyButton(configuration: configuration, fill: Theme.surfaceMuted, label: Theme.text)
     }
+}
+
+/// Abre a reunião no navegador.
+struct MeetButton: View {
+    var link: String?
+
+    var body: some View {
+        if let link, let url = URL(string: link) {
+            Button("Abrir no Meet") { NSWorkspace.shared.open(url) }.buttonStyle(QuietButtonStyle())
+        }
+    }
+}
+
+/// A linha fina entre itens de uma lista.
+struct RowDivider: View {
+    var body: some View { Rectangle().fill(Theme.line).frame(height: 1.5) }
 }
 
 enum Format {

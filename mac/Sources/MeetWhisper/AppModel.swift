@@ -332,13 +332,13 @@ final class AppModel: ObservableObject {
 extension AppModel {
     /// Põe o app num estado de exemplo: usado só para fotografar as telas.
     func loadDemo(_ demo: DemoData) {
-        for (record, transcript, eventTitle, attendees, path) in demo.sessions {
+        for (record, transcript, eventID, eventTitle, attendees) in demo.sessions {
             library.upsert(record)
             if let transcript { try? library.saveTranscript(transcript, for: record.id) }
             library.update(record.id) {
+                $0.calendarEventID = eventID
                 $0.calendarTitle = eventTitle
                 $0.attendees = attendees
-                $0.transcriptPath = path
             }
         }
         sessions = library.sessions

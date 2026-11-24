@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Um estado de exemplo completo, com nomes inventados.
 struct DemoData {
-    var sessions: [(SessionRecord, Transcript?, String?, [String]?, String?)]
+    var sessions: [(SessionRecord, Transcript?, String?, String?, [String]?)]
     var settings: AppSettings
     var calendar: CalendarSnapshot
     var clients: [PairedClient]
@@ -58,12 +58,11 @@ enum Demo {
         live.meetingName = "Revisão de roadmap"
         live.activeSpeakers = ["Carla Nogueira"]
 
-        let folder = settings.folderPath
         return DemoData(
             sessions: [
-                (record("demo-live", "Revisão de roadmap", hoursAgo: 0.21, status: "recording", minutes: 0, code: "qwe-rtyu-iop"), nil, nil, nil, nil),
-                (record("demo-1", "Planejamento semanal", hoursAgo: 3, status: "done", minutes: 42, code: "abc-defg-hij"), talk, "Planejamento semanal", ["Daniel Prado"], folder + "/planejamento.md"),
-                (record("demo-2", nil, hoursAgo: 26, status: "done", minutes: 28, code: "xyz-uvwx-rst"), talk, "1:1 Ana e Bruno", nil, folder + "/1-1.md"),
+                (record("demo-live", "Revisão de roadmap", hoursAgo: 0.21, status: "recording", minutes: 0, code: "qwe-rtyu-iop"), nil, "e1", "Revisão de roadmap", nil),
+                (record("demo-1", "Planejamento semanal", hoursAgo: 3, status: "done", minutes: 42, code: "abc-defg-hij"), talk, "e0", "Planejamento semanal", ["Daniel Prado"]),
+                (record("demo-2", nil, hoursAgo: 26, status: "done", minutes: 28, code: "xyz-uvwx-rst"), talk, nil, "1:1 Ana e Bruno", nil),
                 (record("demo-3", "Entrevista com cliente", hoursAgo: 50, status: "transcribing", minutes: 55, code: "jkl-mnop-qrs"), nil, nil, nil, nil),
                 (record("demo-4", "Retrospectiva", hoursAgo: 74, status: "done", minutes: 61, code: "tuv-wxyz-abc"), talk, nil, nil, nil),
             ],

@@ -19,12 +19,10 @@ struct MeetingsView: View {
 
     var body: some View {
         if model.sessions.isEmpty {
-            EmptyState(
-                icon: "text.bubble", title: "Nenhuma reunião ainda",
-                text: "Grave uma reunião com a extensão conectada e ela aparece aqui, com a transcrição.")
+            EmptyState(icon: "text.bubble.fill", title: "Nenhuma reunião ainda")
         } else {
-            HStack(alignment: .top, spacing: 14) {
-                list.frame(width: 320)
+            HStack(alignment: .top, spacing: 16) {
+                list.frame(width: 310)
                 if let selected {
                     MeetingDetail(model: model, session: selected).id(selected.id)
                 }
@@ -37,12 +35,12 @@ struct MeetingsView: View {
     private var list: some View {
         Card(padding: 0) {
             VStack(spacing: 0) {
-                HStack(spacing: 7) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.textTertiary)
-                    TextField("Buscar pelo título", text: $query).textFieldStyle(.plain).font(.system(size: 12.5))
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textTertiary)
+                    TextField("Buscar", text: $query).textFieldStyle(.plain).font(.round(13, .medium))
                 }
-                .padding(.horizontal, 12).padding(.vertical, 9)
-                Rectangle().fill(Theme.line).frame(height: 1)
+                .padding(.horizontal, 14).padding(.vertical, 11)
+                RowDivider()
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(filtered) { session in
@@ -50,12 +48,12 @@ struct MeetingsView: View {
                                 selection = session.id
                             } label: {
                                 SessionRow(session: session)
-                                    .padding(.horizontal, 12).padding(.vertical, 10)
-                                    .background(session.id == selected?.id ? Theme.accent.opacity(0.09) : Color.clear)
+                                    .padding(.horizontal, 14).padding(.vertical, 11)
+                                    .background(session.id == selected?.id ? Theme.sun.opacity(0.32) : Color.clear)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            Rectangle().fill(Theme.line).frame(height: 1)
+                            RowDivider()
                         }
                     }
                 }
@@ -74,21 +72,19 @@ struct MeetingDetail: View {
         Card(padding: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(session.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                    HStack(alignment: .center) {
+                        Text(session.title).font(.round(19, .heavy)).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: 8)
                         SessionBadge(session: session)
                     }
-                    Text(facts(transcript)).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(facts(transcript)).font(.round(12, .medium)).foregroundStyle(Theme.textSecondary).lineLimit(2)
                     if let error = session.record.error, session.record.status == "failed" {
-                        Text(error).font(.system(size: 12)).foregroundStyle(Theme.recording)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text(error).font(.round(12, .semibold)).foregroundStyle(Theme.recording).lineLimit(2)
                     }
                     actions(transcript)
                 }
-                .padding(16)
-                Rectangle().fill(Theme.line).frame(height: 1)
+                .padding(18)
+                RowDivider()
 
                 if let transcript, !transcript.segments.isEmpty {
                     ScrollView {
@@ -96,21 +92,21 @@ struct MeetingDetail: View {
                             ForEach(Array(TranscriptBlocks.make(transcript).enumerated()), id: \.offset) { _, block in
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 7) {
-                                        Text(block.speaker).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.accent)
-                                        Text(block.clock).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.textTertiary)
+                                        Text(block.speaker).font(.round(12.5, .heavy)).foregroundStyle(Theme.accent)
+                                        Text(block.clock).font(.round(11, .semibold).monospacedDigit()).foregroundStyle(Theme.textTertiary)
                                     }
-                                    Text(block.text).font(.system(size: 13.5)).foregroundStyle(Theme.text)
+                                    Text(block.text).font(.round(13.5, .regular)).foregroundStyle(Theme.text)
                                         .lineSpacing(3).textSelection(.enabled)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         }
-                        .padding(16)
+                        .padding(18)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
-                    Text(waitingText).font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
-                        .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    Text(waitingText).font(.round(13, .medium)).foregroundStyle(Theme.textSecondary)
+                        .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
         }
@@ -123,17 +119,16 @@ struct MeetingDetail: View {
             let people = TranscriptFormatter.participants(session, transcript)
             if !people.isEmpty { parts.append(people.joined(separator: ", ")) }
         }
-        if let model = session.record.engineModel { parts.append(model) }
         return parts.joined(separator: " · ")
     }
 
     private var waitingText: String {
         switch session.record.status {
-        case "recording": return "A reunião ainda está sendo gravada."
-        case "stopped": return "Gravada, mas ainda não transcrita. Mande transcrever pelo ícone da extensão."
-        case "transcribing": return "A extensão está transcrevendo. O texto aparece aqui quando terminar."
-        case "failed": return "A transcrição falhou. Dá para tentar de novo pelo ícone da extensão."
-        default: return "A transcrição ainda não chegou da extensão."
+        case "recording": return "Gravando…"
+        case "stopped": return "Ainda não transcrita."
+        case "transcribing": return "Transcrevendo…"
+        case "failed": return "A transcrição falhou."
+        default: return "Sem transcrição."
         }
     }
 
@@ -142,26 +137,27 @@ struct MeetingDetail: View {
             // O arquivo pode ter sido movido ou apagado, e a pasta ou o formato podem
             // ter mudado: salvar de novo está sempre à mão.
             if let path = session.transcriptPath, FileManager.default.fileExists(atPath: path) {
-                Button("Mostrar no Finder") { model.reveal(path) }.buttonStyle(QuietButtonStyle())
+                Button("Mostrar no Finder") { model.reveal(path) }.buttonStyle(PrimaryButtonStyle())
             }
             if transcript != nil {
-                Button(session.transcriptPath == nil ? "Salvar na pasta" : "Salvar de novo") { model.export(session) }
+                Button("Salvar") { model.export(session) }
                     .buttonStyle(QuietButtonStyle())
-            }
-            if transcript != nil {
-                Button("Copiar texto") { model.copyTranscript(session) }.buttonStyle(QuietButtonStyle())
-            }
-            if let link = session.record.meetUrl, let url = URL(string: link) {
-                Link("Abrir no Meet", destination: url).font(.system(size: 12.5, weight: .medium))
+                Button("Copiar") { model.copyTranscript(session) }.buttonStyle(QuietButtonStyle())
             }
             Spacer()
-            Button("Remover do app") { confirmingRemoval = true }
-                .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
-                .confirmationDialog("Remover esta reunião do app?", isPresented: $confirmingRemoval) {
-                    Button("Remover", role: .destructive) { model.remove(session) }
-                } message: {
-                    Text("Os arquivos já salvos na pasta e a gravação guardada na extensão continuam onde estão.")
-                }
+            Button {
+                confirmingRemoval = true
+            } label: {
+                Image(systemName: "trash.fill").font(.system(size: 12, weight: .bold))
+            }
+            .buttonStyle(QuietButtonStyle())
+            .accessibilityLabel("Remover do app")
+            .help("Remover do app")
+            .confirmationDialog("Remover esta reunião do app?", isPresented: $confirmingRemoval) {
+                Button("Remover", role: .destructive) { model.remove(session) }
+            } message: {
+                Text("Os arquivos salvos e a gravação na extensão continuam onde estão.")
+            }
         }
         .padding(.top, 4)
     }
@@ -198,14 +194,11 @@ enum TranscriptBlocks {
 struct EmptyState: View {
     var icon: String
     var title: String
-    var text: String
 
     var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 26)).foregroundStyle(Theme.textTertiary)
-            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
-            Text(text).font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center).frame(maxWidth: 360)
+        VStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 34, weight: .bold)).foregroundStyle(Theme.sun)
+            Text(title).font(.round(17, .heavy)).foregroundStyle(Theme.onBackdrop)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, 60)

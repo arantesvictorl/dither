@@ -8,21 +8,21 @@ struct OverviewView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 if case .failed(let message) = model.serverState {
-                    NoticeBar(text: message) {}.padding(.horizontal, -28).padding(.bottom, -14)
+                    NoticeBar(text: message).padding(.horizontal, -28).padding(.bottom, -18)
                 }
                 ForEach(model.pendingPairs) { request in PairRequestCard(model: model, request: request) }
 
-                HStack(alignment: .top, spacing: 14) {
+                HStack(alignment: .top, spacing: 16) {
                     extensionCard
                     liveCard
                 }
-                HStack(alignment: .top, spacing: 14) {
+                HStack(alignment: .top, spacing: 16) {
                     nextMeetingCard
                     filesCard
                 }
-                recentCard
+                if !model.sessions.isEmpty { recentCard }
             }
             .padding(.horizontal, 28)
             .padding(.bottom, 28)
@@ -36,27 +36,21 @@ struct OverviewView: View {
             VStack(alignment: .leading, spacing: 9) {
                 Eyebrow("Extensão")
                 if model.clients.isEmpty {
-                    Label2(dot: Theme.textTertiary, title: "Nenhuma extensão conectada")
-                    Text("Nas Configurações da extensão, em “App para Mac”, clique em Conectar. O pedido aparece aqui para você aprovar.")
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Headline(dot: Theme.surfaceMuted, title: "Não conectada")
+                    Caption("Clique em Conectar nas Configurações da extensão.")
                 } else {
-                    Label2(
-                        dot: model.extensionOnline ? Theme.ok : Theme.textTertiary,
-                        title: model.extensionOnline ? "Conectada" : "Sem sinal")
-                    Text(extensionDetail).font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Headline(dot: model.extensionOnline ? Theme.ok : Theme.surfaceMuted, title: model.extensionOnline ? "Conectada" : "Sem sinal")
+                    Caption(extensionDetail)
                 }
             }
+            .frame(minHeight: 74, alignment: .topLeading)
         }
     }
 
     private var extensionDetail: String {
         let names = model.clients.map(\.name).joined(separator: ", ")
-        let version = model.live?.extensionVersion.map { " \($0)" } ?? ""
-        guard let seen = model.lastSeen else { return "\(names) · ainda não mandou nada." }
-        if model.extensionOnline { return "\(names)\(version) · \(Format.ago(seen, now: Date()))" }
-        return "\(names) · visto \(Format.ago(seen, now: Date())). O que for gravado chega quando o navegador abrir."
+        guard let seen = model.lastSeen, !model.extensionOnline else { return names }
+        return "\(names) · \(Format.ago(seen, now: Date()))"
     }
 
     // MARK: Agora
@@ -66,35 +60,32 @@ struct OverviewView: View {
             VStack(alignment: .leading, spacing: 9) {
                 Eyebrow("Agora")
                 if let live = model.live, live.recording, model.extensionOnline {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 9) {
                         StatusDot(color: Theme.recording, pulsing: true)
-                        Text(liveTitle(live)).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(liveTitle(live)).font(.round(16, .heavy)).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer()
                         if let started = live.startedAt {
                             TimelineView(.periodic(from: .now, by: 1)) { context in
                                 Text(Format.elapsed(since: Date(timeIntervalSince1970: started / 1000), now: context.date))
-                                    .font(.system(size: 14, weight: .medium, design: .monospaced))
+                                    .font(.system(size: 16, weight: .heavy, design: .rounded).monospacedDigit())
                                     .foregroundStyle(Theme.recording)
                             }
                         }
                     }
                     let speakers = live.activeSpeakers ?? []
-                    Text(speakers.isEmpty ? "Gravando a reunião." : "Falando: \(speakers.joined(separator: ", "))")
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary).lineLimit(2)
+                    Caption(speakers.isEmpty ? "Gravando" : speakers.joined(separator: ", "))
                 } else if let progress = model.live?.modelProgress, let label = progressLabel(progress), model.extensionOnline,
                     (progress.progress ?? 0) < 100
                 {
-                    Label2(dot: Theme.accent, title: label, pulsing: true)
+                    Headline(dot: Theme.sun, title: label, pulsing: true)
                     if let value = progress.progress {
                         ProgressView(value: min(max(value, 0), 100), total: 100).tint(Theme.accent)
                     }
                 } else {
-                    Label2(dot: Theme.textTertiary, title: "Nada gravando")
-                    Text("Quando uma gravação começar no navegador, ela aparece aqui.")
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Headline(dot: Theme.surfaceMuted, title: "Nada gravando")
                 }
             }
+            .frame(minHeight: 74, alignment: .topLeading)
         }
     }
 
@@ -107,7 +98,7 @@ struct OverviewView: View {
 
     private func progressLabel(_ progress: ModelProgress) -> String? {
         switch progress.status {
-        case "upload": return "Enviando o áudio para transcrever"
+        case "upload": return "Enviando o áudio"
         case "diarize": return "Separando as vozes"
         case "download", "progress", "initiate": return "Baixando o modelo"
         default: return nil
@@ -121,22 +112,16 @@ struct OverviewView: View {
             VStack(alignment: .leading, spacing: 9) {
                 Eyebrow("Próxima reunião")
                 if !model.calendar.connected {
-                    Text("Conecte o Google Agenda para ver as próximas reuniões e dar o nome certo às gravações.")
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                     Button("Conectar a agenda") { go(.agenda) }.buttonStyle(QuietButtonStyle())
                 } else if let next = model.upcoming.first {
-                    Text(next.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
-                    Text("\(Format.day(next.startDate)), \(Format.time(next.startDate))–\(Format.time(next.endDate))")
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
-                    if let link = next.meetUrl, let url = URL(string: link) {
-                        Link("Abrir no Meet", destination: url).font(.system(size: 12.5, weight: .medium))
-                    }
+                    Text(next.title).font(.round(16, .heavy)).foregroundStyle(Theme.text).lineLimit(1)
+                    Caption("\(Format.day(next.startDate)), \(Format.time(next.startDate))–\(Format.time(next.endDate))")
+                    MeetButton(link: next.meetUrl)
                 } else {
-                    Text("Nenhuma reunião com Meet nos próximos dias.")
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
+                    Caption("Nada nos próximos dias")
                 }
             }
+            .frame(minHeight: 96, alignment: .topLeading)
         }
     }
 
@@ -147,29 +132,26 @@ struct OverviewView: View {
             VStack(alignment: .leading, spacing: 9) {
                 Eyebrow("Arquivos")
                 if model.settings.savesToFolder {
-                    Text(model.folderDisplay)
-                        .font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(Theme.text)
-                        .lineLimit(2).truncationMode(.middle)
-                    Text(savingSummary).font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
+                    Text(model.folderDisplay).font(.round(16, .heavy)).foregroundStyle(Theme.text)
+                        .lineLimit(1).truncationMode(.middle)
+                    Caption(savingSummary)
                     Button("Abrir a pasta") {
                         NSWorkspace.shared.open(URL(fileURLWithPath: model.settings.folderPath))
                     }
                     .buttonStyle(QuietButtonStyle())
                 } else {
-                    Text("Escolha uma pasta e cada reunião transcrita é gravada nela, em qualquer lugar do Mac.")
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                     Button("Escolher pasta…") { model.chooseFolder() }.buttonStyle(PrimaryButtonStyle())
                 }
             }
+            .frame(minHeight: 96, alignment: .topLeading)
         }
     }
 
     private var savingSummary: String {
         var parts: [String] = []
-        if model.settings.saveTranscript { parts.append("transcrição (.\(model.settings.format.rawValue))") }
+        if model.settings.saveTranscript { parts.append("Transcrição") }
         if model.settings.saveAudio { parts.append("áudio") }
-        return parts.isEmpty ? "Nada marcado para salvar." : "Salvando \(parts.joined(separator: " e "))."
+        return parts.isEmpty ? "Nada marcado" : parts.joined(separator: " e ")
     }
 
     // MARK: Recentes
@@ -178,46 +160,49 @@ struct OverviewView: View {
         Card(padding: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Eyebrow("Reuniões recentes")
+                    Eyebrow("Recentes")
                     Spacer()
-                    if !model.sessions.isEmpty {
-                        Button("Ver todas") { go(.meetings) }.buttonStyle(.plain)
-                            .font(.system(size: 12)).foregroundStyle(Theme.accent)
-                    }
+                    Button("Ver todas") { go(.meetings) }.buttonStyle(.plain)
+                        .font(.round(12, .bold)).foregroundStyle(Theme.accent)
                 }
-                .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
+                .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 12)
 
-                if model.sessions.isEmpty {
-                    Text("Nenhuma reunião ainda. Elas aparecem aqui assim que a extensão gravar a primeira.")
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
-                        .padding(.horizontal, 16).padding(.bottom, 16)
-                } else {
-                    ForEach(model.sessions.prefix(5)) { session in
-                        Rectangle().fill(Theme.line).frame(height: 1)
-                        Button {
-                            open(session)
-                        } label: {
-                            SessionRow(session: session).padding(.horizontal, 16).padding(.vertical, 10).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+                ForEach(model.sessions.prefix(4)) { session in
+                    RowDivider()
+                    Button {
+                        open(session)
+                    } label: {
+                        SessionRow(session: session).padding(.horizontal, 18).padding(.vertical, 11).contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
     }
 }
 
-/// Um título com o ponto de estado na frente.
-struct Label2: View {
+/// O texto principal de um painel, com o ponto de estado na frente.
+struct Headline: View {
     var dot: Color
     var title: String
     var pulsing = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 9) {
             StatusDot(color: dot, pulsing: pulsing)
-            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+            Text(title).font(.round(16, .heavy)).foregroundStyle(Theme.text).lineLimit(1)
         }
+    }
+}
+
+/// A linha de apoio, uma só.
+struct Caption: View {
+    var text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.round(12.5, .medium)).foregroundStyle(Theme.textSecondary).lineLimit(1)
     }
 }
 
@@ -227,26 +212,40 @@ struct PairRequestCard: View {
     var request: PairRequest
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(request.client) quer se conectar")
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
-                Text("Confira se a extensão mostra este mesmo código. Aprovando, ela passa a mandar as reuniões para este app.")
-                    .font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(request.client) quer se conectar").font(.round(16, .heavy)).foregroundStyle(Theme.sunInk)
+                Text("Confira o código na extensão").font(.round(12.5, .semibold)).foregroundStyle(Theme.sunInk.opacity(0.7))
             }
             Spacer(minLength: 8)
-            Text(request.code)
-                .font(.system(size: 26, weight: .medium, design: .monospaced))
-                .tracking(5)
-                .foregroundStyle(Theme.accent)
-                .accessibilityLabel("Código \(request.code)")
-            Button("Recusar") { model.deny(request) }.buttonStyle(QuietButtonStyle())
+            HStack(spacing: 6) {
+                ForEach(Array(request.code.enumerated()), id: \.offset) { _, digit in
+                    Text(String(digit))
+                        .font(.round(22, .heavy))
+                        .foregroundStyle(Theme.sunInk)
+                        .frame(width: 34, height: 42)
+                        .modifier(Sticker(shape: RoundedRectangle(cornerRadius: 10, style: .continuous), fill: .white, lift: 3, stroke: 2))
+                }
+            }
+            .padding(.bottom, 3)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Código \(request.code)")
+            Button("Recusar") { model.deny(request) }.buttonStyle(ChunkyPlain(fill: .white))
             // Sem atalho de teclado de propósito: aprovar pede um clique.
-            Button("Aprovar") { model.approve(request) }.buttonStyle(PrimaryButtonStyle())
+            Button("Aprovar") { model.approve(request) }.buttonStyle(ChunkyPlain(fill: Theme.ok))
         }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.accent.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).stroke(Theme.accent.opacity(0.45), lineWidth: 1))
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .modifier(Sticker(shape: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous), fill: Theme.sun))
+        .padding(.bottom, 5)
+    }
+}
+
+/// Um botão de cor fixa, para ficar sobre o amarelo nos dois temas.
+struct ChunkyPlain: ButtonStyle {
+    var fill: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        ChunkyButton(configuration: configuration, fill: fill, label: Theme.sunInk)
     }
 }
