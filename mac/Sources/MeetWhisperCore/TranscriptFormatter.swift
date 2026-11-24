@@ -57,7 +57,7 @@ public enum TranscriptFormatter {
 
         for block in blocks(transcript.segments) {
             lines.append("")
-            lines.append("**\(block.speaker)** · \(clock(block.start))")
+            lines.append("**\(block.speaker)** (\(clock(block.start)))")
             lines.append(block.text)
         }
         return lines.joined(separator: "\n") + "\n"

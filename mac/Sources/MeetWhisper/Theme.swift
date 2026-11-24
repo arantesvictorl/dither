@@ -33,6 +33,19 @@ enum Theme {
 
     static let radius: CGFloat = 20
 
+    /// As cores dos nomes na transcrição: uma por pessoa, legíveis sobre o painel
+    /// claro e sobre o escuro.
+    static let speakers: [Color] = [
+        dynamic(light: 0x2447E0, dark: 0x9DB1FF),
+        dynamic(light: 0xE0344B, dark: 0xFF8A93),
+        dynamic(light: 0x0F9D58, dark: 0x4FE39A),
+        dynamic(light: 0x8A3FFC, dark: 0xC6A2FF),
+        dynamic(light: 0xD9650B, dark: 0xFFB45E),
+        dynamic(light: 0x0B8FA3, dark: 0x5FD8E8),
+        dynamic(light: 0xD6379B, dark: 0xFF8FD0),
+        dynamic(light: 0x7A8500, dark: 0xD4DE4A),
+    ]
+
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(
             nsColor: NSColor(name: nil) { appearance in

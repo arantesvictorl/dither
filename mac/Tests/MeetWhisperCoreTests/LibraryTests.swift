@@ -129,13 +129,13 @@ import Testing
 
             ## Transcrição
 
-            **Ana** · 00:00
+            **Ana** (00:00)
             Bom dia. Vamos começar?
 
-            **Bruno** · 00:05
+            **Bruno** (00:05)
             Podemos.
 
-            **Não identificado** · 1:01:40
+            **Não identificado** (1:01:40)
             Até mais.
 
             """

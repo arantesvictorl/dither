@@ -148,7 +148,7 @@ const BACKGROUND_HTML = `<!doctype html>
 // Monta a árvore carregável do Firefox: tudo que o package.mjs empacota pro
 // Chrome, menos o offscreen, mais o background.html e o manifest derivado.
 async function assembleFirefoxTree() {
-  const staticFiles = ["popup.html", "viewer.html", "options.html", "theme.css"];
+  const staticFiles = ["popup.html", "viewer.html", "options.html", "theme.css", "skin.css"];
   for (const f of staticFiles) await copyFile(f, join(FIREFOX_ROOT, f));
   for (const dir of ["icons", "fonts"]) {
     await rm(join(FIREFOX_ROOT, dir), { recursive: true, force: true });

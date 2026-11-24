@@ -69,6 +69,7 @@ struct MeetingDetail: View {
 
     var body: some View {
         let transcript = model.transcript(for: session)
+        let colors = SpeakerColors(transcript?.speakers ?? [])
         Card(padding: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -77,7 +78,12 @@ struct MeetingDetail: View {
                         Spacer(minLength: 8)
                         SessionBadge(session: session)
                     }
-                    Text(facts(transcript)).font(.round(12, .medium)).foregroundStyle(Theme.textSecondary).lineLimit(2)
+                    HStack(spacing: 10) {
+                        Text(Format.dayAndTime(session.record.startDate))
+                        if let duration = Format.duration(session.record.audioDurationSec) { Text(duration) }
+                    }
+                    .font(.round(12, .medium)).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                    people(transcript)
                     if let error = session.record.error, session.record.status == "failed" {
                         Text(error).font(.round(12, .semibold)).foregroundStyle(Theme.recording).lineLimit(2)
                     }
@@ -92,7 +98,7 @@ struct MeetingDetail: View {
                             ForEach(Array(TranscriptBlocks.make(transcript).enumerated()), id: \.offset) { _, block in
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 7) {
-                                        Text(block.speaker).font(.round(12.5, .heavy)).foregroundStyle(Theme.accent)
+                                        Text(block.speaker).font(.round(12.5, .heavy)).foregroundStyle(colors[block.speaker])
                                         Text(block.clock).font(.round(11, .semibold).monospacedDigit()).foregroundStyle(Theme.textTertiary)
                                     }
                                     Text(block.text).font(.round(13.5, .regular)).foregroundStyle(Theme.text)
@@ -112,14 +118,26 @@ struct MeetingDetail: View {
         }
     }
 
-    private func facts(_ transcript: Transcript?) -> String {
-        var parts = [Format.dayAndTime(session.record.startDate)]
-        if let duration = Format.duration(session.record.audioDurationSec) { parts.append(duration) }
+    /// Quem esteve na reunião, cada pessoa com a cor que o nome dela tem na transcrição.
+    @ViewBuilder private func people(_ transcript: Transcript?) -> some View {
         if let transcript {
-            let people = TranscriptFormatter.participants(session, transcript)
-            if !people.isEmpty { parts.append(people.joined(separator: ", ")) }
+            let names = TranscriptFormatter.participants(session, transcript)
+            let colors = SpeakerColors(transcript.speakers)
+            if !names.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(names, id: \.self) { name in
+                            HStack(spacing: 5) {
+                                Circle().fill(colors[name]).frame(width: 8, height: 8)
+                                Text(name).font(.round(11.5, .bold)).foregroundStyle(Theme.text).lineLimit(1)
+                            }
+                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .background(Capsule().fill(Theme.surfaceMuted))
+                        }
+                    }
+                }
+            }
         }
-        return parts.joined(separator: " · ")
     }
 
     private var waitingText: String {
@@ -161,6 +179,20 @@ struct MeetingDetail: View {
         }
         .padding(.top, 4)
     }
+}
+
+/// A cor de cada pessoa na transcrição, pela ordem em que ela aparece. Quem não
+/// falou (convidado da agenda) e a voz não identificada ficam em cinza.
+struct SpeakerColors {
+    private var byName: [String: Color] = [:]
+
+    init(_ speakers: [String]) {
+        for (index, name) in speakers.enumerated() {
+            byName[name] = Theme.speakers[index % Theme.speakers.count]
+        }
+    }
+
+    subscript(name: String) -> Color { byName[name] ?? Theme.textTertiary }
 }
 
 /// Os parágrafos da transcrição, um por turno de fala.

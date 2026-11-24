@@ -3,22 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <title>Permissão de microfone — Meet Whisper</title>
+    <link rel="stylesheet" href="theme.css" />
     <style>
-      :root {
-        --bg: #0d1017; --card: #141922; --line: #272e3b;
-        --text: #f3f4f6; --text-2: #a3adbb; --accent: #7d99ff; --accent-ink: #0d1017;
-        --ok: #4ade80; --warn: #f0b35a;
-      }
-      @media (prefers-color-scheme: light) {
-        :root {
-          --bg: #f3f4f6; --card: #ffffff; --line: #e5e7eb; --text: #0d1017; --text-2: #4b5563;
-          --accent: #2447e0; --accent-ink: #ffffff; --ok: #15803d; --warn: #b45309;
-        }
-      }
+      :root { --card: var(--surface); }
       body {
         margin: 0; min-height: 100vh; display: grid; place-items: center;
         background: var(--bg); color: var(--text);
-        font: 14px/1.55 system-ui, sans-serif;
+        font: 500 14px/1.55 var(--font-sans);
       }
       .card {
         width: min(460px, calc(100vw - 40px));
@@ -37,6 +28,7 @@
       .status.warn { color: var(--warn); }
       [hidden] { display: none !important; }
     </style>
+    <link rel="stylesheet" href="skin.css" />
   </head>
   <body>
     <div class="card">

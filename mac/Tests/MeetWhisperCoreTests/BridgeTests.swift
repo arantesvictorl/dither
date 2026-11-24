@@ -305,7 +305,7 @@ final class BridgeHarness {
         let text = try String(contentsOfFile: path, encoding: .utf8)
         #expect(text.hasPrefix("# Daily do time\n"))
         #expect(text.contains("- **Participantes:** Ana, Bruno, Carla"))
-        #expect(text.contains("**Bruno** · 00:05\nPodemos."))
+        #expect(text.contains("**Bruno** (00:05)\nPodemos."))
         #expect(h.events.contains(.exported(path: path)))
     }
 

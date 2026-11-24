@@ -24,6 +24,7 @@ const filesToCopy = [
   "viewer.html",
   "options.html",
   "theme.css",
+  "skin.css",
   "dist",
   "icons",
   "fonts",

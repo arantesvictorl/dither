@@ -204,16 +204,14 @@ struct SessionRow: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.title).font(.round(13.5, .bold)).foregroundStyle(Theme.text).lineLimit(1)
-                Text(meta).font(.round(11.5, .medium)).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                HStack(spacing: 9) {
+                    Text(Format.dayAndTime(session.record.startDate))
+                    if let duration = Format.duration(session.record.audioDurationSec) { Text(duration) }
+                }
+                .font(.round(11.5, .medium)).foregroundStyle(Theme.textSecondary).lineLimit(1)
             }
             Spacer(minLength: 8)
             SessionBadge(session: session)
         }
-    }
-
-    private var meta: String {
-        var parts = [Format.dayAndTime(session.record.startDate)]
-        if let duration = Format.duration(session.record.audioDurationSec) { parts.append(duration) }
-        return parts.joined(separator: " · ")
     }
 }

@@ -1,44 +1,58 @@
 /* Meet Whisper — tokens de tema e tipografia compartilhados (popup, viewer,
    configurações) e espelhados no app para Mac (mac/Sources/MeetWhisper/Theme.swift).
 
-   A identidade é "Cobalto sobre papel": tinta (#0D1017), papel (#F3F4F6) e um
-   único azul chapado (#2447E0), sobre superfícies neutras de borda fina e raio
-   curto. Uma cor de destaque só; o resto é cinza.
+   O visual é o de um menu de jogo: fundo azul vivo com bolinhas, painéis creme
+   com contorno grosso e sombra dura (como adesivos), botões-pílula com um degrau
+   que afunda ao clicar, amarelo para o que está escolhido e letra arredondada.
+   Os tokens estão aqui; as formas (contorno, sombra, pílulas) estão em skin.css,
+   que cada página carrega DEPOIS do próprio <style>.
 
-   Fontes auto-hospedadas (subset latin, cobre acentos pt-BR) — nada de rede,
-   fiel ao caráter local-first da extensão. Inter: SIL OFL 1.1 (fonts/Inter-LICENSE.txt). */
+   Fontes auto-hospedadas (subset latin, cobre acentos pt-BR) — nada de rede.
+   Fredoka e Nunito: SIL OFL 1.1 (fonts/*-LICENSE.txt). */
 
-@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/ibm-plex-mono-400.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url('fonts/ibm-plex-mono-500.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: 'Inter'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/inter-400.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: 'Inter'; font-style: normal; font-weight: 500; font-display: swap; src: url('fonts/inter-500.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: 'Inter'; font-style: normal; font-weight: 600; font-display: swap; src: url('fonts/inter-600.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: 'Inter'; font-style: normal; font-weight: 700; font-display: swap; src: url('fonts/inter-700.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Fredoka'; font-style: normal; font-weight: 100 500; font-display: swap; src: url('fonts/fredoka-500.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Fredoka'; font-style: normal; font-weight: 600; font-display: swap; src: url('fonts/fredoka-600.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Fredoka'; font-style: normal; font-weight: 700 900; font-display: swap; src: url('fonts/fredoka-700.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Nunito'; font-style: normal; font-weight: 100 500; font-display: swap; src: url('fonts/nunito-500.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Nunito'; font-style: normal; font-weight: 600 700; font-display: swap; src: url('fonts/nunito-700.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Nunito'; font-style: normal; font-weight: 800 900; font-display: swap; src: url('fonts/nunito-800.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
 :root {
-  /* A marca não muda com o tema: cobalto com as barras em papel. */
-  --brand: #2447e0;
-  --brand-ink: #f3f4f6;
+  /* O que não muda com o tema: o amarelo e a tinta que vai sobre as cores cheias. */
+  --sun: #ffd43b;
+  --sun-ink: #141b4d;
+  --brand: #ffd43b;
+  --brand-ink: #141b4d;
+  --on-backdrop: #ffffff;
+  --fill-rec: #ff5a5f;
+  --fill-ok: #2fcb71;
+  --fill-warn: #ffa726;
 
   /* Escuro é o tema base; o claro entra pelo sistema ou pelo botão. */
   color-scheme: dark;
-  --bg: #0d1017;
-  --surface: #141922;
-  --surface-2: #1a202b;
-  --line: #272e3b;
-  --text: #f3f4f6;
-  --text-2: #a3adbb;
-  --text-3: #6f7a8a;
-  --accent: #7d99ff;
-  --accent-weak: rgba(125, 153, 255, 0.16);
-  --accent-ink: #0d1017;
-  --rec: #ff6b6b;
-  --ok: #4ade80;
-  --warn: #f0b35a;
+  --backdrop-a: #111747;
+  --backdrop-b: #1d1157;
+  --ink: #05071a;
+  --bg: #282e60;
+  --surface: #1c2148;
+  --surface-2: #1c2148;
+  --line: #05071a;
+  --line-soft: #30376e;
+  --text: #f4f5ff;
+  --text-2: #a9aedd;
+  --text-3: #7479ac;
+  --accent: #9db1ff;
+  --accent-weak: rgba(255, 212, 59, 0.22);
+  --accent-ink: #141b4d;
+  --rec: #ff7a7e;
+  --ok: #4fe39a;
+  --warn: #ffb45e;
 
-  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
-  --font-display: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Nunito', ui-rounded, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Fredoka', 'Nunito', ui-rounded, system-ui, sans-serif;
+  /* Não há mais letra monoespaçada: os rótulos e números usam a mesma família,
+     com algarismos de largura fixa onde eles precisam alinhar. */
+  --font-mono: 'Nunito', ui-rounded, system-ui, sans-serif;
 }
 
 /* Tokens do tema claro. Aplicados automaticamente quando o sistema pede claro
@@ -48,36 +62,44 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
     color-scheme: light;
-    --bg: #f3f4f6;
-    --surface: #ffffff;
-    --surface-2: #f9fafb;
-    --line: #e5e7eb;
-    --text: #0d1017;
-    --text-2: #4b5563;
-    --text-3: #6b7280;
+    --backdrop-a: #2f5bff;
+    --backdrop-b: #6a3df0;
+    --ink: #141b4d;
+    --bg: #f0edff;
+    --surface: #fffdf5;
+    --surface-2: #fffdf5;
+    --line: #141b4d;
+    --line-soft: #e4e0f5;
+    --text: #141b4d;
+    --text-2: #5a6199;
+    --text-3: #8a90bf;
     --accent: #2447e0;
-    --accent-weak: rgba(36, 71, 224, 0.09);
+    --accent-weak: rgba(255, 212, 59, 0.38);
     --accent-ink: #ffffff;
-    --rec: #dc2626;
-    --ok: #15803d;
-    --warn: #b45309;
+    --rec: #e8323c;
+    --ok: #128a48;
+    --warn: #c96a00;
   }
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f3f4f6;
-  --surface: #ffffff;
-  --surface-2: #f9fafb;
-  --line: #e5e7eb;
-  --text: #0d1017;
-  --text-2: #4b5563;
-  --text-3: #6b7280;
+  --backdrop-a: #2f5bff;
+  --backdrop-b: #6a3df0;
+  --ink: #141b4d;
+  --bg: #f0edff;
+  --surface: #fffdf5;
+  --surface-2: #fffdf5;
+  --line: #141b4d;
+  --line-soft: #e4e0f5;
+  --text: #141b4d;
+  --text-2: #5a6199;
+  --text-3: #8a90bf;
   --accent: #2447e0;
-  --accent-weak: rgba(36, 71, 224, 0.09);
+  --accent-weak: rgba(255, 212, 59, 0.38);
   --accent-ink: #ffffff;
-  --rec: #dc2626;
-  --ok: #15803d;
-  --warn: #b45309;
+  --rec: #e8323c;
+  --ok: #128a48;
+  --warn: #c96a00;
 }
 
 * { box-sizing: border-box; }
@@ -102,7 +124,8 @@
 /* Logo equalizer reutilizável (marca da extensão) */
 .eq-logo {
   display: inline-flex; align-items: center; justify-content: center; gap: 2px;
-  border-radius: 24%; background: var(--brand); flex-shrink: 0;
+  border-radius: 28%; background: var(--brand); flex-shrink: 0;
+  border: 2px solid var(--sun-ink);
 }
 .eq-logo span { border-radius: 2px; background: var(--brand-ink); }
 

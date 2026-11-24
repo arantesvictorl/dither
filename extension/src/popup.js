@@ -341,7 +341,7 @@ function renderEngine() {
   const leaves = settings ? sendsAudioOut(settings) : false;
 
   badge.classList.toggle("cloud", leaves);
-  badge.textContent = leaves ? "● API" : "● LOCAL";
+  badge.textContent = leaves ? "API" : "Local";
   badge.title = leaves
     ? usingApi
       ? "O áudio vai para a API de transcrição que você configurou."
@@ -535,8 +535,8 @@ function joinMeta(parts) {
 
 function statusBadge(s) {
   const map = {
-    [STATUS.DONE]: ["badge-done", "● Pronta"],
-    [STATUS.RECORDING]: ["badge-recording", "● Gravando"],
+    [STATUS.DONE]: ["badge-done", "Pronta"],
+    [STATUS.RECORDING]: ["badge-recording", "Gravando"],
     [STATUS.TRANSCRIBING]: ["badge-transcribing", "Transcrevendo"],
     [STATUS.STOPPED]: ["badge-stopped", "Sem transcrição"],
     [STATUS.FAILED]: ["badge-failed", "Falhou"],

@@ -50,7 +50,7 @@ struct OverviewView: View {
     private var extensionDetail: String {
         let names = model.clients.map(\.name).joined(separator: ", ")
         guard let seen = model.lastSeen, !model.extensionOnline else { return names }
-        return "\(names) · \(Format.ago(seen, now: Date()))"
+        return "\(names), visto \(Format.ago(seen, now: Date()))"
     }
 
     // MARK: Agora

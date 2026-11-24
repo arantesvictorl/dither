@@ -1,0 +1,144 @@
+/* A pele de jogo: as formas que os tokens de theme.css não dão conta sozinhos.
+   Carregada por cada página DEPOIS do próprio <style>, pra valer por cima.
+
+   Três receitas se repetem:
+     adesivo  — contorno de 2px em tinta + sombra dura logo abaixo;
+     pílula   — botão redondo com degrau, que afunda ao clicar;
+     etiqueta — pílula pequena de cor cheia, com texto em tinta. */
+
+body {
+  background:
+    radial-gradient(circle at 4px 4px, rgba(255, 255, 255, 0.075) 2.5px, transparent 3px) 0 0 / 26px 21px,
+    radial-gradient(circle at 4px 4px, rgba(255, 255, 255, 0.075) 2.5px, transparent 3px) 13px 10.5px / 26px 21px,
+    linear-gradient(135deg, var(--backdrop-a), var(--backdrop-b)) !important;
+  background-attachment: fixed !important;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Não há separadores entre os dados de uma linha: só espaço. */
+.sep { display: none !important; }
+
+/* === Adesivos === */
+.hero, .mic-option, .stat-card, .session, .companion, .app, .engine, .app-link, .card {
+  border: 2px solid var(--ink) !important;
+  box-shadow: 0 4px 0 var(--ink) !important;
+  border-radius: 18px !important;
+}
+.app { border-radius: 24px !important; box-shadow: 0 6px 0 var(--ink) !important; }
+.session, .stat-card, .companion { margin-bottom: 11px; }
+.engine:has(input:checked) { background: var(--accent-weak) !important; border-color: var(--ink) !important; }
+.engine:has(input:checked) .engine-radio { border-color: var(--ink) !important; background: var(--sun); }
+.engine:has(input:checked) .engine-radio::after { background: var(--sun-ink) !important; }
+.hero.recording { border-color: var(--ink) !important; }
+
+/* As divisórias internas são suaves; o contorno grosso é só do adesivo. */
+.section, .appbar, .toolbar, .speakers, .player, .rail, .footer { border-color: var(--line-soft) !important; }
+.rail-div, .scrub, .switch { background: var(--line-soft); }
+.footer, .player, .rail { background: var(--surface) !important; }
+
+/* === Pílulas === */
+button.primary, button.secondary, .ghost-btn, .appbar-actions button, .mic-device-row button, .theme-btn, .play,
+body > .card button {
+  font-family: var(--font-display) !important; font-weight: 600 !important;
+  color: var(--text) !important; background: var(--bg) !important;
+  border: 2px solid var(--ink) !important; border-radius: 999px !important;
+  box-shadow: 0 3px 0 var(--ink) !important;
+  transition: transform 0.08s, box-shadow 0.08s !important; filter: none !important;
+}
+button.primary, .play, .appbar-actions button#copy, body > .card button:not(.secondary) {
+  background: var(--sun) !important; color: var(--sun-ink) !important;
+}
+button.primary.stop { background: var(--fill-rec) !important; color: var(--sun-ink) !important; }
+button.primary:active:not(:disabled), button.secondary:active:not(:disabled), .ghost-btn:active,
+.appbar-actions button:active:not(:disabled), .mic-device-row button:active, .theme-btn:active, .play:active,
+body > .card button:active {
+  transform: translateY(3px); box-shadow: 0 0 0 var(--ink) !important;
+}
+button.primary:disabled, button.secondary:disabled, .appbar-actions button:disabled {
+  background: var(--bg) !important; color: var(--text-3) !important; opacity: 0.75; cursor: not-allowed;
+}
+.theme-btn { width: 32px; height: 32px; }
+.ghost-btn { padding: 0 14px; }
+
+/* === Campos === */
+input[type="text"], input[type="password"], input[type="number"], select, .search, .mic-device-row select {
+  border: 2px solid var(--ink) !important; border-radius: 14px !important;
+  background-color: var(--bg) !important; font-weight: 700;
+}
+input[type="text"]:focus, input[type="password"]:focus, input[type="number"]:focus, select:focus,
+.search:focus-within { box-shadow: 0 0 0 3px var(--sun); }
+.check input { accent-color: var(--accent); }
+
+/* === Etiquetas === */
+.badge, .badge-cloud, .engine-tag, .chip {
+  font-family: var(--font-display) !important; font-weight: 600 !important;
+  letter-spacing: 0.01em !important; font-size: 11px !important;
+  color: var(--sun-ink) !important; border: 1.5px solid var(--ink) !important;
+}
+.badge-done, .badge-cloud, .engine-tag.ok { background: var(--fill-ok) !important; }
+.badge-transcribing, .badge-stopped, .badge-cloud.cloud, .engine-tag.warn { background: var(--fill-warn) !important; }
+.badge-recording, .badge-failed { background: var(--fill-rec) !important; }
+.chip { background: var(--bg) !important; color: var(--text) !important; border-width: 2px !important; }
+.chip .swatch, .dist-legend-row .swatch { width: 10px; height: 10px; border-radius: 50%; }
+
+/* === Rótulos: sem caixa-alta espaçada de terminal, na letra do jogo === */
+.section-label, .speakers-label, .stat-label, .rail-label, .sessions-head .title, .companion-head, .brand-sub,
+.appbar-meta, .hint, .donut-center-top {
+  font-family: var(--font-display) !important; font-weight: 600 !important;
+  letter-spacing: 0.06em !important; font-size: 11px !important;
+}
+.section-label, .speakers-label, .stat-label, .rail-label, .companion-head { color: var(--accent) !important; }
+.brand-name, h1, .engine-name, .session-name, .timer, .donut-center-main, .stat-chunk .chunk-val {
+  font-family: var(--font-display) !important; font-weight: 700 !important; letter-spacing: 0 !important;
+}
+
+/* === O que fica direto sobre o fundo azul === */
+.brand-name, .sessions-head .title, .storage-info, .empty-state { color: var(--on-backdrop) !important; }
+.brand-sub, .clear-all { color: rgba(255, 255, 255, 0.72) !important; }
+.storage-bar { background: rgba(0, 0, 0, 0.25) !important; height: 8px !important; border-radius: 999px !important; }
+.storage-bar span { background: var(--sun) !important; border-radius: 999px !important; }
+.empty-state { font-family: var(--font-display) !important; font-weight: 600; font-size: 13px !important; }
+
+/* === Popup === */
+.status-line .dot, .companion-head .dot, .app-link .dot, .speaker-pill .dot {
+  width: 11px !important; height: 11px !important; border: 1.5px solid var(--ink); box-sizing: border-box;
+}
+.status-line #status-text { font-family: var(--font-display) !important; font-weight: 700 !important; font-size: 13px !important; letter-spacing: 0.03em !important; }
+.timer { font-size: 42px !important; }
+.eq span { background: var(--sun) !important; border: 1.5px solid var(--ink); width: 5px !important; border-radius: 4px !important; box-sizing: border-box; }
+.speaker-pill { border: 2px solid var(--ink) !important; font-weight: 700 !important; background: var(--bg) !important; color: var(--text) !important; }
+.speaker-pill.active { background: var(--sun) !important; color: var(--sun-ink) !important; }
+.speaker-pill.active .dot { background: var(--fill-rec) !important; }
+.mic-toggle-row input:checked + .switch { background: var(--fill-ok) !important; }
+.switch { border: 2px solid var(--ink); box-sizing: content-box; }
+.stat-bar { height: 8px !important; border-radius: 999px !important; border: 1.5px solid var(--ink); }
+.stat-bar span { background: var(--sun) !important; }
+.session-actions a { font-family: var(--font-display); font-weight: 600; }
+.agenda .when {
+  font-family: var(--font-display) !important; font-weight: 600 !important; font-size: 11px !important;
+  color: var(--sun-ink) !important; background: var(--sun); border: 1.5px solid var(--ink);
+  border-radius: 999px; padding: 1px 8px;
+}
+.agenda a { align-items: center !important; font-weight: 700; }
+.companion-head .where { font-family: var(--font-sans) !important; font-weight: 700 !important; }
+
+/* === Configurações e viewer === */
+.page > .app { background: var(--surface) !important; }
+.pair-code { font-family: var(--font-display) !important; color: var(--text) !important; }
+.notice { border: 2px solid var(--ink) !important; background: var(--fill-warn) !important; border-radius: 16px !important; }
+.notice .txt, .notice .txt strong, .notice .ic { color: var(--sun-ink) !important; }
+.seg .speaker { font-family: var(--font-display) !important; font-weight: 700 !important; font-size: 13px !important; }
+.seg { border-left-width: 4px !important; border-radius: 14px !important; }
+.seg .text mark { background: var(--sun) !important; color: var(--sun-ink) !important; }
+.scrub { height: 8px !important; border-radius: 999px !important; border: 1.5px solid var(--ink); }
+.scrub .fill, .scrub .knob { background: var(--sun) !important; }
+.scrub .knob { width: 16px !important; height: 16px !important; border: 2px solid var(--ink); box-shadow: none !important; }
+.summary { font-weight: 700; }
+
+/* Ajustes de encaixe */
+.engines { margin-bottom: 16px; }
+.session-foot { flex-wrap: wrap; row-gap: 8px; }
+.session-actions { gap: 11px !important; flex-wrap: wrap; }
+.session-actions a { font-size: 12px !important; }
+.badge { text-transform: none !important; }

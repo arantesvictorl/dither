@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.removeAllItems()
         menu.addItem(disabled(statusLine))
         if let next = model.upcoming.first {
-            let title = "\(Format.day(next.startDate)) \(Format.time(next.startDate)) · \(next.title)"
+            let title = "\(next.title), \(Format.day(next.startDate).lowercased()) às \(Format.time(next.startDate))"
             menu.addItem(disabled(title.count > 60 ? String(title.prefix(60)) + "…" : title))
             if let link = next.meetUrl, let url = URL(string: link) {
                 menu.addItem(item("Abrir a próxima reunião no Meet") { NSWorkspace.shared.open(url) })
