@@ -4,9 +4,8 @@ import SwiftUI
 
 /// Um estado de exemplo completo, com nomes inventados.
 struct DemoData {
-    var sessions: [(SessionRecord, Transcript?, String?, String?, [String]?)]
+    var sessions: [(SessionRecord, Transcript?)]
     var settings: AppSettings
-    var calendar: CalendarSnapshot
     var clients: [PairedClient]
     var live: LiveStatus
     var pendingPairs: [PairRequest]
@@ -44,10 +43,6 @@ enum Demo {
         settings.saveEnabled = true
         settings.folderPath = NSHomeDirectory() + "/Documents/Reuniões"
 
-        func event(_ id: String, _ title: String, inHours: Double, minutes: Double, code: String?, _ people: [String]) -> CalendarEvent {
-            CalendarEvent(id: id, title: title, start: ms + inHours * hour, end: ms + inHours * hour + minutes * 60_000, meetingCode: code, attendees: people)
-        }
-
         var live = LiveStatus(recording: true)
         live.browser = "chrome"
         live.extensionVersion = "0.4.0"
@@ -59,23 +54,13 @@ enum Demo {
 
         return DemoData(
             sessions: [
-                (record("demo-live", "Revisão de roadmap", hoursAgo: 0.21, status: "recording", minutes: 0, code: "qwe-rtyu-iop"), nil, "e1", "Revisão de roadmap", nil),
-                (record("demo-1", "Planejamento semanal", hoursAgo: 3, status: "done", minutes: 42, code: "abc-defg-hij"), talk, "e0", "Planejamento semanal", ["Daniel Prado"]),
-                (record("demo-2", nil, hoursAgo: 26, status: "done", minutes: 28, code: "xyz-uvwx-rst"), talk, nil, "1:1 Ana e Bruno", nil),
-                (record("demo-3", "Entrevista com cliente", hoursAgo: 50, status: "transcribing", minutes: 55, code: "jkl-mnop-qrs"), nil, nil, nil, nil),
-                (record("demo-4", "Retrospectiva", hoursAgo: 74, status: "done", minutes: 61, code: "tuv-wxyz-abc"), talk, nil, nil, nil),
+                (record("demo-live", "Revisão de roadmap", hoursAgo: 0.21, status: "recording", minutes: 0, code: "qwe-rtyu-iop"), nil),
+                (record("demo-1", "Planejamento semanal", hoursAgo: 3, status: "done", minutes: 42, code: "abc-defg-hij"), talk),
+                (record("demo-2", "1:1 Ana e Bruno", hoursAgo: 26, status: "done", minutes: 28, code: "xyz-uvwx-rst"), talk),
+                (record("demo-3", "Entrevista com cliente", hoursAgo: 50, status: "transcribing", minutes: 55, code: "jkl-mnop-qrs"), nil),
+                (record("demo-4", "Retrospectiva", hoursAgo: 74, status: "done", minutes: 61, code: "tuv-wxyz-abc"), talk),
             ],
             settings: settings,
-            calendar: CalendarSnapshot(
-                connected: true, account: "voce@exemplo.com", syncedAt: now.addingTimeInterval(-180),
-                events: [
-                    event("e0", "Planejamento semanal", inHours: -3, minutes: 45, code: "abc-defg-hij", ["Bruno Tavares", "Carla Nogueira", "Daniel Prado"]),
-                    event("e1", "Revisão de roadmap", inHours: -0.2, minutes: 60, code: "qwe-rtyu-iop", ["Carla Nogueira", "Eduardo Lima"]),
-                    event("e2", "Daily do time", inHours: 2, minutes: 15, code: "dai-lydo-tim", ["Bruno Tavares", "Carla Nogueira", "Daniel Prado", "Eduardo Lima", "Fernanda Luz"]),
-                    event("e3", "Almoço com fornecedor", inHours: 4, minutes: 60, code: nil, []),
-                    event("e4", "Entrevista: pessoa candidata", inHours: 25, minutes: 45, code: "ent-revi-sta", ["Ana Ribeiro"]),
-                    event("e5", "Demo para o cliente", inHours: 28, minutes: 30, code: "dem-ocli-ent", ["Bruno Tavares", "Giovana Reis"]),
-                ]),
             clients: [PairedClient(id: "c1", name: "Chrome", token: "demo", pairedAt: now.addingTimeInterval(-9 * 86_400), lastSeenAt: now)],
             live: live,
             pendingPairs: pairing
@@ -92,7 +77,6 @@ enum Demo {
         let shots: [(String, AppSection, Bool, NSAppearance.Name)] = [
             ("visao-geral", .overview, true, .aqua),
             ("reunioes", .meetings, false, .aqua),
-            ("agenda", .agenda, false, .aqua),
             ("ajustes", .settings, false, .aqua),
             ("visao-geral-escuro", .overview, false, .darkAqua),
             ("reunioes-escuro", .meetings, false, .darkAqua),

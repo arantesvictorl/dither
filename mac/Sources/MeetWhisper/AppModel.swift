@@ -17,9 +17,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var live: LiveStatus?
     @Published private(set) var lastSeen: Date?
     @Published private(set) var serverState = BridgeServer.State.stopped
-    @Published private(set) var calendar = CalendarSnapshot()
-    @Published private(set) var calendarBusy = false
-    @Published var calendarError: String?
     /// Um aviso que a tela mostra até ser dispensado (arquivo que não gravou, por exemplo).
     @Published var notice: String?
 
@@ -27,15 +24,6 @@ final class AppModel: ObservableObject {
     let pairing: PairingManager
     private(set) var bridge: BridgeAPI!
     private var server: BridgeServer!
-    private let google = GoogleCalendarService(credential: AppModel.bundledCredential)
-
-    /// A credencial que scripts/build-app.sh pôs dentro do .app (google-oauth.json).
-    private static var bundledCredential: GoogleCredential? {
-        guard let url = Bundle.main.url(forResource: "google-oauth", withExtension: "json"),
-            let data = try? Data(contentsOf: url)
-        else { return nil }
-        return GoogleCredential.parse(data)
-    }
     private let settingsFile: JSONFile<AppSettings>
     private let clientsFile: JSONFile<[PairedClient]>
     private var timers: [Timer] = []
@@ -64,16 +52,11 @@ final class AppModel: ObservableObject {
         sessions = library.sessions
         clients = pairing.clients
         lastSeen = pairing.clients.compactMap(\.lastSeenAt).max()
-        calendar = CalendarSnapshot(connected: google.isConnected, account: google.account)
 
         bridge = BridgeAPI(
             pairing: pairing, library: library, version: AppModel.version,
-            settings: { [weak self] in MainActor.assumeIsolated { self?.settings ?? AppSettings() } },
-            calendar: { [weak self] in MainActor.assumeIsolated { self?.calendar ?? CalendarSnapshot() } })
+            settings: { [weak self] in MainActor.assumeIsolated { self?.settings ?? AppSettings() } })
         bridge.onEvent = { [weak self] event in MainActor.assumeIsolated { self?.handle(event) } }
-        bridge.onOAuthCallback = { [weak self] code, state, error in
-            MainActor.assumeIsolated { self?.oauthCallback(code: code, state: state, error: error) ?? false }
-        }
         server = BridgeServer(
             handler: { [weak self] request in
                 MainActor.assumeIsolated { self?.serve(request) ?? HTTPResponse.error(500, "o app está encerrando") }
@@ -90,11 +73,6 @@ final class AppModel: ObservableObject {
             Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
             })
-        timers.append(
-            Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refreshCalendar() }
-            })
-        refreshCalendar()
     }
 
     // MARK: Servidor
@@ -246,85 +224,6 @@ final class AppModel: ObservableObject {
         sessions = library.sessions
     }
 
-    func session(forEvent event: CalendarEvent) -> StoredSession? {
-        sessions.first { $0.calendarEventID == event.id }
-    }
-
-    // MARK: Agenda
-
-    var googleConnected: Bool { google.isConnected }
-
-    func connectGoogle() {
-        calendarError = nil
-        do {
-            try google.beginAuthorization(port: settings.port)
-        } catch {
-            calendarError = error.localizedDescription
-        }
-    }
-
-    func disconnectGoogle() {
-        google.disconnect()
-        calendar = CalendarSnapshot()
-        calendarError = nil
-    }
-
-    private func oauthCallback(code: String?, state: String?, error: String?) -> Bool {
-        guard google.expects(state: state) else { return false }
-        guard let code else {
-            google.cancelAuthorization()
-            calendarError = error == "access_denied" ? "O acesso foi negado na tela do Google." : "O Google não autorizou (\(error ?? "sem detalhe"))."
-            return true
-        }
-        calendarBusy = true
-        Task {
-            do {
-                try await google.finishAuthorization(code: code)
-                calendar = CalendarSnapshot(connected: true, account: google.account)
-                calendarBusy = false
-                refreshCalendar()
-            } catch {
-                calendarBusy = false
-                calendarError = error.localizedDescription
-            }
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        return true
-    }
-
-    func refreshCalendar() {
-        guard google.isConnected, !calendarBusy else { return }
-        calendarBusy = true
-        Task {
-            do {
-                let events = try await google.fetchEvents()
-                // Desconectou enquanto a busca estava no ar: o resultado não vale.
-                guard google.isConnected else {
-                    calendar = CalendarSnapshot()
-                    calendarBusy = false
-                    return
-                }
-                calendar = CalendarSnapshot(connected: true, account: google.account, syncedAt: Date(), events: events)
-                calendarError = nil
-                // A agenda dá nome às reuniões: as que mudaram de nome e já têm
-                // arquivo são regravadas com o título e os participantes novos.
-                for id in bridge.relinkCalendar() where library.session(id)?.transcriptPath != nil {
-                    bridge.reexport(id)
-                }
-                sessions = library.sessions
-            } catch {
-                calendarError = error.localizedDescription
-                if !google.isConnected { calendar = CalendarSnapshot() }
-            }
-            calendarBusy = false
-        }
-    }
-
-    /// As próximas reuniões com link do Meet.
-    var upcoming: [CalendarEvent] {
-        let now = Date()
-        return calendar.events.filter { $0.meetingCode != nil && $0.endDate > now }.sorted { $0.start < $1.start }
-    }
 }
 
 // MARK: Dados de exemplo
@@ -332,18 +231,12 @@ final class AppModel: ObservableObject {
 extension AppModel {
     /// Põe o app num estado de exemplo: usado só para fotografar as telas.
     func loadDemo(_ demo: DemoData) {
-        for (record, transcript, eventID, eventTitle, attendees) in demo.sessions {
+        for (record, transcript) in demo.sessions {
             library.upsert(record)
             if let transcript { try? library.saveTranscript(transcript, for: record.id) }
-            library.update(record.id) {
-                $0.calendarEventID = eventID
-                $0.calendarTitle = eventTitle
-                $0.attendees = attendees
-            }
         }
         sessions = library.sessions
         settings = demo.settings
-        calendar = demo.calendar
         clients = demo.clients
         lastSeen = Date()
         live = demo.live

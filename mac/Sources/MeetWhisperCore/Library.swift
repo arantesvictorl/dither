@@ -1,12 +1,9 @@
 import Foundation
 
-/// Uma reunião como o app a guarda: o registro que veio da extensão, mais o que o
-/// app acrescentou (o evento da agenda e onde os arquivos foram gravados).
+/// Uma reunião como o app a guarda: o registro que veio da extensão, mais onde o
+/// app gravou os arquivos dela.
 public struct StoredSession: Codable, Equatable, Identifiable, Sendable {
     public var record: SessionRecord
-    public var calendarEventID: String?
-    public var calendarTitle: String?
-    public var attendees: [String]?
     public var transcriptPath: String?
     public var audioPath: String?
     public var hasTranscript: Bool?
@@ -14,10 +11,8 @@ public struct StoredSession: Codable, Equatable, Identifiable, Sendable {
 
     public var id: String { record.id }
 
-    /// O nome que a reunião leva na tela e no arquivo: o da agenda, senão o do
-    /// Meet, senão o código.
+    /// O nome que a reunião leva na tela e no arquivo: o do Meet, senão o código.
     public var title: String {
-        if let calendarTitle, !calendarTitle.isEmpty { return calendarTitle }
         if let name = record.meetName, !name.isEmpty { return name }
         if let code = record.meetingCode, !code.isEmpty { return "Reunião \(code)" }
         return "Reunião"
@@ -88,7 +83,7 @@ public final class Library {
         return session(record.id)!
     }
 
-    /// Altera o que o app sabe da reunião (agenda, caminhos dos arquivos).
+    /// Altera o que o app sabe da reunião (os caminhos dos arquivos).
     public func update(_ id: String, _ change: (inout StoredSession) -> Void) {
         guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
         change(&sessions[index])

@@ -11,16 +11,6 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/MeetWhisper "$APP/Contents/MacOS/MeetWhisper"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
-# A credencial do Google (ver README, "Google Agenda"). O arquivo não vai para o
-# git; sem ele o app é montado do mesmo jeito, só sem o botão da agenda funcionar.
-CREDENTIAL="${MEETWHISPER_GOOGLE_OAUTH:-Resources/google-oauth.json}"
-if [[ -f "$CREDENTIAL" ]]; then
-  cp "$CREDENTIAL" "$APP/Contents/Resources/google-oauth.json"
-  echo "Credencial do Google embutida."
-else
-  echo "Aviso: sem $CREDENTIAL, o app sai sem a conexão com o Google Agenda."
-fi
-
 # O ícone vem de Resources/AppIcon.png (gerado por `npm run icons` na extensão,
 # do mesmo desenho dos ícones dela) e é empacotado nos tamanhos que o macOS pede.
 ICONSET="build/MeetWhisper.iconset"

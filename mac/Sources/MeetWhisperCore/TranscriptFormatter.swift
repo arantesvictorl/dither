@@ -22,13 +22,9 @@ public enum TranscriptFormatter {
         return formatter.string(from: date)
     }
 
-    /// Quem esteve na reunião: primeiro quem falou, depois os convidados da agenda
-    /// que não apareceram na transcrição.
+    /// Quem falou na reunião, na ordem em que apareceu.
     public static func participants(_ session: StoredSession, _ transcript: Transcript) -> [String] {
-        var names = transcript.speakers
-        var seen = Set(names.map { $0.lowercased() })
-        for name in session.attendees ?? [] where seen.insert(name.lowercased()).inserted { names.append(name) }
-        return names
+        transcript.speakers
     }
 
     public static func render(_ session: StoredSession, _ transcript: Transcript, format: TranscriptFormat, timeZone: TimeZone = .current) -> String {

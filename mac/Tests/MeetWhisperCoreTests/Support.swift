@@ -40,7 +40,3 @@ let sampleTranscript = Transcript(
         TranscriptSegment(start: 5, end: 6, text: "Podemos.", speakers: ["Bruno"]),
         TranscriptSegment(start: 3700, end: 3702, text: "Até mais.", speakers: []),
     ])
-
-func event(_ id: String, _ title: String, startMs: Double, minutes: Double = 30, code: String? = "abc-defg-hij", attendees: [String] = []) -> CalendarEvent {
-    CalendarEvent(id: id, title: title, start: startMs, end: startMs + minutes * 60_000, meetingCode: code, attendees: attendees)
-}

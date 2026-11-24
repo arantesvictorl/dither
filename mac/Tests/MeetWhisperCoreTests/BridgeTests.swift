@@ -11,7 +11,6 @@ final class BridgeHarness {
     let library: Library
     let bridge: BridgeAPI
     var settings = AppSettings()
-    var calendar = CalendarSnapshot()
     var events: [BridgeEvent] = []
     var now = Date(timeIntervalSince1970: meetingStartMs / 1000)
     var token = ""
@@ -28,8 +27,7 @@ final class BridgeHarness {
         bridge = BridgeAPI(
             pairing: pairing, library: library, version: "0.1.0", home: "/Users/ana", timeZone: saoPaulo,
             now: { box.owner?.now ?? Date() },
-            settings: { box.owner?.settings ?? AppSettings() },
-            calendar: { box.owner?.calendar ?? CalendarSnapshot() })
+            settings: { box.owner?.settings ?? AppSettings() })
         box.owner = self
         bridge.onEvent = { [weak self] in self?.events.append($0) }
         if paired, let request = pairing.request(client: "Chrome"), let client = pairing.approve(request.id) {
@@ -194,33 +192,18 @@ final class BridgeHarness {
 }
 
 @Suite struct BridgeStateTests {
-    @Test func stateTellsTheExtensionWhatTheAppSavesAndTheAgenda() throws {
+    @Test func stateTellsTheExtensionWhatTheAppSaves() throws {
         let h = BridgeHarness()
         h.settings.saveEnabled = true
         h.settings.folderPath = "/Users/ana/Documents/Reuniões"
         h.settings.saveAudio = false
-        h.calendar = CalendarSnapshot(
-            connected: true, account: "ana@exemplo.com", syncedAt: h.now,
-            events: [
-                event("e1", "Daily", startMs: meetingStartMs + 600_000, attendees: ["Bruno"]),
-                event("e2", "Almoço", startMs: meetingStartMs + 900_000, code: nil),
-                event("e0", "Antiga", startMs: meetingStartMs - 86_400_000),
-            ])
         let state = try #require(h.send("GET", "/v1/state").jsonObject)
         let save = try #require(state["save"] as? [String: Any])
         #expect(save["enabled"] as? Bool == true)
         #expect(save["folder"] as? String == "~/Documents/Reuniões")
         #expect(save["audio"] as? Bool == false)
         #expect(save["format"] as? String == "md")
-
-        let calendar = try #require(state["calendar"] as? [String: Any])
-        #expect(calendar["connected"] as? Bool == true)
-        #expect(calendar["account"] as? String == "ana@exemplo.com")
-        let events = try #require(calendar["events"] as? [[String: Any]])
-        #expect(events.count == 1)
-        #expect(events[0]["title"] as? String == "Daily")
-        #expect(events[0]["meetUrl"] as? String == "https://meet.google.com/abc-defg-hij")
-        #expect(events[0]["start"] as? Double == meetingStartMs + 600_000)
+        #expect(state["calendar"] == nil)
     }
 
     @Test func savingIsOffUntilAFolderIsChosen() throws {
@@ -260,15 +243,12 @@ final class BridgeHarness {
 }
 
 @Suite struct BridgeSessionTests {
-    @Test func sessionIsStoredAndLinkedToItsCalendarEvent() {
+    @Test func sessionIsStored() {
         let h = BridgeHarness()
-        h.calendar.events = [event("e1", "Daily do time", startMs: meetingStartMs, attendees: ["Bruno", "Carla"])]
         #expect(h.send("PUT", "/v1/sessions/s1", body: h.json(h.recordJSON(status: "recording"))).status == 200)
         let stored = h.library.session("s1")
         #expect(stored?.record.status == "recording")
-        #expect(stored?.calendarEventID == "e1")
-        #expect(stored?.title == "Daily do time")
-        #expect(stored?.attendees == ["Bruno", "Carla"])
+        #expect(stored?.title == "Planejamento")
         #expect(h.events.contains(.sessionsChanged))
     }
 
@@ -295,16 +275,15 @@ final class BridgeHarness {
     @Test func transcriptIsWrittenToTheChosenFolder() throws {
         let h = BridgeHarness()
         h.saveToFolder()
-        h.calendar.events = [event("e1", "Daily do time", startMs: meetingStartMs, attendees: ["Carla"])]
         let body = h.json(["session": h.recordJSON(), "transcript": h.transcriptJSON])
         let response = h.send("PUT", "/v1/sessions/s1/transcript", body: body)
         let path = try #require(response.jsonObject?["path"] as? String)
 
-        #expect(h.files() == ["2026-11-24 14h30 Daily do time.md"])
+        #expect(h.files() == ["2026-11-24 14h30 Planejamento.md"])
         #expect(h.library.session("s1")?.transcriptPath == path)
         let text = try String(contentsOfFile: path, encoding: .utf8)
-        #expect(text.hasPrefix("# Daily do time\n"))
-        #expect(text.contains("- **Participantes:** Ana, Bruno, Carla"))
+        #expect(text.hasPrefix("# Planejamento\n"))
+        #expect(text.contains("- **Participantes:** Ana, Bruno"))
         #expect(text.contains("**Bruno** (00:05)\nPodemos."))
         #expect(h.events.contains(.exported(path: path)))
     }
@@ -395,21 +374,15 @@ final class BridgeHarness {
         #expect(h.events.contains { if case .exportFailed = $0 { return true } else { return false } })
     }
 
-    @Test func connectingTheCalendarLaterRenamesAndReexports() throws {
+    @Test func changingTheFormatReexportsNextToTheOldFile() throws {
         let h = BridgeHarness()
         h.saveToFolder()
         _ = h.send("PUT", "/v1/sessions/s1/transcript", body: h.json(["session": h.recordJSON(), "transcript": h.transcriptJSON]))
-        #expect(h.bridge.relinkCalendar().isEmpty)
-
-        h.calendar.events = [event("e1", "Daily do time", startMs: meetingStartMs, attendees: ["Carla"])]
-        #expect(h.bridge.relinkCalendar() == ["s1"])
-        #expect(h.bridge.relinkCalendar().isEmpty)
-        #expect(h.library.session("s1")?.title == "Daily do time")
-
+        h.settings.format = .text
         let path = try #require(h.bridge.reexport("s1"))
-        // O arquivo é o mesmo de antes (não vira dois), com o conteúdo novo.
-        #expect(h.files().count == 1)
-        #expect(try String(contentsOfFile: path, encoding: .utf8).hasPrefix("# Daily do time\n"))
+        #expect(path.hasSuffix("2026-11-24 14h30 Planejamento.txt"))
+        #expect(h.files().count == 2)
+        #expect(h.library.session("s1")?.transcriptPath == path)
     }
 
     @Test func reexportNeedsATranscriptAndAFolder() {
@@ -419,26 +392,5 @@ final class BridgeHarness {
         h.saveToFolder()
         #expect(h.bridge.reexport("s1") == nil)
         #expect(h.bridge.reexport("nao-existe") == nil)
-    }
-}
-
-@Suite struct BridgeOAuthTests {
-    @Test func googleCallbackIsHandedToTheAppWithoutAToken() {
-        let h = BridgeHarness()
-        var received: [String?] = []
-        h.bridge.onOAuthCallback = { code, state, error in
-            received = [code, state, error]
-            return state == "esperado"
-        }
-        let ok = h.send("GET", "/oauth/google/callback", auth: false, origin: nil, query: ["code": "4/0A", "state": "esperado"])
-        #expect(ok.status == 200)
-        #expect(received == ["4/0A", "esperado", nil])
-        #expect(String(decoding: ok.body, as: UTF8.self).contains("Agenda conectada"))
-
-        let wrongState = h.send("GET", "/oauth/google/callback", auth: false, origin: nil, query: ["code": "x", "state": "outro"])
-        #expect(wrongState.status == 400)
-        let denied = h.send("GET", "/oauth/google/callback", auth: false, origin: nil, query: ["error": "access_denied", "state": "esperado"])
-        #expect(denied.status == 400)
-        #expect(String(decoding: denied.body, as: UTF8.self).contains("Não deu para conectar"))
     }
 }

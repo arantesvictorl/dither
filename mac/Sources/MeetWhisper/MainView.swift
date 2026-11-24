@@ -2,7 +2,7 @@ import MeetWhisperCore
 import SwiftUI
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case overview, meetings, agenda, settings
+    case overview, meetings, settings
 
     var id: String { rawValue }
 
@@ -10,7 +10,6 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return "Visão geral"
         case .meetings: return "Reuniões"
-        case .agenda: return "Agenda"
         case .settings: return "Ajustes"
         }
     }
@@ -19,7 +18,6 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return "square.grid.2x2.fill"
         case .meetings: return "text.bubble.fill"
-        case .agenda: return "calendar"
         case .settings: return "gearshape.fill"
         }
     }
@@ -66,11 +64,6 @@ struct MainView: View {
             } go: { section = $0 }
         case .meetings:
             MeetingsView(model: model, selection: $selectedSession)
-        case .agenda:
-            AgendaView(model: model) { session in
-                selectedSession = session.id
-                section = .meetings
-            }
         case .settings:
             SettingsView(model: model)
         }

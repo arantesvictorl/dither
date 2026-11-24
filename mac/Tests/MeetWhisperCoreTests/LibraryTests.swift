@@ -10,11 +10,11 @@ import Testing
         library.upsert(record("antiga", startedAt: meetingStartMs - 86_400_000))
         library.upsert(record("nova"))
         try library.saveTranscript(sampleTranscript, for: "nova")
-        library.update("nova") { $0.calendarTitle = "Daily" }
+        library.update("nova") { $0.transcriptPath = "/tmp/nova.md" }
 
         let reopened = Library(directory: scratch.folder("lib"))
         #expect(reopened.sessions.map(\.id) == ["nova", "antiga"])
-        #expect(reopened.session("nova")?.title == "Daily")
+        #expect(reopened.session("nova")?.transcriptPath == "/tmp/nova.md")
         #expect(reopened.session("nova")?.hasTranscript == true)
         #expect(reopened.transcript(for: "nova") == sampleTranscript)
         #expect(reopened.transcript(for: "antiga") == nil)
@@ -31,12 +31,9 @@ import Testing
         #expect(library.session("s1")?.transcriptPath == "/tmp/x.md")
     }
 
-    @Test func titleFallsBackFromCalendarToMeetToCode() {
+    @Test func titleFallsBackFromMeetToCode() {
         var session = StoredSession(record: record(), updatedAt: Date())
         #expect(session.title == "Planejamento")
-        session.calendarTitle = "Daily do time"
-        #expect(session.title == "Daily do time")
-        session.calendarTitle = nil
         session.record.meetName = nil
         #expect(session.title == "Reunião abc-defg-hij")
         session.record.meetingCode = nil
@@ -104,8 +101,7 @@ import Testing
 @Suite struct TranscriptFormatterTests {
     private var session: StoredSession {
         var session = StoredSession(record: record(), updatedAt: Date())
-        session.calendarTitle = "Planejamento semanal"
-        session.attendees = ["bruno", "Carla"]
+        session.record.meetName = "Planejamento semanal"
         return session
     }
 
@@ -124,7 +120,7 @@ import Testing
             - **Data:** 24/11/2026 14:30
             - **Duração:** 42 min
             - **Reunião:** https://meet.google.com/abc-defg-hij
-            - **Participantes:** Ana, Bruno, Carla
+            - **Participantes:** Ana, Bruno
             - **Transcrito por:** whisper-large-v3-turbo (local)
 
             ## Transcrição

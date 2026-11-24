@@ -14,12 +14,9 @@ struct OverviewView: View {
                 }
                 ForEach(model.pendingPairs) { request in PairRequestCard(model: model, request: request) }
 
+                liveCard
                 HStack(alignment: .top, spacing: 16) {
                     extensionCard
-                    liveCard
-                }
-                HStack(alignment: .top, spacing: 16) {
-                    nextMeetingCard
                     filesCard
                 }
                 if !model.sessions.isEmpty { recentCard }
@@ -89,10 +86,7 @@ struct OverviewView: View {
     }
 
     private func liveTitle(_ live: LiveStatus) -> String {
-        if let event = CalendarMatcher.match(code: live.meetingCode, startedAt: Date(), events: model.calendar.events) {
-            return event.title
-        }
-        return live.meetingName ?? live.meetingCode ?? "Reunião"
+        live.meetingName ?? live.meetingCode ?? "Reunião"
     }
 
     private func progressLabel(_ progress: ModelProgress) -> String? {
@@ -101,26 +95,6 @@ struct OverviewView: View {
         case "diarize": return "Separando as vozes"
         case "download", "progress", "initiate": return "Baixando o modelo"
         default: return nil
-        }
-    }
-
-    // MARK: Próxima reunião
-
-    private var nextMeetingCard: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 9) {
-                Eyebrow("Próxima reunião")
-                if !model.calendar.connected {
-                    Button("Conectar a agenda") { go(.agenda) }.buttonStyle(QuietButtonStyle())
-                } else if let next = model.upcoming.first {
-                    Text(next.title).font(.round(16, .heavy)).foregroundStyle(Theme.text).lineLimit(1)
-                    Caption("\(Format.day(next.startDate)) às \(Format.time(next.startDate))")
-                    MeetButton(link: next.meetUrl)
-                } else {
-                    Caption("Nada nos próximos dias")
-                }
-            }
-            .frame(minHeight: 96, alignment: .topLeading)
         }
     }
 
@@ -141,7 +115,7 @@ struct OverviewView: View {
                     Button("Escolher pasta…") { model.chooseFolder() }.buttonStyle(PrimaryButtonStyle())
                 }
             }
-            .frame(minHeight: 96, alignment: .topLeading)
+            .frame(minHeight: 74, alignment: .topLeading)
         }
     }
 

@@ -29,17 +29,12 @@ public final class BridgeAPI {
     private let timeZone: TimeZone
     private let now: () -> Date
     private let settings: () -> AppSettings
-    private let calendar: () -> CalendarSnapshot
 
     public var onEvent: (BridgeEvent) -> Void = { _ in }
-    /// O Google redirecionou o navegador de volta com o resultado do consentimento.
-    /// Devolve se o pedido era esperado (o `state` confere).
-    public var onOAuthCallback: (_ code: String?, _ state: String?, _ error: String?) -> Bool = { _, _, _ in false }
-
     public init(
         pairing: PairingManager, library: Library, version: String, home: String = NSHomeDirectory(),
         timeZone: TimeZone = .autoupdatingCurrent, now: @escaping () -> Date = Date.init,
-        settings: @escaping () -> AppSettings, calendar: @escaping () -> CalendarSnapshot
+        settings: @escaping () -> AppSettings
     ) {
         self.pairing = pairing
         self.library = library
@@ -48,7 +43,6 @@ public final class BridgeAPI {
         self.timeZone = timeZone
         self.now = now
         self.settings = settings
-        self.calendar = calendar
     }
 
     // MARK: Entrada
@@ -83,7 +77,6 @@ public final class BridgeAPI {
 
         let parts = request.path.split(separator: "/").map(String.init)
 
-        if request.path == GoogleOAuth.callbackPath, request.method == "GET" { return oauthCallback(request) }
         guard parts.first == "v1" else { return .error(404, "não existe") }
 
         switch (request.method, parts.count) {
@@ -159,21 +152,9 @@ public final class BridgeAPI {
 
     // MARK: Estado
 
-    /// O que a extensão precisa saber do app: o que ele salva e a agenda.
+    /// O que a extensão precisa saber do app: o que ele salva.
     public func state() -> [String: Any] {
         let current = settings()
-        let snapshot = calendar()
-        let events = CalendarMatcher.upcoming(snapshot.events, now: now()).map { event -> [String: Any] in
-            var item: [String: Any] = [
-                "id": event.id, "title": event.title, "start": event.start, "end": event.end, "attendees": event.attendees,
-            ]
-            if let code = event.meetingCode { item["meetingCode"] = code }
-            if let url = event.meetUrl { item["meetUrl"] = url }
-            return item
-        }
-        var calendarState: [String: Any] = ["connected": snapshot.connected, "events": events]
-        if let account = snapshot.account { calendarState["account"] = account }
-        if let syncedAt = snapshot.syncedAt { calendarState["syncedAt"] = syncedAt.timeIntervalSince1970 * 1000 }
         return [
             "app": BridgeAPI.appName,
             "version": version,
@@ -185,7 +166,6 @@ public final class BridgeAPI {
                 "audio": current.saveAudio,
                 "format": current.format.rawValue,
             ] as [String: Any],
-            "calendar": calendarState,
         ]
     }
 
@@ -205,18 +185,8 @@ public final class BridgeAPI {
         return record
     }
 
-    /// Guarda o registro e o liga ao evento da agenda, se houver um.
     private func store(_ record: SessionRecord) -> StoredSession {
         library.upsert(record)
-        let code = record.meetingCode ?? MeetingCode.from(record.meetUrl)
-        if let event = CalendarMatcher.match(code: code, startedAt: record.startDate, events: calendar().events) {
-            library.update(record.id) { session in
-                session.calendarEventID = event.id
-                session.calendarTitle = event.title
-                session.attendees = event.attendees
-            }
-        }
-        return library.session(record.id)!
     }
 
     private func putSession(_ id: String, _ request: HTTPRequest) -> HTTPResponse {
@@ -290,8 +260,8 @@ public final class BridgeAPI {
         }
     }
 
-    /// Regrava o arquivo de uma reunião que já tem transcrição — depois de o
-    /// usuário escolher a pasta, trocar o formato ou conectar a agenda.
+    /// Regrava o arquivo de uma reunião que já tem transcrição, depois de o
+    /// usuário escolher a pasta ou trocar o formato.
     @discardableResult
     public func reexport(_ id: String) -> String? {
         let current = settings()
@@ -303,50 +273,5 @@ public final class BridgeAPI {
         else { return nil }
         library.update(id) { $0.transcriptPath = path }
         return path
-    }
-
-    /// A agenda mudou: refaz a ligação entre reuniões e eventos. Devolve as
-    /// reuniões que ganharam (ou trocaram de) evento.
-    @discardableResult
-    public func relinkCalendar() -> [String] {
-        let events = calendar().events
-        var changed: [String] = []
-        for session in library.sessions {
-            let code = session.record.meetingCode ?? MeetingCode.from(session.record.meetUrl)
-            guard let event = CalendarMatcher.match(code: code, startedAt: session.record.startDate, events: events),
-                event.id != session.calendarEventID || event.title != session.calendarTitle
-            else { continue }
-            library.update(session.id) { stored in
-                stored.calendarEventID = event.id
-                stored.calendarTitle = event.title
-                stored.attendees = event.attendees
-            }
-            changed.append(session.id)
-        }
-        return changed
-    }
-
-    // MARK: OAuth
-
-    private func oauthCallback(_ request: HTTPRequest) -> HTTPResponse {
-        let accepted = onOAuthCallback(request.query["code"], request.query["state"], request.query["error"])
-        let ok = accepted && request.query["code"] != nil
-        let title = ok ? "Agenda conectada" : "Não deu para conectar"
-        let text = ok
-            ? "Pode fechar esta aba e voltar para o Meet Whisper."
-            : "O pedido foi recusado ou expirou. Volte ao Meet Whisper e tente de novo."
-        return .html(ok ? 200 : 400, BridgeAPI.page(title: title, text: text))
-    }
-
-    static func page(title: String, text: String) -> String {
-        """
-        <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>\(title) | Meet Whisper</title>
-        <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f4f6;color:#0d1017;
-        font:15px/1.55 -apple-system,system-ui,sans-serif}main{background:#fff;border:1px solid #e5e7eb;border-radius:12px;
-        padding:28px 32px;max-width:420px}h1{font-size:18px;margin:0 0 8px}p{margin:0;color:#4b5563}
-        i{display:block;width:36px;height:36px;border-radius:9px;background:#2447e0;margin-bottom:16px}
-        @media(prefers-color-scheme:dark){body{background:#0d1017;color:#f3f4f6}main{background:#141922;border-color:#272e3b}p{color:#a3adbb}}
-        </style></head><body><main><i></i><h1>\(title)</h1><p>\(text)</p></main></body></html>
-        """
     }
 }

@@ -111,8 +111,7 @@ public enum TranscriptFormat: String, Codable, CaseIterable, Sendable {
     case text = "txt"
 }
 
-/// Os Ajustes do app. Segredos (client secret e tokens do Google) não moram aqui:
-/// ficam nas Chaves do macOS.
+/// Os Ajustes do app.
 public struct AppSettings: Codable, Equatable, Sendable {
     public var saveEnabled = false
     public var folderPath = ""
@@ -122,7 +121,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Uma subpasta por mês ("2026-11") dentro da pasta escolhida.
     public var organizeByMonth = false
     public var port = AppSettings.defaultPort
-    public var googleClientID = ""
 
     public static let defaultPort = 47823
 
@@ -141,7 +139,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         organizeByMonth = try c.decodeIfPresent(Bool.self, forKey: .organizeByMonth) ?? d.organizeByMonth
         let storedPort = try c.decodeIfPresent(Int.self, forKey: .port) ?? d.port
         port = AppSettings.isValidPort(storedPort) ? storedPort : d.port
-        googleClientID = try c.decodeIfPresent(String.self, forKey: .googleClientID) ?? d.googleClientID
     }
 
     public static func isValidPort(_ port: Int) -> Bool { port >= 1024 && port <= 65535 }
@@ -155,45 +152,5 @@ public struct AppSettings: Codable, Equatable, Sendable {
         if folderPath == home { return "~" }
         if !home.isEmpty, folderPath.hasPrefix(home + "/") { return "~" + folderPath.dropFirst(home.count) }
         return folderPath
-    }
-}
-
-/// Uma reunião da agenda. Os horários em milissegundos, pra atravessar pro JS sem conversão.
-public struct CalendarEvent: Codable, Equatable, Identifiable, Sendable {
-    public var id: String
-    public var title: String
-    public var start: Double
-    public var end: Double
-    public var meetingCode: String?
-    public var attendees: [String]
-    public var htmlLink: String?
-
-    public init(id: String, title: String, start: Double, end: Double, meetingCode: String?, attendees: [String] = [], htmlLink: String? = nil) {
-        self.id = id
-        self.title = title
-        self.start = start
-        self.end = end
-        self.meetingCode = meetingCode
-        self.attendees = attendees
-        self.htmlLink = htmlLink
-    }
-
-    public var meetUrl: String? { meetingCode.map { "https://meet.google.com/\($0)" } }
-    public var startDate: Date { Date(timeIntervalSince1970: start / 1000) }
-    public var endDate: Date { Date(timeIntervalSince1970: end / 1000) }
-}
-
-/// O que o app sabe da agenda neste instante.
-public struct CalendarSnapshot: Equatable, Sendable {
-    public var connected = false
-    public var account: String?
-    public var syncedAt: Date?
-    public var events: [CalendarEvent] = []
-
-    public init(connected: Bool = false, account: String? = nil, syncedAt: Date? = nil, events: [CalendarEvent] = []) {
-        self.connected = connected
-        self.account = account
-        self.syncedAt = syncedAt
-        self.events = events
     }
 }
