@@ -67,20 +67,33 @@ data na frente, para a pasta ordenar sozinha:
 
 ## Google Agenda
 
-O acesso é só de leitura (`calendar.events.readonly`). O Google exige uma
-credencial de um projeto seu, criada uma vez:
+Na aba **Agenda**, clique em **Conectar com o Google**. O navegador abre a tela
+do Google e volta sozinho para o app. O acesso é só de leitura
+(`calendar.events.readonly`), e os tokens ficam nas Chaves do macOS. A agenda é
+atualizada a cada dez minutos, de 30 dias atrás a 14 dias à frente.
 
-1. No [Google Cloud Console](https://console.cloud.google.com/), crie um projeto
-   e ative a **Google Calendar API**.
-2. Em **Credenciais**, crie um **ID do cliente OAuth** do tipo **App para
-   computador**.
-3. Na tela de consentimento OAuth, adicione o seu e-mail como usuário de teste.
-4. Na aba **Agenda** do app, cole o Client ID e o Client secret e clique em
-   **Conectar o Google Agenda**. O navegador abre a tela do Google e volta
-   sozinho para o app.
+### A credencial do app (uma vez, por quem monta o app)
 
-O Client secret e os tokens ficam nas Chaves do macOS. A agenda é atualizada a
-cada dez minutos, de 30 dias atrás a 14 dias à frente.
+O Google só mostra a tela de login para um app registrado. Esse registro é um
+arquivo que entra no app na hora do build; quem usa o app nunca o vê.
+
+1. No [Google Cloud Console](https://console.cloud.google.com/), crie um projeto.
+2. Em **APIs e serviços, Biblioteca**, ative a **Google Calendar API**.
+3. Em **Tela de consentimento OAuth**, escolha o tipo **Externo**, preencha o
+   nome do app e o seu e-mail, e adicione o escopo
+   `https://www.googleapis.com/auth/calendar.events.readonly`.
+4. Na mesma tela, clique em **Publicar app** para passar a **Em produção**. Não
+   é preciso pedir a verificação: sem ela, cada pessoa vê uma vez o aviso "O
+   Google não verificou este app" (Avançado, Acessar), e o limite é de 100
+   usuários. Em modo de teste o login teria de ser refeito a cada 7 dias.
+5. Em **Credenciais**, crie um **ID do cliente OAuth** do tipo **App para
+   computador** e clique em **Fazer o download do JSON**.
+6. Salve o arquivo como `mac/Resources/google-oauth.json` e rode `make install`.
+
+O arquivo está no `.gitignore` e não deve ir para o repositório. Para usar outro
+caminho, aponte `MEETWHISPER_GOOGLE_OAUTH` para ele ao rodar o build. Sem o
+arquivo o app é montado do mesmo jeito, só que o botão avisa que a credencial
+está faltando.
 
 Uma gravação é ligada a um evento quando os dois têm o mesmo código do Meet e a
 gravação começou dentro do horário do evento, com meia hora de folga para cada

@@ -6,7 +6,6 @@ import MeetWhisperCore
 /// Os nomes dos itens nas Chaves.
 enum GoogleKeys {
     static let tokens = "google-tokens"
-    static let secret = "google-client-secret"
 }
 
 /// A conversa com o Google: consentimento, tokens e a lista de eventos. As regras
@@ -22,7 +21,7 @@ final class GoogleCalendarService {
 
         var errorDescription: String? {
             switch self {
-            case .notConfigured: return "Preencha o Client ID e o Client secret."
+            case .notConfigured: return "Esta cópia do app veio sem a credencial do Google."
             case .notConnected: return "A agenda não está conectada."
             case .http(let status): return "O Google respondeu com o erro \(status)."
             case .message(let text): return text
@@ -35,13 +34,15 @@ final class GoogleCalendarService {
         var state: String
         var verifier: String
         var redirectURI: String
-        var clientID: String
     }
 
     private var pending: Pending?
     private(set) var tokens: GoogleOAuth.Tokens?
 
-    init() {
+    private let credential: GoogleCredential?
+
+    init(credential: GoogleCredential?) {
+        self.credential = credential
         if let data = Keychain.get(GoogleKeys.tokens) {
             tokens = try? JSONDecoder().decode(GoogleOAuth.Tokens.self, from: data)
         }
@@ -50,27 +51,23 @@ final class GoogleCalendarService {
     var isConnected: Bool { tokens != nil }
     var account: String? { tokens?.email }
 
-    /// O client secret guardado nas Chaves, sem precisar de uma instância.
-    nonisolated static var storedClientSecret: String { Keychain.string(GoogleKeys.secret) ?? "" }
-
-    var clientSecret: String {
-        get { GoogleCalendarService.storedClientSecret }
-        set { Keychain.setString(newValue, for: GoogleKeys.secret) }
-    }
+    /// O app foi montado com a credencial do Google?
+    var isConfigured: Bool { credential != nil }
 
     // MARK: Consentimento
 
     /// Abre a tela de consentimento do Google no navegador. A resposta volta para
     /// o servidor do próprio app (`/oauth/google/callback`).
-    func beginAuthorization(clientID: String, port: Int) throws {
-        guard !clientID.isEmpty, !clientSecret.isEmpty else { throw ServiceError.notConfigured }
+    func beginAuthorization(port: Int) throws {
+        guard let credential else { throw ServiceError.notConfigured }
+        let clientID = credential.clientID
         let verifier = GoogleOAuth.makeCodeVerifier()
         let state = GoogleOAuth.makeCodeVerifier()
         let redirect = GoogleOAuth.redirectURI(port: port)
         let challenge = GoogleOAuth.codeChallenge(verifier: verifier) { Data(SHA256.hash(data: $0)) }
         guard let url = GoogleOAuth.authorizationURL(clientID: clientID, redirectURI: redirect, state: state, codeChallenge: challenge)
         else { throw ServiceError.message("Não deu para montar o endereço do Google.") }
-        pending = Pending(state: state, verifier: verifier, redirectURI: redirect, clientID: clientID)
+        pending = Pending(state: state, verifier: verifier, redirectURI: redirect)
         NSWorkspace.shared.open(url)
     }
 
@@ -83,9 +80,10 @@ final class GoogleCalendarService {
     /// Troca o código por tokens e os guarda nas Chaves.
     func finishAuthorization(code: String) async throws {
         guard let pending else { throw ServiceError.notConnected }
+        guard let credential else { throw ServiceError.notConfigured }
         self.pending = nil
         let body = GoogleOAuth.tokenRequestBody(
-            code: code, clientID: pending.clientID, clientSecret: clientSecret, redirectURI: pending.redirectURI,
+            code: code, clientID: credential.clientID, clientSecret: credential.clientSecret, redirectURI: pending.redirectURI,
             codeVerifier: pending.verifier)
         store(try await requestTokens(body: body, previous: nil))
     }
@@ -102,8 +100,8 @@ final class GoogleCalendarService {
 
     // MARK: Eventos
 
-    func fetchEvents(clientID: String, now: Date = Date()) async throws -> [CalendarEvent] {
-        let access = try await accessToken(clientID: clientID, now: now)
+    func fetchEvents(now: Date = Date()) async throws -> [CalendarEvent] {
+        let access = try await accessToken(now: now)
         var events: [CalendarEvent] = []
         var pageToken: String?
         // Um teto de páginas: uma agenda absurda não prende o app num laço.
@@ -127,10 +125,12 @@ final class GoogleCalendarService {
         return events
     }
 
-    private func accessToken(clientID: String, now: Date) async throws -> String {
+    private func accessToken(now: Date) async throws -> String {
         guard let current = tokens else { throw ServiceError.notConnected }
+        guard let credential else { throw ServiceError.notConfigured }
         if !current.isExpired(at: now) { return current.accessToken }
-        let body = GoogleOAuth.refreshRequestBody(refreshToken: current.refreshToken, clientID: clientID, clientSecret: clientSecret)
+        let body = GoogleOAuth.refreshRequestBody(
+            refreshToken: current.refreshToken, clientID: credential.clientID, clientSecret: credential.clientSecret)
         do {
             let renewed = try await requestTokens(body: body, previous: current)
             // Desconectou (ou reconectou outra conta) enquanto o pedido estava no

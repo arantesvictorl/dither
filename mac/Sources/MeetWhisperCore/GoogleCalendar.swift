@@ -16,6 +16,31 @@ public enum MeetingCode {
     }
 }
 
+/// A credencial do app no Google (o "cliente OAuth"). É o que deixa o Google
+/// mostrar a tela "Entrar com o Google" em nome do Meet Whisper. Vem embutida no
+/// app na hora do build; o usuário nunca a vê.
+public struct GoogleCredential: Equatable, Sendable {
+    public var clientID: String
+    public var clientSecret: String
+
+    public init(clientID: String, clientSecret: String) {
+        self.clientID = clientID
+        self.clientSecret = clientSecret
+    }
+
+    /// Lê o arquivo de credencial. Aceita o JSON que o Google Cloud deixa baixar
+    /// (`{"installed": {"client_id": …, "client_secret": …}}`) e a forma direta
+    /// (`{"client_id": …, "client_secret": …}`). Devolve nil se faltar algo.
+    public static func parse(_ data: Data) -> GoogleCredential? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        let object = (root["installed"] as? [String: Any]) ?? (root["web"] as? [String: Any]) ?? root
+        let id = (object["client_id"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = (object["client_secret"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, !secret.isEmpty else { return nil }
+        return GoogleCredential(clientID: id, clientSecret: secret)
+    }
+}
+
 /// O fluxo OAuth 2.0 do Google para apps instalados: o navegador abre a tela de
 /// consentimento, o Google redireciona para o próprio app em 127.0.0.1, e o
 /// código é trocado por tokens com PKCE.

@@ -5,8 +5,6 @@ struct AgendaView: View {
     @ObservedObject var model: AppModel
     var open: (StoredSession) -> Void
 
-    private static let helpURL = URL(string: "https://github.com/arantesvictorl/meet-whisper/blob/main/mac/README.md#google-agenda")
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -29,37 +27,19 @@ struct AgendaView: View {
 
     private var connectCard: some View {
         Card {
-            VStack(alignment: .leading, spacing: 12) {
-                Eyebrow("Google Agenda")
-                field("Client ID") {
-                    TextField("", text: $model.settings.googleClientID)
-                }
-                field("Client secret") {
-                    SecureField("", text: $model.googleClientSecret)
-                }
-                HStack(spacing: 10) {
-                    Button(model.calendarBusy ? "Conectando…" : "Conectar") { model.connectGoogle() }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(model.calendarBusy || model.settings.googleClientID.isEmpty || model.googleClientSecret.isEmpty)
-                    if let url = AgendaView.helpURL {
-                        Button("Como criar a credencial") { NSWorkspace.shared.open(url) }.buttonStyle(QuietButtonStyle())
-                    }
-                }
-                .padding(.top, 2)
+            HStack(spacing: 14) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Theme.sunInk)
+                    .frame(width: 44, height: 44)
+                    .modifier(Sticker(shape: RoundedRectangle(cornerRadius: 13, style: .continuous), fill: Theme.sun, lift: 3, stroke: 2))
+                    .padding(.bottom, 3)
+                Text("Google Agenda").font(.round(16, .heavy)).foregroundStyle(Theme.text)
+                Spacer()
+                Button(model.calendarBusy ? "Conectando…" : "Conectar com o Google") { model.connectGoogle() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(model.calendarBusy)
             }
-            .frame(maxWidth: 520, alignment: .leading)
-        }
-    }
-
-    private func field<Input: View>(_ label: String, @ViewBuilder input: () -> Input) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.round(12.5, .bold)).foregroundStyle(Theme.text)
-            input()
-                .textFieldStyle(.plain)
-                .font(.system(size: 12.5, design: .monospaced))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .modifier(Sticker(shape: RoundedRectangle(cornerRadius: 12, style: .continuous), fill: Theme.surfaceMuted, lift: 0, stroke: 2))
         }
     }
 

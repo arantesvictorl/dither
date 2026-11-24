@@ -22,6 +22,25 @@ import Testing
     }
 }
 
+@Suite struct GoogleCredentialTests {
+    @Test func readsTheFileGoogleCloudLetsYouDownload() {
+        let file = #"{"installed":{"client_id":" 123-abc.apps.googleusercontent.com ","project_id":"p","client_secret":"GOCSPX-x","redirect_uris":["http://localhost"]}}"#
+        #expect(GoogleCredential.parse(Data(file.utf8)) == GoogleCredential(clientID: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-x"))
+    }
+
+    @Test func readsThePlainForm() {
+        let file = #"{"client_id":"id","client_secret":"s"}"#
+        #expect(GoogleCredential.parse(Data(file.utf8)) == GoogleCredential(clientID: "id", clientSecret: "s"))
+    }
+
+    @Test func anIncompleteOrBrokenFileIsNoCredential() {
+        #expect(GoogleCredential.parse(Data(#"{"installed":{"client_id":"id"}}"#.utf8)) == nil)
+        #expect(GoogleCredential.parse(Data(#"{"client_id":"","client_secret":"s"}"#.utf8)) == nil)
+        #expect(GoogleCredential.parse(Data("não é json".utf8)) == nil)
+        #expect(GoogleCredential.parse(Data("[]".utf8)) == nil)
+    }
+}
+
 @Suite struct GoogleOAuthTests {
     @Test func authorizationURLCarriesPKCEAndAsksForARefreshToken() throws {
         let url = try #require(

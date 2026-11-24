@@ -11,3 +11,4 @@ extension/*.xpi
 mac/.build/
 mac/build/
 mac/.swiftpm/
+mac/Resources/google-oauth.json

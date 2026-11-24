@@ -43,7 +43,6 @@ enum Demo {
         var settings = AppSettings()
         settings.saveEnabled = true
         settings.folderPath = NSHomeDirectory() + "/Documents/Reuniões"
-        settings.googleClientID = "000000000000-exemplo.apps.googleusercontent.com"
 
         func event(_ id: String, _ title: String, inHours: Double, minutes: Double, code: String?, _ people: [String]) -> CalendarEvent {
             CalendarEvent(id: id, title: title, start: ms + inHours * hour, end: ms + inHours * hour + minutes * 60_000, meetingCode: code, attendees: people)

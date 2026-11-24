@@ -22,13 +22,20 @@ final class AppModel: ObservableObject {
     @Published var calendarError: String?
     /// Um aviso que a tela mostra até ser dispensado (arquivo que não gravou, por exemplo).
     @Published var notice: String?
-    @Published var googleClientSecret: String
 
     let library: Library
     let pairing: PairingManager
     private(set) var bridge: BridgeAPI!
     private var server: BridgeServer!
-    private let google = GoogleCalendarService()
+    private let google = GoogleCalendarService(credential: AppModel.bundledCredential)
+
+    /// A credencial que scripts/build-app.sh pôs dentro do .app (google-oauth.json).
+    private static var bundledCredential: GoogleCredential? {
+        guard let url = Bundle.main.url(forResource: "google-oauth", withExtension: "json"),
+            let data = try? Data(contentsOf: url)
+        else { return nil }
+        return GoogleCredential.parse(data)
+    }
     private let settingsFile: JSONFile<AppSettings>
     private let clientsFile: JSONFile<[PairedClient]>
     private var timers: [Timer] = []
@@ -53,7 +60,6 @@ final class AppModel: ObservableObject {
         self.settings = settingsFile.load() ?? AppSettings()
         self.library = library
         self.pairing = pairing
-        self.googleClientSecret = GoogleCalendarService.storedClientSecret
 
         sessions = library.sessions
         clients = pairing.clients
@@ -248,16 +254,10 @@ final class AppModel: ObservableObject {
 
     var googleConnected: Bool { google.isConnected }
 
-    func saveGoogleSecret() {
-        google.clientSecret = googleClientSecret
-    }
-
     func connectGoogle() {
-        saveGoogleSecret()
-        settingsChanged()
         calendarError = nil
         do {
-            try google.beginAuthorization(clientID: settings.googleClientID, port: settings.port)
+            try google.beginAuthorization(port: settings.port)
         } catch {
             calendarError = error.localizedDescription
         }
@@ -297,7 +297,7 @@ final class AppModel: ObservableObject {
         calendarBusy = true
         Task {
             do {
-                let events = try await google.fetchEvents(clientID: settings.googleClientID)
+                let events = try await google.fetchEvents()
                 // Desconectou enquanto a busca estava no ar: o resultado não vale.
                 guard google.isConnected else {
                     calendar = CalendarSnapshot()
