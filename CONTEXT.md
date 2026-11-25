@@ -385,13 +385,13 @@ enquanto eles têm som, entram todos. O mudo vale também pelo botão do microfo
 A telinha da extensão dentro da página da reunião, nos dois sites. Aparece
 sozinha quando a call fica de pé (o mesmo sinal do heartbeat) e substitui os
 avisos cinzas que pediam o clique no ícone. Em Configurações, "Painel na
-reunião" (`panelMode`) escolhe entre "Ao lado" (`side`, o padrão), "Flutuante"
-(`float`) e "Desligado" (`off`). A chave antiga `inCallPanel` migra sozinha:
-`false` vira `off`, o resto vira `side`.
+reunião" (`panelMode`) liga (`side`, o padrão) ou desliga (`off`) o painel. A
+chave antiga `inCallPanel` migra sozinha: `false` vira `off`, o resto vira
+`side`, inclusive o `float` de uma versão que teve cartão flutuante.
 
 **Ao lado** é uma coluna de 320 px na borda direita, da altura da janela, com
-o site **empurrado** para a largura que sobra: nada da call fica coberto.
-**Flutuante** é o cartão de 280 px por cima da call.
+o site **empurrado** para a largura que sobra. É a única forma do painel
+aberto.
 
 Empurrar o site (`lib/dock.js`) é a parte frágil, porque é mexer no layout de
 uma SPA de terceiros. Três regras a contêm:
@@ -413,25 +413,25 @@ uma SPA de terceiros. Três regras a contêm:
   coluna, o documento sem rolagem lateral, o palco, os vídeos e os quadros
   terminando antes da coluna, e nenhum quadro passando a sobrar do próprio pai
   (o sinal de um site que calcula os quadros pela janela). Reprovou, desfaz e
-  tenta a próxima. Sem nenhuma, o painel fica **flutuante** até a call acabar,
-  sem aviso. Na primeira tentativa a coluna espera a medida escondida, para
-  nunca cobrir a call. A conferência se repete um segundo depois, a cada
+  tenta a próxima. Sem nenhuma que passe, a primeira fica aplicada assim
+  mesmo e a coluna aparece do mesmo jeito: o painel é sempre a barra lateral,
+  e uma medida que reprova pode ser só a medida errando. Aí parte da call pode
+  ficar por baixo da coluna, e recolher resolve. Na primeira tentativa a coluna
+  espera a medida escondida. A conferência se repete um segundo depois, a cada
   mudança de tamanho da janela e quando o palco muda de largura (o site abriu
   o chat ou a lista de pessoas).
 
-Não fica ao lado: com a janela abaixo de 900 px (flutuante), em tela cheia
-(some, e volta depois) e recolhido (a pílula). `presentation` decide.
+Não fica ao lado: em tela cheia (some, e volta depois) e recolhido (a
+pílula). `presentation` decide.
 
 Mostra um estado e um botão por vez: "Pronto" e Gravar, "Gravando" com o relógio
 e Parar, "Transcrevendo" com a barra quando o progresso é conhecido, "Pronta" e
 Ver transcrição, "Falhou" e Tentar de novo, "Gravada" e Transcrever (transcrição
 automática desligada). Gravando, lista quem já falou, com quem fala agora em
 destaque e na frente da lista. Recolhe para uma pílula (a marca, o ponto do
-estado e o relógio, ou "Pronta" e "Falhou"). A pílula e o cartão flutuante são
-arrastados na vertical, colados à borda direita ou à esquerda; a coluna não se
-move. Tudo fica em `chrome.storage.local` (`panelUi`). O cartão flutuante
-nunca cobre a barra de controles da call: numa janela baixa perde a lista de
-quem falou e, se nem assim couber, vira a pílula.
+estado e o relógio, ou "Pronta" e "Falhou"). A pílula é arrastada na vertical,
+colada à borda direita ou à esquerda; a coluna não se move. Tudo fica em
+`chrome.storage.local` (`panelUi`).
 
 O "Gravar" parado sempre diz o motivo na linha de estado: "Iniciando" (o clique
 ou o início automático a caminho), "Outra aba gravando". Quando o navegador
@@ -469,8 +469,8 @@ por JS, elementos `position: fixed`). Isso vale em dobro para o empurrão: as
 técnicas vêm do código de outras extensões e de um retrato do DOM, e não se
 sabe se o Meet calcula os quadros pela largura do palco ou pela da janela, nem
 como é o palco de uma call no Teams. Se o empurrão não servir num dos sites, o
-que se vê lá é o cartão flutuante, e o console da página diz qual medida
-reprovou cada técnica (`[meet-whisper] painel ao lado:`). Também não foi
+que se vê lá é a coluna por cima da borda direita da call, e o console da
+página diz qual medida reprovou cada técnica (`[meet-whisper] painel ao lado:`). Também não foi
 rodado no Firefox.
 
 ## Seam

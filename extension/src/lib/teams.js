@@ -31,7 +31,7 @@ import { BODY_BOX, fill } from "./dock.js";
 // (data-tid="app-layout-area--…") acompanham a largura do pai. O teams.live.com
 // já teve a call numa camada .overlay-hybrid com um iframe de 100vw, que não
 // segue ninguém e por isso tem regra própria. Não se sabe como é o palco da
-// call nos clientes de hoje: se a medição reprovar, o painel fica flutuante.
+// call nos clientes de hoje: se a medição reprovar, a coluna fica por cima da borda direita.
 const DOCK_ROOT = "#app";
 const DOCK_OVERLAY = [fill(".overlay-hybrid"), fill(".overlay-hybrid > iframe")];
 export const DOCK = {

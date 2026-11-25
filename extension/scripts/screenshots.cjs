@@ -76,8 +76,7 @@ const seed = async () => {
 // janela em pixels, os quadros são posicionados por JS dentro do palco, a barra
 // de controles é absoluta e há elementos position: fixed (o relógio e o
 // contador de pessoas). Com `byWindow`, a conta dos quadros usa a largura da
-// janela e não a do palco: nenhuma técnica passa na medição, e a foto mostra o
-// cartão flutuante a que o painel recua.
+// janela e não a do palco: nenhuma técnica passa na medição.
 const CALL_URL = "https://meet.google.com/qwe-rtyu-iop";
 const PEOPLE = [["Ana Ribeiro", "#7b61ff"], ["Bruno Tavares", "#0b8043"], ["Carla Nogueira", "#d93025"], ["Daniel Prado", "#f29900"]];
 const callPage = (ended, byWindow) => `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Meet - Planejamento semanal</title><style>
@@ -190,13 +189,10 @@ const speak = () => {
     console.log(`${out}${name}.png`);
     await ctx.close();
   }
-  // A última é o recuo: a página calcula os quadros pela janela, a medição
-  // reprova todas as técnicas e o painel vira o cartão flutuante.
   const panelShots = [
     ["painel-pronto", "pronto", "dark", false],
     ["painel-gravando", "gravando", "dark", false],
     ["painel-pronta", "pronta", "dark", false],
-    ["painel-flutuante", "gravando", "dark", true],
   ];
   for (const [name, state, scheme, byWindow] of panelShots.filter((s) => s[0].includes(filter))) {
     // Sem animação: o ponto de "Gravando" sai na cor cheia, não no meio do pulso.

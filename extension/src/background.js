@@ -104,7 +104,7 @@ onSettingsChanged((s) => {
 // termina, nunca a cada sinal de vida. Espelhado em storage.session porque a
 // transcrição dura mais do que o service worker fica acordado.
 let panelEnabled = true; // cache da preferência, como o oneClickStart
-let panelMode = "side"; // ao lado da call, flutuante ou desligado
+let panelMode = "side"; // a coluna ao lado da call, ou desligado
 let autoTranscribeHint = true; // idem: o que o painel mostra logo ao parar
 const panelSessions = new Map(); // tabId → { id, status, error }
 const PANEL_SESSIONS_KEY = "panelSessions";

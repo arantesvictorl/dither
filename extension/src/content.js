@@ -185,7 +185,6 @@ function start(site) {
   const talkers = createSpeakerTracker();
   let panel = null; // criado na primeira vez que há o que mostrar
   let panelEnabled = false; // até o background dizer que a opção está ligada
-  let panelMode = "side"; // ao lado da call ou flutuante (Configurações)
   // Conta as calls desta aba: o painel volta a tentar ficar ao lado numa call
   // nova, mesmo que na anterior nenhuma técnica tenha empurrado o site.
   let callSeq = 0;
@@ -207,7 +206,6 @@ function start(site) {
   function applyTabState(status) {
     if (!status) return;
     panelEnabled = status.panel !== false;
-    if (status.panelMode) panelMode = status.panelMode;
     tabState = {
       startedAt: status.startedAt ?? null,
       session: status.session || null,
@@ -237,7 +235,7 @@ function start(site) {
     });
     if (!view && !panel) return;
     if (!panel) panel = createPanel({ onAction: onPanelAction, dock: site.dock });
-    panel.render(view, { startedAt: tabState.startedAt, speakers: talkers.list(), mode: panelMode, callSeq });
+    panel.render(view, { startedAt: tabState.startedAt, speakers: talkers.list(), callSeq });
   }
 
   function showNotice(text) {

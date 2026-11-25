@@ -5,11 +5,9 @@
 // não entra e o nosso não sai. Nenhum innerHTML: o Meet e o Teams exigem Trusted
 // Types, e uma atribuição crua estoura lá. Tudo é nó criado e textContent.
 //
-// Duas apresentações. Ao lado: uma coluna na borda direita, da altura da
-// janela, com o site empurrado para a largura que sobra (lib/dock.js empurra,
-// mede e desiste sozinho). Flutuante: o cartão por cima da call, que é também
-// para onde a coluna recua quando o site não se deixa empurrar, a janela é
-// estreita ou o usuário preferiu assim.
+// Uma apresentação só: uma coluna na borda direita, da altura da janela, com o
+// site empurrado para a largura que sobra (lib/dock.js empurra e mede).
+// Recolhida, vira uma pílula pequena e devolve a largura ao site.
 //
 // Nada daqui pode estourar para dentro da página: toda entrada tem try/catch.
 
@@ -242,9 +240,7 @@ export function createPanel({ onAction, dock: siteDock = null }) {
   // a lista de quem falou e, se nem assim couber, vira a pílula. Não mexe no
   // recolhido que o usuário salvou.
   let squeeze = "full";
-  // "side" ou "float", das Configurações. `docked` é o que está valendo agora:
-  // a coluna, com o site empurrado ou sendo empurrado.
-  let mode = "side";
+  // `docked`: o painel está aberto, como coluna.
   let callSeq = 0;
   let docked = false;
   let arranged = "";
@@ -400,7 +396,7 @@ export function createPanel({ onAction, dock: siteDock = null }) {
   function bindDrag(handle, handleIsButton) {
     let drag = null;
     handle.addEventListener("pointerdown", safely((e) => {
-      // A coluna não sai do lugar: só a pílula e o cartão flutuante são arrastados.
+      // A coluna não sai do lugar: só a pílula é arrastada.
       if (e.button !== 0 || docked) return;
       if (!handleIsButton && e.target.closest?.("button")) return;
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, top: ui.top, height: parts.root.offsetHeight, moved: false };
@@ -492,14 +488,10 @@ export function createPanel({ onAction, dock: siteDock = null }) {
   function arrange() {
     // O site trocou o documento por baixo e levou a folha junto: recomeça.
     if (pusher.state === "on" && !env.attached) pusher.want(false);
-    const pres = presentation({
-      mode,
-      viewportWidth: window.innerWidth,
-      fullscreen: Boolean(document.fullscreenElement),
-      failed: pusher.state === "failed",
-    });
+    const pres = presentation({ fullscreen: Boolean(document.fullscreenElement) });
     pusher.want(pres === "dock" && !ui.collapsed);
-    docked = pusher.state === "on" || pusher.state === "trying";
+    // Aberto, o painel é sempre a coluna, tenha a medida do empurrão passado ou não.
+    docked = pres === "dock" && !ui.collapsed;
     watchStage(pusher.state === "on");
     // Na primeira tentativa a coluna espera a medida escondida: se o site não
     // se deixar empurrar, ela não chega a cobrir a call.
@@ -673,9 +665,8 @@ export function createPanel({ onAction, dock: siteDock = null }) {
   }
 
   return {
-    render: safely((view, { startedAt = null, speakers = [], mode: nextMode = "side", callSeq: nextCall = 0 } = {}) => {
+    render: safely((view, { startedAt = null, speakers = [], callSeq: nextCall = 0 } = {}) => {
       wanted = { view, startedAt, speakers };
-      mode = nextMode === "float" ? "float" : "side";
       if (nextCall !== callSeq) {
         callSeq = nextCall;
         pusher.reset();

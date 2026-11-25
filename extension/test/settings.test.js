@@ -153,7 +153,9 @@ test("autoStart é true por padrão, e o false que o usuário salvou é respeita
 test("panelMode: ao lado por padrão, e o valor salvo é respeitado", () => {
   assert.equal(normalize().panelMode, "side");
   assert.equal(normalize({ engine: LOCAL }).panelMode, "side");
-  for (const mode of ["side", "float", "off"]) assert.equal(normalize({ panelMode: mode }).panelMode, mode);
+  for (const mode of ["side", "off"]) assert.equal(normalize({ panelMode: mode }).panelMode, mode);
+  // O cartão flutuante deixou de existir: quem o tinha escolhido ganha a coluna.
+  assert.equal(normalize({ panelMode: "float" }).panelMode, "side");
   assert.equal(normalize({ panelMode: "esquerda" }).panelMode, "side");
 });
 
@@ -161,7 +163,7 @@ test("panelMode: a chave antiga inCallPanel migra, e some do que é salvo", () =
   assert.equal(normalize({ inCallPanel: true }).panelMode, "side");
   assert.equal(normalize({ inCallPanel: false }).panelMode, "off");
   // O valor novo manda quando os dois existem.
-  assert.equal(normalize({ inCallPanel: false, panelMode: "float" }).panelMode, "float");
+  assert.equal(normalize({ inCallPanel: false, panelMode: "side" }).panelMode, "side");
   assert.equal("inCallPanel" in normalize({ inCallPanel: false }), false);
   assert.equal(normalize(normalize({ inCallPanel: false })).panelMode, "off");
 });

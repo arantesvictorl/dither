@@ -2,36 +2,30 @@
 // site ocupando só a largura que sobra. Empurrar uma SPA de terceiros é frágil,
 // e nenhuma das técnicas daqui foi conferida numa call de verdade. Por isso a
 // regra é: aplica uma técnica, MEDE se o site saiu de baixo da coluna e, se não
-// saiu, desfaz e tenta a próxima. Sem nenhuma que funcione, o painel volta a
-// ser o cartão flutuante até a call acabar. O painel nunca fica por cima da
-// call achando que a empurrou.
+// saiu, desfaz e tenta a próxima. Sem nenhuma que passe na medida, a primeira
+// fica aplicada assim mesmo: o painel é sempre a coluna lateral, nunca um
+// cartão por cima da call, e uma medida que reprova pode ser só a medida
+// errando.
 //
 // O que cada site precisa (os alvos e o CSS) mora no adapter dele
 // (lib/meet.js, lib/teams.js). Aqui ficam a decisão, a lista genérica de
 // reserva, a medição e a contabilidade do que foi posto na página.
 
 export const DOCK_WIDTH = 320;
-// Abaixo disto a janela não comporta a coluna e a call lado a lado.
-export const MIN_DOCK_VIEWPORT = 900;
 // O site precisa ficar com pelo menos isto de largura depois de empurrado.
 export const MIN_SITE_WIDTH = 480;
 // Arredondamento de subpixel e bordas: quanto um elemento pode passar do limite.
 const SLACK = 1;
 
-export const PANEL_MODES = ["side", "float", "off"];
+export const PANEL_MODES = ["side", "off"];
 
 /**
- * Como o painel se apresenta agora: "dock" (a coluna, com o site empurrado),
- * "float" (o cartão de sempre) ou "hidden" (tela cheia: nada de coluna, e o
- * site volta à largura toda). `failed`: nenhuma técnica empurrou este site
- * nesta call.
+ * Como o painel se apresenta agora: "dock" (a coluna, com o site empurrado) ou
+ * "hidden" (tela cheia: nada de coluna, e o site volta à largura toda). Não há
+ * terceira forma: o painel é sempre a coluna lateral.
  */
-export function presentation({ mode = "side", viewportWidth = 0, fullscreen = false, failed = false } = {}) {
-  if (mode !== "side") return "float";
-  if (failed) return "float";
-  if (fullscreen) return "hidden";
-  if (!(Number(viewportWidth) >= MIN_DOCK_VIEWPORT)) return "float";
-  return "dock";
+export function presentation({ fullscreen = false } = {}) {
+  return fullscreen ? "hidden" : "dock";
 }
 
 // A caixa: o body vira o bloco de referência de tudo que o site posiciona
@@ -104,9 +98,9 @@ export function judge(m, base = null) {
  * assentar, `wait(ms)` espera. `onChange` avisa a cada troca de estado.
  *
  * Estados: "off" (nada na página), "trying" (uma técnica aplicada, ainda não
- * conferida), "on" (conferida) e "failed" (nenhuma serviu; nada na página até
- * `reset`). Em qualquer estado que não seja "trying" ou "on", não há CSS nosso
- * no site.
+ * conferida), "on" (conferida) e "failed" (nenhuma passou na medida; a primeira
+ * fica aplicada assim mesmo, porque a coluna aparece de qualquer jeito e meio
+ * empurrão é melhor que nenhum). Só em "off" não há CSS nosso no site.
  */
 export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () => {}, confirmMs = 1000, retryMs = 700 }) {
   const list = techniques || [];
@@ -167,6 +161,10 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
     }
     if (mine !== run) return;
     index = 0;
+    // Nenhuma passou: fica a primeira, a mais provável para este site.
+    try {
+      if (list.length) env.apply(techniqueCss(list[0], width));
+    } catch {}
     set("failed");
   }
 
@@ -206,7 +204,7 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
     want(next) {
       wanted = Boolean(next);
       if (!wanted) {
-        if (state === "on" || state === "trying") {
+        if (state !== "off") {
           release();
           set("off");
         }
@@ -221,6 +219,7 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
     /** Outra call: o que falhou na anterior pode servir nesta. */
     reset() {
       if (state !== "failed") return;
+      release();
       state = "off";
       if (wanted) this.want(true);
     },

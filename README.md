@@ -14,9 +14,8 @@ se você preferir, apontando pra uma API de transcrição da sua escolha.
   na borda direita e a interface do Meet ou do Teams passa a ocupar só a
   largura que sobra, sem nada da call coberto. Mostra o estado, o relógio, um
   botão (Gravar, Parar, Ver transcrição) e quem já falou. Recolhe para uma
-  pílula, que devolve a largura toda ao site. Se o site não se deixar empurrar,
-  ou a janela for estreita, vira um cartão flutuante. Em Configurações dá para
-  escolher entre Ao lado, Flutuante e Desligado
+  pílula, que devolve a largura toda ao site. É sempre uma barra lateral, nunca
+  um cartão por cima da call. Em Configurações dá para desligar
 - Grava sozinha ao entrar na reunião (ligado por padrão, desliga nas
   Configurações). No Chrome há dois modos de captura: com um gesto na extensão
   (popup, clique no ícone, atalho) grava pelo `tabCapture`, como sempre; sem

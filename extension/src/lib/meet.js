@@ -54,7 +54,7 @@ const SILENCE_CLASS = "gjg47c";
 // atributo style. Estreitar só o body não a encolhe: ela precisa da regra
 // própria. Os quadros de vídeo são posicionados por JS, e não se sabe se a
 // conta usa a largura do palco ou a da janela. No segundo caso a medição
-// reprova e o painel fica flutuante.
+// reprova e a coluna fica por cima da borda direita da call.
 const DOCK_ROOT = "#yDmH0d";
 export const DOCK = {
   // O palco da call, do mais específico ao mais geral.

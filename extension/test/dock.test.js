@@ -10,25 +10,14 @@ import {
   BODY_BOX,
   fill,
   DOCK_WIDTH,
-  MIN_DOCK_VIEWPORT,
   MIN_SITE_WIDTH,
 } from "../src/lib/dock.js";
 import { PLATFORMS } from "../src/lib/platform.js";
 
-test("presentation: ao lado só com a opção, janela larga, fora de tela cheia e sem falha", () => {
-  const wide = { mode: "side", viewportWidth: 1280 };
-  assert.equal(presentation(wide), "dock");
-  assert.equal(presentation({ ...wide, mode: "float" }), "float");
-  assert.equal(presentation({ ...wide, viewportWidth: MIN_DOCK_VIEWPORT - 1 }), "float");
-  assert.equal(presentation({ ...wide, viewportWidth: MIN_DOCK_VIEWPORT }), "dock");
-  assert.equal(presentation({ ...wide, fullscreen: true }), "hidden");
-  assert.equal(presentation({ ...wide, failed: true }), "float");
-  assert.equal(presentation({ mode: "side" }), "float");
-});
-
-test("presentation: o cartão flutuante segue na tela cheia, como sempre", () => {
-  assert.equal(presentation({ mode: "float", viewportWidth: 1280, fullscreen: true }), "float");
-  assert.equal(presentation({ mode: "side", viewportWidth: 1280, fullscreen: true, failed: true }), "float");
+test("presentation: sempre a coluna; em tela cheia some", () => {
+  assert.equal(presentation(), "dock");
+  assert.equal(presentation({ fullscreen: false }), "dock");
+  assert.equal(presentation({ fullscreen: true }), "hidden");
 });
 
 test("techniquesFor: as do site primeiro, as genéricas depois, sem repetir", () => {
@@ -141,26 +130,22 @@ test("createDock: fica com a primeira técnica que passa na medição e desfaz a
   assert.deepEqual(states, ["trying", "on"]);
 });
 
-test("createDock: sem técnica que sirva, nada fica na página e o estado é failed até o reset", async () => {
+test("createDock: sem técnica que passe na medida, a primeira fica aplicada e o estado é failed", async () => {
   const env = fakeEnv(new Set());
   const dock = createDock({ techniques: [tech("a"), tech("b")], env });
   dock.want(true);
   await flush();
   assert.equal(dock.state, "failed");
-  assert.equal(env.css, null);
-  assert.equal(dock.technique, null);
+  // A coluna aparece de qualquer jeito: meio empurrão é melhor que nenhum.
+  assert.equal(env.css, "a");
   // Pedir de novo na mesma call não tenta outra vez.
   dock.want(true);
   await flush();
-  assert.deepEqual(env.applied, ["a", "b"]);
+  assert.deepEqual(env.applied, ["a", "b", "a"]);
+  // Recolher tira tudo da página.
   dock.want(false);
-  assert.equal(dock.state, "failed");
-  // Outra call: tenta de novo.
-  dock.want(true);
-  dock.reset();
-  await flush();
-  assert.deepEqual(env.applied, ["a", "b", "a", "b"]);
-  assert.equal(dock.state, "failed");
+  assert.equal(dock.state, "off");
+  assert.equal(env.css, null);
 });
 
 test("createDock: uma folha que a página recusa conta como técnica que não serviu", async () => {
@@ -217,7 +202,8 @@ test("createDock: recheck troca de técnica quando a que valia deixa de servir",
   await dock.recheck();
   await flush();
   assert.equal(dock.state, "failed");
-  assert.equal(env.css, null);
+  // Nenhuma passa mais: fica a primeira, e a coluna continua.
+  assert.equal(env.css, "a");
 });
 
 test("createDock: uma medida ruim que se conserta sozinha não derruba a coluna", async () => {

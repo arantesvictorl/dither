@@ -273,8 +273,8 @@ export const DEFAULTS = {
   oneClickStart: true,
   // O painel que aparece sozinho na página da reunião (src/panel.js). Ligado
   // por padrão: é ele que mostra, sem clique nenhum, que a extensão está ali e
-  // gravando. "side" é a coluna ao lado da call, com o site empurrado; "float",
-  // o cartão por cima dela; "off", só o popup e o início automático.
+  // gravando. "side" é a coluna ao lado da call, com o site empurrado; "off",
+  // só o popup e o início automático.
   panelMode: "side",
   local: { model: DEFAULT_MODEL, precision: "auto" },
   diarization: {
@@ -397,10 +397,11 @@ export function normalize(raw = {}) {
   };
 }
 
-export const PANEL_MODES = ["side", "float", "off"];
+export const PANEL_MODES = ["side", "off"];
 
 // Até a 0.4 a opção era uma chave liga/desliga (`inCallPanel`). Quem tinha
-// desligado continua sem painel; todo o resto ganha a coluna ao lado.
+// desligado continua sem painel; todo o resto ganha a coluna ao lado, inclusive
+// quem escolheu o cartão flutuante, que deixou de existir.
 function normalizePanelMode(raw) {
   if (PANEL_MODES.includes(raw?.panelMode)) return raw.panelMode;
   return raw?.inCallPanel === false ? "off" : DEFAULTS.panelMode;
