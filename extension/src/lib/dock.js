@@ -140,7 +140,12 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
   async function attempt(from) {
     const mine = ++run;
     set("trying");
+    // Achado o palco, o painel se encaixa ao lado dele e ponto: as técnicas
+    // que empurram a página inteira (a coluna de fora a fora) só valem para
+    // quando não há palco para encolher.
+    let stageSeen = -1;
     for (let i = from; i < list.length; i++) {
+      if (stageSeen >= 0 && !list[i].stage) continue;
       index = i;
       let applied = false;
       try {
@@ -149,6 +154,7 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
         base = list[i].stage ? null : env.measure();
         const css = cssOf(list[i]);
         applied = css ? env.apply(css) : false;
+        if (applied && list[i].stage) stageSeen = i;
       } catch {}
       if (applied) {
         await env.settle();
@@ -173,9 +179,11 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
     }
     if (mine !== run) return;
     index = 0;
-    // Nenhuma passou: fica a primeira que dá para aplicar, a mais provável
-    // para este site.
-    for (let i = 0; i < list.length; i++) {
+    // Nenhuma passou na medida. Com palco, fica o último encaixe tentado (o de
+    // largura fixa, que encolhe o palco à força); sem palco, a primeira técnica
+    // que dá para aplicar.
+    const order = stageSeen >= 0 ? [stageSeen] : list.map((_, i) => i);
+    for (const i of order) {
       try {
         env.clear();
         const css = cssOf(list[i]);
@@ -233,7 +241,7 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
     },
     /** A técnica em uso, para o registro. */
     get technique() {
-      return state === "on" || state === "trying" ? list[index]?.id ?? null : null;
+      return state !== "off" ? list[index]?.id ?? null : null;
     },
     /** A técnica em uso é de encaixe: o painel fica no espaço que ela abriu. */
     get slotted() {
@@ -413,11 +421,13 @@ export function createPageEnv({ doc = document, win = window, width = DOCK_WIDTH
     if (!r || !slot) return { ok: false, why: "sem palco" };
     if (r.right > slot.limit + SLACK) return { ok: false, why: "o palco não encolheu" };
     // O palco encolher não basta: os quadros têm de vir junto. Um site que
-    // calcula os quadros por outra caixa os deixaria por baixo do painel.
-    const inside = ["video", ...(site.tiles || [])].join(", ");
-    for (const item of el.querySelectorAll(inside)) {
+    // calcula os quadros por outra caixa os deixaria por baixo do painel. Só os
+    // quadros contam, não o <video>: ele costuma ser maior que o quadro e
+    // cortado nas bordas, e reprovaria um encaixe que está certo.
+    const inside = (site.tiles || []).join(", ");
+    for (const item of inside ? el.querySelectorAll(inside) : []) {
       const v = visibleRect(item);
-      if (v && v.right > r.right + SLACK) return { ok: false, why: "quadro ou vídeo não acompanhou o palco" };
+      if (v && v.right > r.right + 8) return { ok: false, why: "quadro não acompanhou o palco" };
     }
     return { ok: true, why: "" };
   }

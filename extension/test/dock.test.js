@@ -282,3 +282,23 @@ test("createDock: sem palco, o encaixe não vale e a próxima técnica entra", a
   assert.equal(dock.technique, "a");
   assert.equal(dock.slotted, false);
 });
+
+test("createDock: achado o palco, nunca cai na coluna de fora a fora", async () => {
+  // A caixa ("a") passaria na medida, mas com palco ela nem é tentada.
+  const env = fakeEnv(new Set(["a"]));
+  env.stageCss = (t) => `/* ${t.id} */ x {}`;
+  env.judgeStage = () => ({ ok: false, why: "o palco não encolheu" });
+  env.stageStale = () => false;
+  Object.defineProperty(env, "slot", { get: () => ({ top: 60, bottom: 80, right: 16 }) });
+  const dock = createDock({
+    techniques: [{ id: "margem", stage: true, find: () => ({}) }, { id: "largura", stage: true, find: () => ({}) }, tech("a")],
+    env,
+  });
+  dock.want(true);
+  await flush();
+  assert.equal(dock.state, "failed");
+  // Fica o último encaixe tentado, e o painel continua encaixado.
+  assert.equal(env.css, "largura");
+  assert.equal(dock.slotted, true);
+  assert.ok(!env.applied.includes("a"));
+});

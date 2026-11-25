@@ -247,6 +247,7 @@ export function createPanel({ onAction, dock: siteDock = null }) {
   // `docked`: o painel está aberto, como coluna.
   let callSeq = 0;
   let docked = false;
+  let dockNotes = [];
   // Onde o painel ficou encaixado durante a call: vale para a tela de fim.
   let lastSlot = null;
   let arranged = "";
@@ -268,7 +269,10 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     width: DOCK_WIDTH,
     site: siteDock || {},
     ignore: (node) => node === host,
-    log: (text) => console.debug("[meet-whisper] painel ao lado:", text),
+    log: (text) => {
+      console.debug("[meet-whisper] painel ao lado:", text);
+      dockNotes = [...dockNotes, text].slice(-4);
+    },
   });
   const pusher = createDock({
     techniques: techniquesFor(siteDock?.techniques),
@@ -536,6 +540,12 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     }
     parts.root.classList.toggle("docked", docked);
     parts.root.classList.toggle("slot", Boolean(slot));
+    // O diagnóstico do encaixe, para quem passa o mouse no painel: sem abrir o
+    // console, dá para dizer qual técnica ficou e por que as outras saíram.
+    try {
+      const version = chrome.runtime.getManifest().version;
+      host.title = [`Meet Whisper ${version}`, `encaixe: ${pusher.technique || "nenhum"} (${pusher.state})`, ...dockNotes].join("\n");
+    } catch {}
     fit();
     return true;
   }
