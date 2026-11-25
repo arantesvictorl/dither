@@ -428,13 +428,18 @@
             <input type="checkbox" id="one-click-start" />
             <span class="switch" aria-hidden="true"><span class="knob"></span></span>
           </label>
-          <label class="row">
-            <span class="row-text">
-              <span class="row-label">Painel na reunião</span>
-            </span>
-            <input type="checkbox" id="in-call-panel" />
-            <span class="switch" aria-hidden="true"><span class="knob"></span></span>
-          </label>
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="panel-mode">Painel na reunião</label>
+            </div>
+            <div class="ctl">
+              <select id="panel-mode">
+                <option value="side">Ao lado</option>
+                <option value="float">Flutuante</option>
+                <option value="off">Desligado</option>
+              </select>
+            </div>
+          </div>
         </div>
       </section>
 

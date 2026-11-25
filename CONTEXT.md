@@ -383,18 +383,54 @@ enquanto eles têm som, entram todos. O mudo vale também pelo botão do microfo
 ## Painel
 
 A telinha da extensão dentro da página da reunião, nos dois sites. Aparece
-sozinha, colada à borda direita, quando a call fica de pé (o mesmo sinal do
-heartbeat), e substitui os avisos cinzas que pediam o clique no ícone. Desliga
-em Configurações, "Painel na reunião" (`inCallPanel`).
+sozinha quando a call fica de pé (o mesmo sinal do heartbeat) e substitui os
+avisos cinzas que pediam o clique no ícone. Em Configurações, "Painel na
+reunião" (`panelMode`) escolhe entre "Ao lado" (`side`, o padrão), "Flutuante"
+(`float`) e "Desligado" (`off`). A chave antiga `inCallPanel` migra sozinha:
+`false` vira `off`, o resto vira `side`.
+
+**Ao lado** é uma coluna de 320 px na borda direita, da altura da janela, com
+o site **empurrado** para a largura que sobra: nada da call fica coberto.
+**Flutuante** é o cartão de 280 px por cima da call.
+
+Empurrar o site (`lib/dock.js`) é a parte frágil, porque é mexer no layout de
+uma SPA de terceiros. Três regras a contêm:
+
+- O que cada site precisa mora no adapter dele (`DOCK` em `lib/meet.js` e
+  `lib/teams.js`): os seletores do palco e dos quadros e a lista ordenada de
+  **técnicas**, cada uma um punhado de regras CSS. Uma lista genérica de
+  reserva fica no `dock.js`. A primeira técnica dos dois sites é "a caixa": o
+  `body` vira o bloco de referência de tudo (`contain: layout`), já na largura
+  reduzida, e a raiz que o site dimensiona por JS (`#yDmH0d` no Meet, `#app` no
+  Teams) passa a seguir o body.
+- Tudo que entra na página é **uma** folha de estilo marcada
+  (`data-meet-whisper-dock`), seguida de um evento `resize` para o site refazer
+  as contas. Tirar a folha desfaz tudo. Ela sai quando o painel é recolhido ou
+  fechado, quando ele some com o fim da call, quando a opção muda, em tela
+  cheia e quando a extensão é recarregada.
+- Cada técnica é **conferida medindo** (`measurePage` e `judge`), dois quadros
+  e 250 ms depois de aplicada: nenhum elemento do site em pontos da faixa da
+  coluna, o documento sem rolagem lateral, o palco, os vídeos e os quadros
+  terminando antes da coluna, e nenhum quadro passando a sobrar do próprio pai
+  (o sinal de um site que calcula os quadros pela janela). Reprovou, desfaz e
+  tenta a próxima. Sem nenhuma, o painel fica **flutuante** até a call acabar,
+  sem aviso. Na primeira tentativa a coluna espera a medida escondida, para
+  nunca cobrir a call. A conferência se repete um segundo depois, a cada
+  mudança de tamanho da janela e quando o palco muda de largura (o site abriu
+  o chat ou a lista de pessoas).
+
+Não fica ao lado: com a janela abaixo de 900 px (flutuante), em tela cheia
+(some, e volta depois) e recolhido (a pílula). `presentation` decide.
 
 Mostra um estado e um botão por vez: "Pronto" e Gravar, "Gravando" com o relógio
 e Parar, "Transcrevendo" com a barra quando o progresso é conhecido, "Pronta" e
 Ver transcrição, "Falhou" e Tentar de novo, "Gravada" e Transcrever (transcrição
 automática desligada). Gravando, lista quem já falou, com quem fala agora em
 destaque e na frente da lista. Recolhe para uma pílula (a marca, o ponto do
-estado e o relógio, ou "Pronta" e "Falhou") e é arrastado na vertical, colado à
-borda direita ou à esquerda; tudo fica em `chrome.storage.local` (`panelUi`).
-Nunca cobre a barra de controles da call: numa janela baixa perde a lista de
+estado e o relógio, ou "Pronta" e "Falhou"). A pílula e o cartão flutuante são
+arrastados na vertical, colados à borda direita ou à esquerda; a coluna não se
+move. Tudo fica em `chrome.storage.local` (`panelUi`). O cartão flutuante
+nunca cobre a barra de controles da call: numa janela baixa perde a lista de
 quem falou e, se nem assim couber, vira a pílula.
 
 O "Gravar" parado sempre diz o motivo na linha de estado: "Iniciando" (o clique
@@ -412,7 +448,8 @@ Depois que a call termina, o painel só fica enquanto há o que mostrar da Sess�
 recém-gravada naquela aba, e o usuário pode fechá-lo. Sem gravação, some com a
 call. Quando outra call começa na mesma aba, a Sessão da anterior sai dele.
 
-São três peças. `lib/panel-model.js` decide, sem DOM, o que mostrar. `src/panel.js`
+São quatro peças. `lib/panel-model.js` decide, sem DOM, o que mostrar.
+`lib/dock.js` decide a apresentação e empurra o site. `src/panel.js`
 desenha, num Shadow DOM fechado pendurado no `<html>`, sem `innerHTML` (os dois
 sites exigem Trusted Types) e com as fontes da extensão pela FontFace API. O
 background conta à aba o que ela precisa (`tabStatus`): gravando ou não, desde
@@ -426,7 +463,15 @@ O clique em Gravar não é um gesto para o `tabCapture`: o pedido vai com
 a linha de estado mostra o erro curto por alguns segundos ("Use o ícone").
 
 O painel **não foi conferido numa reunião de verdade** do Meet nem do Teams, só
-na página de mentira de `scripts/screenshots.cjs`.
+na página de mentira de `scripts/screenshots.cjs`, que imita o que se sabe do
+layout do Meet (raiz com largura em pixels escrita por JS, quadros posicionados
+por JS, elementos `position: fixed`). Isso vale em dobro para o empurrão: as
+técnicas vêm do código de outras extensões e de um retrato do DOM, e não se
+sabe se o Meet calcula os quadros pela largura do palco ou pela da janela, nem
+como é o palco de uma call no Teams. Se o empurrão não servir num dos sites, o
+que se vê lá é o cartão flutuante, e o console da página diz qual medida
+reprovou cada técnica (`[meet-whisper] painel ao lado:`). Também não foi
+rodado no Firefox.
 
 ## Seam
 

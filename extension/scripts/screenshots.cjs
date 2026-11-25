@@ -71,32 +71,56 @@ const seed = async () => {
 // === O painel na página da reunião ===
 // O content script só acorda num site de reunião, então a página de mentira é
 // servida no endereço do Meet (interceptado pelo Playwright, nada sai para a
-// rede): um fundo escuro com quadros de vídeo e a barra de controles, o
-// bastante para o adapter do Meet ver uma call de pé e ler legendas.
+// rede). Ela imita o que se sabe do layout do Meet, para o painel ao lado ser
+// empurrado de verdade nas fotos: a raiz #yDmH0d recebe por JS a largura da
+// janela em pixels, os quadros são posicionados por JS dentro do palco, a barra
+// de controles é absoluta e há elementos position: fixed (o relógio e o
+// contador de pessoas). Com `byWindow`, a conta dos quadros usa a largura da
+// janela e não a do palco: nenhuma técnica passa na medição, e a foto mostra o
+// cartão flutuante a que o painel recua.
 const CALL_URL = "https://meet.google.com/qwe-rtyu-iop";
-const callPage = (ended) => `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Meet - Planejamento semanal</title><style>
-  html, body { height: 100%; margin: 0; background: #202124; color: #e8eaed; font: 14px system-ui, sans-serif; overflow: hidden; }
-  .stage { position: absolute; inset: 16px 16px 96px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .tile { position: relative; border-radius: 12px; background: #3c4043; display: grid; place-items: center; }
+const PEOPLE = [["Ana Ribeiro", "#7b61ff"], ["Bruno Tavares", "#0b8043"], ["Carla Nogueira", "#d93025"], ["Daniel Prado", "#f29900"]];
+const callPage = (ended, byWindow) => `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Meet - Planejamento semanal</title><style>
+  html, body { height: 100%; margin: 0; background: #202124; color: #e8eaed; font: 14px system-ui, sans-serif; }
+  body { overflow: hidden; }
+  #yDmH0d { position: absolute; top: 0; left: 0; overflow: hidden; }
+  c-wiz, .T4LgNb, .kFwPee, .crqnQb { position: absolute; inset: 0; display: block; }
+  .area { position: absolute; }
+  .tile { position: absolute; box-sizing: border-box; border-radius: 12px; background: #3c4043; display: grid; place-items: center; }
   .tile i { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; font: 500 40px system-ui; font-style: normal; color: #fff; }
   .tile span { position: absolute; left: 14px; bottom: 12px; font-size: 13px; }
   .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 80px; display: flex; align-items: center; justify-content: center; gap: 12px; }
   .bar b { width: 48px; height: 48px; border-radius: 50%; background: #3c4043; }
   .bar .leave { width: 72px; border-radius: 24px; background: #ea4335; }
-  .bar em { position: absolute; left: 24px; font-style: normal; font-size: 15px; }
+  .bar .side { position: absolute; right: 24px; display: flex; gap: 12px; }
+  .clock { position: fixed; left: 24px; bottom: 30px; font-size: 15px; }
+  .count { position: fixed; right: 28px; top: 28px; padding: 6px 12px; border-radius: 999px; background: rgba(32, 33, 36, 0.8); font-size: 13px; }
   .end { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 20px; }
   .end h1 { font: 400 34px system-ui; margin: 0; }
   .end u { text-decoration: none; padding: 10px 24px; border-radius: 999px; background: #8ab4f8; color: #202124; font-weight: 500; }
-  [role="region"] { position: absolute; left: 0; bottom: 96px; }
-</style></head><body>${ended ? `<div class="end"><h1>Você saiu da reunião</h1><u>Voltar à tela inicial</u></div>` : `
-  <div class="stage">
-    <div class="tile"><i style="background:#7b61ff">A</i><span>Ana Ribeiro</span></div>
-    <div class="tile"><i style="background:#0b8043">B</i><span>Bruno Tavares</span></div>
-    <div class="tile"><i style="background:#d93025">C</i><span>Carla Nogueira</span></div>
-    <div class="tile"><i style="background:#f29900">D</i><span>Daniel Prado</span></div>
-  </div>
-  <div role="region" tabindex="0" id="captions"></div>
-  <div class="bar"><em>10:42 | Planejamento semanal</em><b></b><b></b><b></b><b></b><b class="leave" aria-label="Sair da chamada"></b></div>`}
+  .cc { position: absolute; left: 0; bottom: 96px; }
+</style></head><body><div id="yDmH0d"><c-wiz><div class="T4LgNb"><div class="kFwPee"><div class="crqnQb" jsname="RFn3Rd">${ended ? `<div class="end"><h1>Você saiu da reunião</h1><u>Voltar à tela inicial</u></div>` : `
+  <div class="area" id="area">${PEOPLE.map(([name, color], i) => `<div class="tile" data-participant-id="p${i}"><i style="background:${color}">${name[0]}</i><span>${name}</span></div>`).join("")}</div>
+  <div class="cc"><div role="region" tabindex="0" id="captions"></div></div>
+  <div class="bar"><b></b><b></b><b></b><b></b><b class="leave" aria-label="Sair da chamada"></b><div class="side"><b></b><b></b></div></div>
+  <div class="clock">10:42 | Planejamento semanal</div><div class="count">4</div>`}
+  </div></div></div></c-wiz></div>
+  <script>
+    const root = document.getElementById("yDmH0d"), stage = document.querySelector(".crqnQb"), area = document.getElementById("area");
+    function layout() {
+      root.style.cssText = "bottom: auto; right: auto; width: " + innerWidth + "px; height: " + innerHeight + "px;";
+      if (!area) return;
+      area.style.inset = "16px 16px 96px";
+      const gap = 12, w = (${byWindow ? "innerWidth" : "stage.clientWidth"}) - 32, h = stage.clientHeight - 112;
+      const tw = (w - gap) / 2, th = (h - gap) / 2;
+      [...area.children].forEach((tile, i) => {
+        tile.style.cssText = "left: " + (i % 2) * (tw + gap) + "px; top: " + Math.floor(i / 2) * (th + gap) + "px; width: " + tw + "px; height: " + th + "px;";
+      });
+    }
+    addEventListener("resize", layout);
+    ${byWindow ? "" : "new ResizeObserver(layout).observe(stage);"}
+    layout();
+  </script>
   <script src="/dist/content.js"></script></body></html>`;
 // O chrome.* que o content script enxerga: o port do sinal de vida responde
 // com o estado da foto, e as mensagens ao background não fazem nada.
@@ -112,7 +136,7 @@ const callStub = (state) => `
   window.chrome = {
     runtime: { id: "x", getURL: (u) => "/" + u, sendMessage: async () => ({ ok: true }), onMessage: { addListener() {} },
       connect: () => { const ls = []; return { onMessage: { addListener: (f) => ls.push(f) }, onDisconnect: { addListener() {} },
-        postMessage: () => { const r = reply(); setTimeout(() => ls.forEach((f) => f({ panel: true, anyRecording: r.recording, autoStartPending: false, startedAt: null, ...r })), 0); } }; } },
+        postMessage: () => { const r = reply(); setTimeout(() => ls.forEach((f) => f({ panel: true, panelMode: "side", anyRecording: r.recording, autoStartPending: false, startedAt: null, ...r })), 0); } }; } },
     storage: { local: { get: async () => ({}), set: async () => {} } },
   };`;
 // Legendas de mentira no layout que lib/meet.js lê: três pessoas falam, e só a
@@ -166,19 +190,22 @@ const speak = () => {
     console.log(`${out}${name}.png`);
     await ctx.close();
   }
+  // A última é o recuo: a página calcula os quadros pela janela, a medição
+  // reprova todas as técnicas e o painel vira o cartão flutuante.
   const panelShots = [
-    ["painel-pronto", "pronto", "dark"],
-    ["painel-gravando", "gravando", "dark"],
-    ["painel-pronta", "pronta", "dark"],
+    ["painel-pronto", "pronto", "dark", false],
+    ["painel-gravando", "gravando", "dark", false],
+    ["painel-pronta", "pronta", "dark", false],
+    ["painel-flutuante", "gravando", "dark", true],
   ];
-  for (const [name, state, scheme] of panelShots.filter((s) => s[0].includes(filter))) {
+  for (const [name, state, scheme, byWindow] of panelShots.filter((s) => s[0].includes(filter))) {
     // Sem animação: o ponto de "Gravando" sai na cor cheia, não no meio do pulso.
     const ctx = await browser.newContext({ viewport: { width: 1180, height: 700 }, colorScheme: scheme, deviceScaleFactor: 2, reducedMotion: "reduce" });
     const p = await ctx.newPage();
     p.on("pageerror", (e) => console.log(name, "pageerror:", e.message));
     await p.route("https://meet.google.com/**", async (route) => {
       const url = new URL(route.request().url());
-      if (url.href === CALL_URL) return route.fulfill({ contentType: "text/html", body: callPage(state === "pronta") });
+      if (url.href === CALL_URL) return route.fulfill({ contentType: "text/html", body: callPage(state === "pronta", byWindow) });
       const file = path.join(ROOT, decodeURIComponent(url.pathname));
       if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return route.fulfill({ status: 404, body: "" });
       return route.fulfill({ contentType: TYPES[path.extname(file)] || "application/octet-stream", body: fs.readFileSync(file) });
@@ -188,6 +215,12 @@ const speak = () => {
     if (state === "gravando") await p.evaluate(speak);
     // O bastante para as duas primeiras falas fecharem (2,5 s sem texto novo).
     await p.waitForTimeout(state === "gravando" ? 4500 : 2500);
+    // Nas fotos do painel ao lado, nada da call pode ficar atrás da coluna.
+    const under = byWindow ? 0 : await p.evaluate(() => {
+      const edge = document.getElementById("meet-whisper-panel").getBoundingClientRect().left;
+      return [...document.querySelectorAll(".tile, .bar, .bar b, .clock, .count, .end")].filter((el) => el.getBoundingClientRect().right > edge + 1).length;
+    });
+    if (under) console.log(name, `ATENÇÃO: ${under} elemento(s) da call atrás do painel`);
     await p.screenshot({ path: `${out}${name}.png` });
     console.log(`${out}${name}.png`);
     await ctx.close();

@@ -273,8 +273,9 @@ export const DEFAULTS = {
   oneClickStart: true,
   // O painel que aparece sozinho na página da reunião (src/panel.js). Ligado
   // por padrão: é ele que mostra, sem clique nenhum, que a extensão está ali e
-  // gravando. Desligado, sobram o popup e o início automático.
-  inCallPanel: true,
+  // gravando. "side" é a coluna ao lado da call, com o site empurrado; "float",
+  // o cartão por cima dela; "off", só o popup e o início automático.
+  panelMode: "side",
   local: { model: DEFAULT_MODEL, precision: "auto" },
   diarization: {
     method: LOCAL,
@@ -374,7 +375,7 @@ export function normalize(raw = {}) {
     autoTranscribe: Boolean(raw?.autoTranscribe ?? DEFAULTS.autoTranscribe),
     autoStart: Boolean(raw?.autoStart ?? DEFAULTS.autoStart),
     oneClickStart: Boolean(raw?.oneClickStart ?? DEFAULTS.oneClickStart),
-    inCallPanel: Boolean(raw?.inCallPanel ?? DEFAULTS.inCallPanel),
+    panelMode: normalizePanelMode(raw),
     local: {
       model: String(raw?.local?.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL,
       precision: PRECISIONS.some((p) => p.id === raw?.local?.precision) ? raw.local.precision : "auto",
@@ -394,6 +395,15 @@ export function normalize(raw = {}) {
     },
     autoSave: normalizeAutoSave(raw?.autoSave),
   };
+}
+
+export const PANEL_MODES = ["side", "float", "off"];
+
+// Até a 0.4 a opção era uma chave liga/desliga (`inCallPanel`). Quem tinha
+// desligado continua sem painel; todo o resto ganha a coluna ao lado.
+function normalizePanelMode(raw) {
+  if (PANEL_MODES.includes(raw?.panelMode)) return raw.panelMode;
+  return raw?.inCallPanel === false ? "off" : DEFAULTS.panelMode;
 }
 
 const HF_REPO = /^[\w.-]+\/[\w.-]+$/;

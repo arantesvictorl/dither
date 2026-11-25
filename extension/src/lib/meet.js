@@ -9,6 +9,7 @@
 // é o DOM da aba do Meet; num teste, um fixture de HTML.
 
 import { createCaptionTracker } from "./captions.js";
+import { BODY_BOX, fill } from "./dock.js";
 
 // Desde out/2026 o Meet serve a reunião em /meet/<código> e, durante a entrada,
 // alterna com o /<código> antigo. O código é a identidade da reunião nos dois.
@@ -43,6 +44,28 @@ const TILE_SELECTOR = "[data-participant-id]";
 // e a classe gjg47c indica silêncio (sem ela = falando).
 const MIC_INDICATOR_SELECTOR = ".DYfzY.cYKTje";
 const SILENCE_CLASS = "gjg47c";
+
+// === Painel ao lado ===
+// Como abrir espaço para a coluna do painel (lib/dock.js confere cada técnica
+// medindo e desfaz a que não serviu). NADA daqui foi visto numa call de
+// verdade: vem de um retrato do DOM do Meet e do código de outras extensões.
+//
+// A raiz #yDmH0d recebe do JS do Meet a largura da janela em pixels, no
+// atributo style. Estreitar só o body não a encolhe: ela precisa da regra
+// própria. Os quadros de vídeo são posicionados por JS, e não se sabe se a
+// conta usa a largura do palco ou a da janela. No segundo caso a medição
+// reprova e o painel fica flutuante.
+const DOCK_ROOT = "#yDmH0d";
+export const DOCK = {
+  // O palco da call, do mais específico ao mais geral.
+  stage: ['[jsname="RFn3Rd"]', ".crqnQb", DOCK_ROOT],
+  tiles: [TILE_SELECTOR],
+  techniques: [
+    { id: "meet-caixa", rules: [BODY_BOX, fill(DOCK_ROOT)] },
+    // Sem mexer no body: só a raiz, na largura que sobra.
+    { id: "meet-raiz", rules: [[DOCK_ROOT, { width: "calc(100vw - {w})", "max-width": "calc(100vw - {w})" }]] },
+  ],
+};
 
 export function isInActiveCall(doc = document) {
   return doc.querySelector(IN_CALL_SELECTOR) !== null;

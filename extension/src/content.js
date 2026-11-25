@@ -185,6 +185,10 @@ function start(site) {
   const talkers = createSpeakerTracker();
   let panel = null; // criado na primeira vez que há o que mostrar
   let panelEnabled = false; // até o background dizer que a opção está ligada
+  let panelMode = "side"; // ao lado da call ou flutuante (Configurações)
+  // Conta as calls desta aba: o painel volta a tentar ficar ao lado numa call
+  // nova, mesmo que na anterior nenhuma técnica tenha empurrado o site.
+  let callSeq = 0;
   let tabState = { startedAt: null, session: null, anyRecording: false, autoStartPending: false, needsIcon: false };
   let dismissedId = null; // a Sessão que o usuário fechou, ou a da call anterior
   // A Sessão que ESTA página viu ser gravada. O background guarda a última de
@@ -203,6 +207,7 @@ function start(site) {
   function applyTabState(status) {
     if (!status) return;
     panelEnabled = status.panel !== false;
+    if (status.panelMode) panelMode = status.panelMode;
     tabState = {
       startedAt: status.startedAt ?? null,
       session: status.session || null,
@@ -231,8 +236,8 @@ function start(site) {
       notice,
     });
     if (!view && !panel) return;
-    if (!panel) panel = createPanel({ onAction: onPanelAction });
-    panel.render(view, { startedAt: tabState.startedAt, speakers: talkers.list() });
+    if (!panel) panel = createPanel({ onAction: onPanelAction, dock: site.dock });
+    panel.render(view, { startedAt: tabState.startedAt, speakers: talkers.list(), mode: panelMode, callSeq });
   }
 
   function showNotice(text) {
@@ -324,6 +329,7 @@ function start(site) {
     if (inCall) {
       // Outra call começou nesta aba: o que sobrou da anterior no painel sai.
       if ((!wasInMeeting || leftCallPage) && !recording && tabState.session) dismissedId = tabState.session.id;
+      if (!wasInMeeting) callSeq++;
       wasInMeeting = true;
       leftCallAt = null;
       leftCallPage = false;

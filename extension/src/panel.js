@@ -5,9 +5,16 @@
 // não entra e o nosso não sai. Nenhum innerHTML: o Meet e o Teams exigem Trusted
 // Types, e uma atribuição crua estoura lá. Tudo é nó criado e textContent.
 //
+// Duas apresentações. Ao lado: uma coluna na borda direita, da altura da
+// janela, com o site empurrado para a largura que sobra (lib/dock.js empurra,
+// mede e desiste sozinho). Flutuante: o cartão por cima da call, que é também
+// para onde a coluna recua quando o site não se deixa empurrar, a janela é
+// estreita ou o usuário preferiu assim.
+//
 // Nada daqui pode estourar para dentro da página: toda entrada tem try/catch.
 
 import { clampTop, fitMode, fmtTimer, normalizeUi, sideFor, viewKey, UI_KEY, PANEL_WIDTH, EDGE_MARGIN } from "./lib/panel-model.js";
+import { createDock, createPageEnv, presentation, removeDockStyles, techniquesFor, DOCK_WIDTH } from "./lib/dock.js";
 
 const HOST_ID = "meet-whisper-panel";
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -129,6 +136,22 @@ const CSS = `
 .pill .dot { position: absolute; top: -3px; left: -3px; }
 .pill.text .dot { position: static; margin-left: 2px; }
 
+/* Ao lado: o mesmo cartão, esticado numa coluna. Só a borda esquerda tem o
+   traço, porque as outras três são as da janela. */
+.docked { height: 100%; }
+.docked .card {
+  display: flex; flex-direction: column; width: 100%; height: 100%; padding: 16px 18px 18px;
+  border: 0; border-left: 2px solid var(--ink); border-radius: 0; box-shadow: none;
+}
+.docked .head { cursor: default; }
+.docked .state { margin-top: 22px; }
+.docked .timer { font-size: 48px; }
+.docked .main { height: 48px; flex: none; margin-top: 18px; }
+.docked .speakers { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 22px; padding-top: 16px; }
+.docked .speakers-label { margin-bottom: 12px; }
+.docked .chips { flex: 1; min-height: 0; flex-direction: column; flex-wrap: nowrap; gap: 8px; max-height: none; }
+.docked .chip { flex: none; gap: 10px; padding: 9px 12px; border-radius: 14px; font-size: 13px; }
+
 .icon:focus-visible, .main:focus-visible, .pill:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .dot { animation: none !important; }
@@ -201,7 +224,7 @@ function loadFonts() {
  * `onAction(action)`: "start", "stop", "view", "transcribe" ou "close".
  * Devolve `render(view, { startedAt, speakers })` e `destroy()`.
  */
-export function createPanel({ onAction }) {
+export function createPanel({ onAction, dock: siteDock = null }) {
   let host = null;
   let parts = null;
   let ui = normalizeUi(null);
@@ -219,6 +242,14 @@ export function createPanel({ onAction }) {
   // a lista de quem falou e, se nem assim couber, vira a pílula. Não mexe no
   // recolhido que o usuário salvou.
   let squeeze = "full";
+  // "side" ou "float", das Configurações. `docked` é o que está valendo agora:
+  // a coluna, com o site empurrado ou sendo empurrado.
+  let mode = "side";
+  let callSeq = 0;
+  let docked = false;
+  let arranged = "";
+  let recheckTimer = null;
+  let stageWatch = null;
 
   const safely = (fn) => (...args) => {
     try {
@@ -227,6 +258,24 @@ export function createPanel({ onAction }) {
       console.warn("[meet-whisper] painel:", err);
     }
   };
+
+  // Uma folha que um content script anterior deixou (extensão recarregada com
+  // a coluna aberta) sai antes de qualquer medida.
+  safely(removeDockStyles)();
+  const env = createPageEnv({
+    width: DOCK_WIDTH,
+    site: siteDock || {},
+    ignore: (node) => node === host,
+    log: (text) => console.debug("[meet-whisper] painel ao lado:", text),
+  });
+  const pusher = createDock({
+    techniques: techniquesFor(siteDock?.techniques),
+    env,
+    width: DOCK_WIDTH,
+    // Fora da pilha de quem chamou: a troca de estado pode acontecer no meio
+    // de um desenho.
+    onChange: () => Promise.resolve().then(safely(paint)),
+  });
 
   // A posição e o recolhido são lidos uma vez, antes do primeiro desenho: sem
   // isso o painel nasceria aberto e fecharia logo em seguida.
@@ -341,6 +390,7 @@ export function createPanel({ onAction }) {
     bindDrag(head, false);
     bindDrag(pill, true);
     window.addEventListener("resize", onResize);
+    document.addEventListener("fullscreenchange", onFullscreen);
 
     parts = { root, pill, pillTime, card, close, collapse, label, timer, bar, barFill, main, speakers, chips };
   }
@@ -350,7 +400,8 @@ export function createPanel({ onAction }) {
   function bindDrag(handle, handleIsButton) {
     let drag = null;
     handle.addEventListener("pointerdown", safely((e) => {
-      if (e.button !== 0) return;
+      // A coluna não sai do lugar: só a pílula e o cartão flutuante são arrastados.
+      if (e.button !== 0 || docked) return;
       if (!handleIsButton && e.target.closest?.("button")) return;
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, top: ui.top, height: parts.root.offsetHeight, moved: false };
       try {
@@ -388,12 +439,90 @@ export function createPanel({ onAction }) {
   }
 
   function onResize() {
+    // O resize que o próprio empurrão dispara é para o site, não para nós.
+    if (env.nudging) return;
     if (resizeQueued) return;
     resizeQueued = true;
     requestAnimationFrame(safely(() => {
       resizeQueued = false;
-      if (host) fit();
+      if (!host) return;
+      // A janela pode ter cruzado a largura mínima da coluna.
+      if (!arrange()) fit();
+      queueRecheck();
     }));
+  }
+
+  const onFullscreen = safely(() => {
+    if (host) arrange();
+  });
+
+  // O site refaz o layout quando a janela muda e quando abre um painel dele
+  // (chat, pessoas): confere de novo se continua fora de baixo da coluna, uma
+  // vez só, depois que as mudanças param.
+  function queueRecheck() {
+    if (pusher.state !== "on") return;
+    clearTimeout(recheckTimer);
+    recheckTimer = setTimeout(safely(() => pusher.recheck()), 250);
+  }
+
+  function watchStage(on) {
+    if (!on) {
+      stageWatch?.disconnect();
+      stageWatch = null;
+      return;
+    }
+    if (stageWatch || typeof ResizeObserver !== "function") return;
+    let target = null;
+    for (const selector of siteDock?.stage || []) {
+      target = document.querySelector(selector);
+      if (target) break;
+    }
+    if (!target) return;
+    let first = true;
+    stageWatch = new ResizeObserver(safely(() => {
+      // O observer avisa uma vez ao começar: essa não é mudança do site.
+      if (first) return void (first = false);
+      queueRecheck();
+    }));
+    stageWatch.observe(target);
+  }
+
+  // Decide a apresentação e a aplica no host. Devolve true quando ela mudou
+  // (e aí o conteúdo já foi reajustado).
+  function arrange() {
+    // O site trocou o documento por baixo e levou a folha junto: recomeça.
+    if (pusher.state === "on" && !env.attached) pusher.want(false);
+    const pres = presentation({
+      mode,
+      viewportWidth: window.innerWidth,
+      fullscreen: Boolean(document.fullscreenElement),
+      failed: pusher.state === "failed",
+    });
+    pusher.want(pres === "dock" && !ui.collapsed);
+    docked = pusher.state === "on" || pusher.state === "trying";
+    watchStage(pusher.state === "on");
+    // Na primeira tentativa a coluna espera a medida escondida: se o site não
+    // se deixar empurrar, ela não chega a cobrir a call.
+    const waiting = pusher.state === "trying" && !pusher.proven;
+    const key = `${pres}|${docked ? 1 : 0}|${waiting ? 1 : 0}`;
+    if (key === arranged) return false;
+    arranged = key;
+    setHostStyle("display", pres === "hidden" ? "none" : "block");
+    setHostStyle("visibility", waiting ? "hidden" : "visible");
+    if (docked) {
+      setHostStyle("top", "0");
+      setHostStyle("right", "0");
+      setHostStyle("left", "auto");
+      setHostStyle("bottom", "0");
+      setHostStyle("width", `${DOCK_WIDTH}px`);
+    } else {
+      host.style.removeProperty("bottom");
+      host.style.removeProperty("width");
+      applySide();
+    }
+    parts.root.classList.toggle("docked", docked);
+    fit();
+    return true;
   }
 
   const pillShown = () => ui.collapsed || squeeze === "pill";
@@ -407,6 +536,8 @@ export function createPanel({ onAction }) {
     p.card.hidden = ui.collapsed;
     p.pill.hidden = !ui.collapsed;
     p.speakers.hidden = !wantSpeakers;
+    // A coluna tem a altura da janela: a lista rola dentro dela e nada encolhe.
+    if (docked) return paintTimer();
     if (!ui.collapsed) {
       const speakersHeight = wantSpeakers ? p.speakers.offsetHeight + 14 : 0;
       squeeze = fitMode(p.root.offsetHeight, speakersHeight, window.innerHeight);
@@ -450,8 +581,15 @@ export function createPanel({ onAction }) {
 
   function unmount() {
     stopTick();
+    // O site volta à largura toda antes de o painel sumir.
+    clearTimeout(recheckTimer);
+    watchStage(false);
+    pusher.want(false);
+    docked = false;
+    arranged = "";
     if (!host) return;
     window.removeEventListener("resize", onResize);
+    document.removeEventListener("fullscreenchange", onFullscreen);
     host.remove();
     host = null;
     parts = null;
@@ -530,17 +668,24 @@ export function createPanel({ onAction }) {
       stopTick();
     }
 
-    if (changed) fit();
+    // `arrange` já reajusta o conteúdo quando a apresentação muda.
+    if (!arrange() && changed) fit();
   }
 
   return {
-    render: safely((view, { startedAt = null, speakers = [] } = {}) => {
+    render: safely((view, { startedAt = null, speakers = [], mode: nextMode = "side", callSeq: nextCall = 0 } = {}) => {
       wanted = { view, startedAt, speakers };
+      mode = nextMode === "float" ? "float" : "side";
+      if (nextCall !== callSeq) {
+        callSeq = nextCall;
+        pusher.reset();
+      }
       paint();
     }),
     destroy: safely(() => {
       destroyed = true;
       unmount();
+      pusher.destroy();
     }),
   };
 }

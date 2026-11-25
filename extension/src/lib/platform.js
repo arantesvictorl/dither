@@ -44,6 +44,7 @@ const MEET = {
   callEnded: null,
   remoteAudio: null,
   pageProvesCall: false,
+  dock: meet.DOCK,
 };
 
 // O Teams: a URL diz pouco. Qualquer página dele pode ter uma call (quem entra
@@ -81,6 +82,7 @@ const TEAMS = {
   // se o botão de desligar continua no DOM nessa hora. A conexão de áudio da
   // página, vista pelo probe, segura a call que o botão começou.
   pageProvesCall: true,
+  dock: teams.DOCK,
 };
 
 export const PLATFORMS = [MEET, TEAMS];

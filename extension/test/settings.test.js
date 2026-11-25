@@ -150,11 +150,20 @@ test("autoStart é true por padrão, e o false que o usuário salvou é respeita
 
 // O aviso na página sempre disse "clique no ícone pra gravar" — o default true
 // é o que torna isso verdade. Storage antigo sem o campo também liga.
-test("inCallPanel é true por padrão, e o false que o usuário salvou é respeitado", () => {
-  assert.equal(normalize().inCallPanel, true);
-  assert.equal(normalize({ engine: LOCAL }).inCallPanel, true);
-  assert.equal(normalize({ inCallPanel: false }).inCallPanel, false);
-  assert.equal(normalize({ inCallPanel: true }).inCallPanel, true);
+test("panelMode: ao lado por padrão, e o valor salvo é respeitado", () => {
+  assert.equal(normalize().panelMode, "side");
+  assert.equal(normalize({ engine: LOCAL }).panelMode, "side");
+  for (const mode of ["side", "float", "off"]) assert.equal(normalize({ panelMode: mode }).panelMode, mode);
+  assert.equal(normalize({ panelMode: "esquerda" }).panelMode, "side");
+});
+
+test("panelMode: a chave antiga inCallPanel migra, e some do que é salvo", () => {
+  assert.equal(normalize({ inCallPanel: true }).panelMode, "side");
+  assert.equal(normalize({ inCallPanel: false }).panelMode, "off");
+  // O valor novo manda quando os dois existem.
+  assert.equal(normalize({ inCallPanel: false, panelMode: "float" }).panelMode, "float");
+  assert.equal("inCallPanel" in normalize({ inCallPanel: false }), false);
+  assert.equal(normalize(normalize({ inCallPanel: false })).panelMode, "off");
 });
 
 test("oneClickStart é true por padrão, inclusive pra storage antigo", () => {

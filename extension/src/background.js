@@ -79,8 +79,9 @@ function syncActionPopup(tabId, wantBlank) {
 
 onSettingsChanged((s) => {
   oneClickStart = s.oneClickStart;
-  const panelChanged = panelEnabled !== s.inCallPanel;
-  panelEnabled = s.inCallPanel;
+  const panelChanged = panelMode !== s.panelMode;
+  panelMode = s.panelMode;
+  panelEnabled = panelMode !== "off";
   autoTranscribeHint = s.autoTranscribe;
   // Uma aba parada depois da call não manda sinal de vida, e é nela que o
   // painel fica com a Sessão: ela recebe a troca da opção na hora.
@@ -103,6 +104,7 @@ onSettingsChanged((s) => {
 // termina, nunca a cada sinal de vida. Espelhado em storage.session porque a
 // transcrição dura mais do que o service worker fica acordado.
 let panelEnabled = true; // cache da preferência, como o oneClickStart
+let panelMode = "side"; // ao lado da call, flutuante ou desligado
 let autoTranscribeHint = true; // idem: o que o painel mostra logo ao parar
 const panelSessions = new Map(); // tabId → { id, status, error }
 const PANEL_SESSIONS_KEY = "panelSessions";
@@ -125,6 +127,7 @@ function tabStatus(tabId) {
     needsIcon: needsIconTabs.has(tabId),
     startedAt: recording ? rec.startedAt() : null,
     panel: panelEnabled,
+    panelMode,
     session: entry
       ? { id: entry.id, status: entry.status, error: entry.error || null, progress: entry.status === "transcribing" ? modelProgress : null }
       : null,
@@ -305,7 +308,8 @@ function restored() {
         shortcut = commands.find((c) => c.name === "toggle-recording")?.shortcut || "";
       } catch {}
       try {
-        ({ oneClickStart, inCallPanel: panelEnabled, autoTranscribe: autoTranscribeHint } = await getSettings());
+        ({ oneClickStart, panelMode, autoTranscribe: autoTranscribeHint } = await getSettings());
+        panelEnabled = panelMode !== "off";
       } catch {}
       try {
         const { [PANEL_SESSIONS_KEY]: savedPanel } = await chrome.storage.session.get(PANEL_SESSIONS_KEY);

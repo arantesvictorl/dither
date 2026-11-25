@@ -10,10 +10,13 @@ se você preferir, apontando pra uma API de transcrição da sua escolha.
 - Funciona no Google Meet e no Microsoft Teams aberto no navegador (ver
   [Sites](#sites))
 - Captura áudio da aba da reunião + microfone, mixados
-- Painel na própria página da reunião: aparece sozinho, na lateral direita,
-  quando a call começa, com o estado, o relógio, um botão (Gravar, Parar, Ver
-  transcrição) e quem já falou. Dá para recolher e arrastar, e desliga nas
-  Configurações
+- Painel ao lado da reunião: quando a call começa, uma coluna aparece sozinha
+  na borda direita e a interface do Meet ou do Teams passa a ocupar só a
+  largura que sobra, sem nada da call coberto. Mostra o estado, o relógio, um
+  botão (Gravar, Parar, Ver transcrição) e quem já falou. Recolhe para uma
+  pílula, que devolve a largura toda ao site. Se o site não se deixar empurrar,
+  ou a janela for estreita, vira um cartão flutuante. Em Configurações dá para
+  escolher entre Ao lado, Flutuante e Desligado
 - Grava sozinha ao entrar na reunião (ligado por padrão, desliga nas
   Configurações). No Chrome há dois modos de captura: com um gesto na extensão
   (popup, clique no ícone, atalho) grava pelo `tabCapture`, como sempre; sem
@@ -279,6 +282,7 @@ extension/
 │       ├── platform.js     escolhe o adapter do site pela URL; o que é uma reunião em cada um
 │       ├── meet.js         adapter do DOM do Meet (seletores, nome de participante, falas)
 │       ├── teams.js        adapter do Teams web (seletores, legendas, mix de áudio)
+│       ├── dock.js         o painel ao lado: empurra o site, mede se deu certo e desfaz
 │       ├── mic.js          qual microfone abrir e por quê (Bluetooth = HFP = escuta mono)
 │       ├── bus.js          o seam entre os contextos (serve/call/post)
 │       ├── db.js           IndexedDB

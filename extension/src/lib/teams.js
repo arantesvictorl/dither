@@ -20,6 +20,31 @@
 // é o DOM da aba; num teste, um fixture.
 
 import { createCaptionTracker } from "./captions.js";
+import { BODY_BOX, fill } from "./dock.js";
+
+// === Painel ao lado ===
+// Como abrir espaço para a coluna do painel (lib/dock.js confere cada técnica
+// medindo e desfaz a que não serviu). Vem de folhas de estilo de usuário para o
+// Teams e de uma extensão de barra lateral, não de uma call de verdade.
+//
+// O cliente completo põe tudo em #app, em fluxo normal, e as áreas do layout
+// (data-tid="app-layout-area--…") acompanham a largura do pai. O teams.live.com
+// já teve a call numa camada .overlay-hybrid com um iframe de 100vw, que não
+// segue ninguém e por isso tem regra própria. Não se sabe como é o palco da
+// call nos clientes de hoje: se a medição reprovar, o painel fica flutuante.
+const DOCK_ROOT = "#app";
+const DOCK_OVERLAY = [fill(".overlay-hybrid"), fill(".overlay-hybrid > iframe")];
+export const DOCK = {
+  stage: ['[data-tid="app-layout-area--main"]', '[data-tid="experience-layout"]', DOCK_ROOT],
+  tiles: ['[data-tid^="video-item-container-"]'],
+  techniques: [
+    { id: "teams-caixa", rules: [BODY_BOX, fill(DOCK_ROOT), ...DOCK_OVERLAY] },
+    {
+      id: "teams-html",
+      rules: [["html", { width: "calc(100% - {w})", position: "relative" }], [".overlay-hybrid", { width: "calc(100vw - {w})" }], fill(".overlay-hybrid > iframe")],
+    },
+  ],
+};
 
 // === URL ===
 
