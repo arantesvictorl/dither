@@ -11,11 +11,12 @@
 // navegadores divergem, e todo o resto deste arquivo é comum.
 
 import capture from "mw-capture";
+import { NOT_INVOKED_RE } from "./capture/router.js";
 import { beginRecord, markStopped, markFailed, createRecordingState } from "./lib/session.js";
 import { serve, callTab, BACKGROUND, HEARTBEAT_PORT } from "./lib/bus.js";
 import { isRecordableTab, meetingKey, keyOutlivesCall, pickMeetingTab, TAB_URL_PATTERNS } from "./lib/platform.js";
 import { getSettings, onSettingsChanged } from "./lib/settings.js";
-import { appendCaptureEvent, deleteSession } from "./lib/db.js";
+import { appendCaptureEvent, deleteSession, getSession } from "./lib/db.js";
 import { createSilenceWatch } from "./lib/silence.js";
 import { savedPathOf } from "./lib/download.js";
 
@@ -78,12 +79,129 @@ function syncActionPopup(tabId, wantBlank) {
 
 onSettingsChanged((s) => {
   oneClickStart = s.oneClickStart;
+  const panelChanged = panelEnabled !== s.inCallPanel;
+  panelEnabled = s.inCallPanel;
+  autoTranscribeHint = s.autoTranscribe;
+  // Uma aba parada depois da call não manda sinal de vida, e é nela que o
+  // painel fica com a Sessão: ela recebe a troca da opção na hora.
+  if (panelChanged) {
+    for (const tabId of panelSessions.keys()) callTab(tabId, "panelState", tabStatus(tabId));
+  }
   // Desligou: devolve o popup em toda aba que estava com ele desativado, na
   // hora — sem esperar o próximo heartbeat de cada uma.
   if (!oneClickStart) {
     for (const tabId of [...popupBlankByTab.keys()]) syncActionPopup(tabId, false);
   }
 });
+
+// === Painel na reunião ===
+// O painel que o content script desenha na página (src/panel.js) precisa saber,
+// da aba dele: se ela está sendo gravada, desde quando, e o que foi feito da
+// última Sessão gravada ali (parou, transcrevendo, pronta, falhou). O primeiro
+// par sai da gravação viva; o segundo fica neste mapa, mantido pelos mesmos
+// eventos que já passam por aqui. O IndexedDB só é lido quando uma transcrição
+// termina, nunca a cada sinal de vida. Espelhado em storage.session porque a
+// transcrição dura mais do que o service worker fica acordado.
+let panelEnabled = true; // cache da preferência, como o oneClickStart
+let autoTranscribeHint = true; // idem: o que o painel mostra logo ao parar
+const panelSessions = new Map(); // tabId → { id, status, error }
+const PANEL_SESSIONS_KEY = "panelSessions";
+const PANEL_PROGRESS_PUSH_MS = 1000;
+let panelProgressPushedAt = 0;
+
+function persistPanelSessions() {
+  chrome.storage.session.set({ [PANEL_SESSIONS_KEY]: [...panelSessions] }).catch(() => {});
+}
+
+/** O que a aba precisa saber de si. Vai na resposta do sinal de vida e em
+ *  cada aviso de mudança. Só memória: nada aqui lê o banco. */
+function tabStatus(tabId) {
+  const recording = rec.isRecordingTab(tabId) && tabId !== unconfirmedStartTab;
+  const entry = panelSessions.get(tabId);
+  return {
+    recording,
+    anyRecording: rec.isRecording(),
+    autoStartPending: autoStartPending.has(tabId),
+    needsIcon: needsIconTabs.has(tabId),
+    startedAt: recording ? rec.startedAt() : null,
+    panel: panelEnabled,
+    session: entry
+      ? { id: entry.id, status: entry.status, error: entry.error || null, progress: entry.status === "transcribing" ? modelProgress : null }
+      : null,
+  };
+}
+
+// O sinal de vida para quando a página fica parada fora de call (o Teams), e a
+// transcrição termina depois disso: a mudança é empurrada para a aba.
+function pushPanel(tabId) {
+  if (!panelEnabled || tabId == null) return;
+  callTab(tabId, "panelState", tabStatus(tabId));
+}
+
+function setPanelSession(tabId, id, status, error = null) {
+  if (tabId == null || !id) return;
+  panelSessions.set(tabId, { id, status, error });
+  persistPanelSessions();
+}
+
+function forgetPanelSession(tabId) {
+  if (panelSessions.delete(tabId)) persistPanelSessions();
+}
+
+/** A transcrição de uma Sessão começou (sozinha, pelo popup ou pelo painel). */
+function markPanelTranscribing(id) {
+  for (const [tabId, entry] of panelSessions) {
+    if (entry.id !== id) continue;
+    setPanelSession(tabId, id, "transcribing");
+    pushPanel(tabId);
+  }
+}
+
+/**
+ * Uma transcrição terminou: a verdade está no registro da Sessão. É a única
+ * leitura do banco que o painel custa, uma por transcrição. Sem `id`, confere
+ * todas as que constam em andamento (o service worker acabou de renascer).
+ */
+async function refreshPanelSessions(id = null) {
+  for (const [tabId, entry] of [...panelSessions]) {
+    if (id ? entry.id !== id : entry.status !== "transcribing" && entry.status !== "stopped") continue;
+    let session;
+    try {
+      session = await getSession(entry.id);
+    } catch {
+      continue;
+    }
+    if (panelSessions.get(tabId)?.id !== entry.id) continue; // a aba já gravou outra
+    if (!session) forgetPanelSession(tabId); // apagada pelo popup
+    else setPanelSession(tabId, entry.id, session.status, session.error || null);
+    pushPanel(tabId);
+  }
+}
+
+/** A Sessão foi apagada pelo popup, que mexe direto no banco e não avisa. Só
+ *  é conferido quando o painel pede algo dela. */
+async function panelSessionGone(id) {
+  let session;
+  try {
+    session = await getSession(id);
+  } catch {
+    return false;
+  }
+  if (session) return false;
+  for (const [tabId, entry] of [...panelSessions]) {
+    if (entry.id !== id) continue;
+    forgetPanelSession(tabId);
+    pushPanel(tabId);
+  }
+  return true;
+}
+
+// Abas onde o navegador recusou gravar sem o clique no ícone (aberta antes de
+// a extensão ser instalada ou recarregada: a ponte da página não existe ali).
+// O "Gravar" do painel daria a mesma recusa a cada clique, então o painel
+// troca o botão por "Use o ícone" até uma gravação começar na aba. Só memória:
+// se o service worker dormir, o próximo clique recusado marca de novo.
+const needsIconTabs = new Set();
 
 // O mic que o Meet transmite em cada aba ({ label, muted }), reportado pelo
 // probe via content script. Volátil de propósito: o heartbeat repõe em 1s
@@ -187,7 +305,13 @@ function restored() {
         shortcut = commands.find((c) => c.name === "toggle-recording")?.shortcut || "";
       } catch {}
       try {
-        ({ oneClickStart } = await getSettings());
+        ({ oneClickStart, inCallPanel: panelEnabled, autoTranscribe: autoTranscribeHint } = await getSettings());
+      } catch {}
+      try {
+        const { [PANEL_SESSIONS_KEY]: savedPanel } = await chrome.storage.session.get(PANEL_SESSIONS_KEY);
+        for (const [tabId, entry] of savedPanel || []) if (!panelSessions.has(tabId)) panelSessions.set(tabId, entry);
+        // Uma transcrição pode ter terminado com o service worker dormindo.
+        if (panelSessions.size > 0) refreshPanelSessions().catch(() => {});
       } catch {}
       // O que o background anterior deixou pela metade (transcrição interrompida,
       // gravação sem stop). Solto e um pouco depois: não atrasa nenhuma entrada.
@@ -284,18 +408,27 @@ let unconfirmedStartTab = null;
 
 // `gesture: false` é o início automático: ninguém clicou em nada, e a captura
 // usa isso pra não trazer a aba do Meet pra frente à toa.
-async function startRecording(tabId, meetUrl, captureMic = true, micDeviceId = null, { gesture = true } = {}) {
+// `micGate` é o "Gravar" do painel: se a gravação for sair pelo tabCapture e
+// faltar a permissão de microfone da extensão, não grava (ver doStartRecording).
+async function startRecording(tabId, meetUrl, captureMic = true, micDeviceId = null, { gesture = true, micGate = false } = {}) {
   if (startInFlight) return { ok: false, error: "outra gravação já está sendo iniciada" };
-  startInFlight = doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture);
+  startInFlight = doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture, micGate);
+  let res = null;
   try {
-    return await startInFlight;
+    res = await startInFlight;
+    return res;
+  } catch (err) {
+    res = { ok: false, error: String(err?.message || err) };
+    throw err;
   } finally {
+    if (res?.ok) needsIconTabs.delete(tabId);
+    else if (!gesture && tabId != null && NOT_INVOKED_RE.test(res?.error || "")) needsIconTabs.add(tabId);
     startInFlight = null;
     unconfirmedStartTab = null;
   }
 }
 
-async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture) {
+async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture, micGate) {
   console.log(`[meet-whisper] startRecording: tab=${tabId} captureMic=${captureMic} mic=${micDeviceId ?? "(auto)"}`);
   if (rec.isRecording()) return { ok: false, error: "já gravando" };
   if (tabId == null) return { ok: false, error: "aba da reunião não encontrada" };
@@ -305,6 +438,15 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture
   // tabCapture, que falha sem gesto — e aí nenhum registro é criado à toa).
   const prep = await capture.prepare(tabId, { gesture });
   console.log("[meet-whisper] startRecording: prepare ok");
+
+  // O clique no painel pode cair no tabCapture (a extensão já foi invocada
+  // nesta aba), e aí o mic vem do offscreen, com a permissão da extensão. Sem
+  // ela, vale o mesmo que no clique do ícone: gravar mudo seria pior do que
+  // não gravar, então abre a aba de permissão. Pela página o mic é o do site.
+  if (micGate && captureMic && MW_BROWSER !== "firefox" && prep?.mode !== "page" && (await micPermissionFresh()) !== "granted") {
+    openMicPermissionTab();
+    return { ok: false, error: "falta a permissão de microfone" };
+  }
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const startedAt = Date.now();
@@ -334,7 +476,8 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture
   }
   unconfirmedStartTab = null;
   Promise.resolve(capture.warm()).catch(() => {});
-  callTab(tabId, "recordingStarted", { startedAt });
+  setPanelSession(tabId, id, "recording");
+  callTab(tabId, "recordingStarted", tabStatus(tabId));
   // Gravando, o clique no ícone volta a abrir o popup (é onde se para) — na
   // hora, sem esperar o próximo heartbeat reconciliar.
   syncActionPopup(tabId, false);
@@ -365,9 +508,13 @@ async function stopRecording(reason = null, detail = null) {
 
   stopBadgeLoop();
   chrome.alarms.clear(WATCHDOG_ALARM);
+  // O painel da aba sai de "Gravando" já: salvar o áudio de uma reunião longa
+  // demora, e nesse meio tempo ele não pode mostrar "Pronto". Com a preferência
+  // em cache, para não pôr uma leitura de storage na frente do stop.
+  setPanelSession(tabId, sid, autoTranscribeHint ? "transcribing" : "stopped");
   await capture.stop(tabId);
   await markStopped(sid, reason, detail);
-  callTab(tabId, "recordingStopped");
+  callTab(tabId, "recordingStopped", tabStatus(tabId));
 
   // O .webm sai aqui, não no fim da transcrição: é neste ponto que o áudio está
   // completo, e amarrá-lo à transcrição deixava o arquivo sem sair quando ela
@@ -377,6 +524,7 @@ async function stopRecording(reason = null, detail = null) {
   // Transcrever na hora é o padrão; desligado, a gravação fica esperando o
   // usuário mandar transcrever pelo popup — o áudio já está salvo.
   const { autoTranscribe } = await getSettings();
+  if (panelSessions.get(tabId)?.id === sid) setPanelSession(tabId, sid, autoTranscribe ? "transcribing" : "stopped");
   console.log(`[meet-whisper] stopRecording: captura parada (autoTranscribe=${autoTranscribe})`);
   if (autoTranscribe) {
     capture.transcribe(sid);
@@ -384,6 +532,7 @@ async function stopRecording(reason = null, detail = null) {
   } else {
     notify("Gravação encerrada", "Áudio salvo. Transcreva pelo ícone da extensão.");
   }
+  pushPanel(tabId);
   return { ok: true, sessionId: sid };
 }
 
@@ -406,14 +555,13 @@ async function autoStop(title, detail = title) {
 // sempre em vez de uma sessão quebrada: ou `capture.prepare` estoura ANTES de
 // qualquer registro ser criado, ou o registro é apagado (`discard`).
 // Abas com um início automático a caminho (da entrada na call até a tentativa
-// terminar). O heartbeat avisa o content script, que segura o aviso "clique no
-// ícone pra gravar": pedir um clique segundos antes de a gravação começar
-// sozinha só confunde. Se a tentativa falhar, o aviso sai no tick seguinte.
+// terminar). O heartbeat avisa o content script, e o painel da página segura o
+// botão "Gravar": clicar segundos antes de a gravação começar sozinha só
+// esbarraria nela. Se a tentativa falhar, o botão volta no tick seguinte.
 const autoStartPending = new Set();
 
 async function maybeAutoStart(tabId) {
   if (tabId == null || autoStartDone.has(tabId) || rec.isRecording()) return;
-  autoStartPending.add(tabId);
   try {
     await tryAutoStart(tabId);
   } finally {
@@ -428,6 +576,10 @@ async function tryAutoStart(tabId) {
   } catch {}
   if (!autoStart) return;
   markAutoStartDone(tabId);
+  // Só agora, com a opção conferida: o painel escreve "Iniciando" enquanto
+  // isto vale, e com o início automático desligado isso seria mentira.
+  autoStartPending.add(tabId);
+  pushPanel(tabId);
 
   await new Promise((r) => setTimeout(r, AUTO_START_DELAY_MS));
   // A espera é longa o bastante pra reunião ter acabado, a aba ter sumido ou o
@@ -451,7 +603,7 @@ async function tryAutoStart(tabId) {
   // então merece um aviso que diz isso em vez do erro cru — com o atalho no
   // centro da mensagem: é o gesto único que falta, e o modelo já está quente
   // (o warmUp roda na entrada da call), então o clique inicia sem latência.
-  const needsGesture = /has not been invoked|invoked for the current page/i.test(res.error || "");
+  const needsGesture = NOT_INVOKED_RE.test(res.error || "");
   const gesture = shortcut ? `use ${shortcut} ou clique no ícone da extensão` : "clique no ícone da extensão";
   notify(
     "Pronto para gravar",
@@ -459,10 +611,8 @@ async function tryAutoStart(tabId) {
       ? `Para começar, ${gesture}.`
       : `Não deu para começar sozinho. Clique no ícone da extensão.`
   );
-  // O aviso DENTRO da página, na hora — mais visível que a notificação do
-  // sistema, e diz o gesto que falta. Botão clicável não existe de propósito:
-  // clique na página não conta como invocação pro tabCapture.
-  if (needsGesture) callTab(tabId, "readyNudge");
+  // Na página, quem responde é o painel: o "Gravar" dele volta a valer no
+  // próximo sinal de vida, quando esta tentativa sai de `autoStartPending`.
   startReadyBadge();
 }
 
@@ -594,6 +744,11 @@ async function onChunkAck() {
 function onModelProgress(progress) {
   modelProgress = progress;
   chrome.storage.session.set({ modelProgress: progress }).catch(() => {});
+  // A barra do painel anda no máximo uma vez por segundo, e só nas abas com
+  // uma transcrição em andamento (quase sempre nenhuma ou uma).
+  if (panelSessions.size === 0 || Date.now() - panelProgressPushedAt < PANEL_PROGRESS_PUSH_MS) return;
+  panelProgressPushedAt = Date.now();
+  for (const [tabId, entry] of panelSessions) if (entry.status === "transcribing") pushPanel(tabId);
 }
 
 // O envio pra API termina em "upload 100%" e ninguém avisa que acabou (o
@@ -605,13 +760,15 @@ function clearUploadProgress() {
   chrome.storage.session.remove("modelProgress").catch(() => {});
 }
 
-function onTranscriptionDone() {
+function onTranscriptionDone(id = null) {
   notify("Transcrição pronta", "Clique no ícone da extensão para ler.");
   clearUploadProgress();
+  refreshPanelSessions(id).catch(() => {});
 }
 
-function onTranscriptionFailed(error) {
+function onTranscriptionFailed(error, id = null) {
   clearUploadProgress();
+  refreshPanelSessions(id).catch(() => {});
   notify("A transcrição falhou", error ? `${/[.!?]$/.test(error) ? error : `${error}.`} Tente de novo pelo ícone da extensão.` : "Tente de novo pelo ícone da extensão.");
 }
 
@@ -624,7 +781,16 @@ serve(BACKGROUND, {
     await restored();
     const tabId = msg.tabId ?? sender.tab?.id;
     const meetUrl = msg.meetUrl ?? sender.tab?.url ?? "";
-    return startRecording(tabId, meetUrl, msg.captureMic !== false, msg.micDeviceId ?? null);
+    // O popup manda a escolha de microfone que está na tela. O painel da página
+    // não tem essa tela: vale a preferência salva, como no clique do ícone.
+    let { captureMic, micDeviceId = null } = msg;
+    if (captureMic === undefined) {
+      ({ captureMic = true, micDeviceId = null } = await chrome.storage.local.get(["captureMic", "micDeviceId"]));
+    }
+    // `gesture: false` vem do painel: clique dentro da página não conta como
+    // invocação para o tabCapture, e o roteador grava pela página.
+    const gesture = msg.gesture !== false;
+    return startRecording(tabId, meetUrl, captureMic !== false, micDeviceId ?? null, { gesture, micGate: !gesture });
   },
 
   stop: async () => {
@@ -641,8 +807,24 @@ serve(BACKGROUND, {
     if (rec.isRecording() && rec.sessionId() === msg.id) {
       return { ok: false, error: "essa gravação ainda está em andamento" };
     }
+    if (await panelSessionGone(msg.id)) return { ok: false, error: "essa gravação foi apagada" };
     console.log(`[meet-whisper] transcrição manual pedida: sessão ${msg.id}`);
     await capture.transcribe(msg.id);
+    markPanelTranscribing(msg.id);
+    return { ok: true };
+  },
+
+  // "Ver transcrição" no painel da página: a aba do leitor abre ao lado da
+  // reunião. Só o background pode abrir uma página da extensão.
+  openViewer: async (msg, sender) => {
+    if (!msg.id) return { ok: false, error: "sessão não informada" };
+    await restored();
+    if (await panelSessionGone(msg.id)) return { ok: false, error: "essa gravação foi apagada" };
+    const from = sender.tab;
+    await chrome.tabs.create({
+      url: chrome.runtime.getURL(`viewer.html?sid=${encodeURIComponent(msg.id)}`),
+      ...(from ? { windowId: from.windowId, index: from.index + 1 } : {}),
+    });
     return { ok: true };
   },
 
@@ -700,8 +882,8 @@ serve(BACKGROUND, {
 
   modelProgress: (msg) => onModelProgress(msg.progress),
 
-  transcriptionDone: () => onTranscriptionDone(),
-  transcriptionFailed: (msg) => onTranscriptionFailed(msg.error),
+  transcriptionDone: (msg) => onTranscriptionDone(msg.id),
+  transcriptionFailed: (msg) => onTranscriptionFailed(msg.error, msg.id),
 
   // Salvamento automático vindo do offscreen (Chrome): o Blob URL é montado lá
   // (service worker não tem createObjectURL) e o download acontece aqui. A
@@ -739,7 +921,7 @@ serve(BACKGROUND, {
 // === Heartbeat (port) ===
 // O sinal de vida do content script chega por um port de longa duração: 1 msg/s
 // por sendMessage criaria um canal novo a cada tick. Alimenta o watchdog da
-// Sessão e o aviso de "pronto pra gravar"; a resposta volta pelo mesmo port.
+// Sessão; a resposta volta pelo mesmo port e é o que o painel da página lê.
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== HEARTBEAT_PORT) return;
@@ -759,12 +941,7 @@ chrome.runtime.onConnect.addListener((port) => {
       maybeAutoStart(tabId); // solto: o heartbeat não espera a gravação começar
     }
     try {
-      port.postMessage({
-        recording: hb.recording && tabId !== unconfirmedStartTab,
-        anyRecording: hb.anyRecording,
-        autoStartPending: autoStartPending.has(tabId),
-        shortcut,
-      });
+      port.postMessage(tabStatus(tabId));
     } catch {} // a aba fechou entre a mensagem e a resposta
 
     // Em call, nada gravando (em nenhuma aba — segunda gravação não existe) e
@@ -783,6 +960,10 @@ chrome.runtime.onConnect.addListener((port) => {
     await restored();
     inCallTabs.delete(tabId);
     if (rec.isRecordingTab(tabId)) await autoStop("A aba da reunião parou de responder", "o content script da aba morreu (recarregou, navegou ou travou)");
+    // A página que mostrava o painel não existe mais: a que vier no lugar
+    // começa sem a Sessão da anterior.
+    forgetPanelSession(tabId);
+    needsIconTabs.delete(tabId);
     // A página morreu (recarregar com F5 no meio da reunião, por exemplo): o que
     // vier depois nesta aba é uma participação nova. Sem isto o início
     // automático ficava "já usado" e a volta pra mesma call não gravava.
@@ -845,6 +1026,8 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   popupBlankByTab.delete(tabId);
   forgetTabMeeting(tabId);
   if (wasRecording) await autoStop("A aba da reunião foi fechada");
+  forgetPanelSession(tabId);
+  needsIconTabs.delete(tabId);
 });
 
 // Navegou pra fora da reunião (o Meet troca de URL ao sair da call em alguns

@@ -10,12 +10,16 @@ se você preferir, apontando pra uma API de transcrição da sua escolha.
 - Funciona no Google Meet e no Microsoft Teams aberto no navegador (ver
   [Sites](#sites))
 - Captura áudio da aba da reunião + microfone, mixados
+- Painel na própria página da reunião: aparece sozinho, na lateral direita,
+  quando a call começa, com o estado, o relógio, um botão (Gravar, Parar, Ver
+  transcrição) e quem já falou. Dá para recolher e arrastar, e desliga nas
+  Configurações
 - Grava sozinha ao entrar na reunião (ligado por padrão, desliga nas
   Configurações). No Chrome há dois modos de captura: com um gesto na extensão
   (popup, clique no ícone, atalho) grava pelo `tabCapture`, como sempre; sem
   gesto, que é o caso do início automático, grava de dentro da página do Meet,
   como no Firefox. Numa aba do Meet aberta antes de instalar ou recarregar a
-  extensão o modo sem gesto não existe, e aparece o aviso pedindo o clique
+  extensão o modo sem gesto não existe, e a notificação pede o clique no ícone
 - Seletor de microfone (por padrão prefere o mic embutido — usar o mic de um
   fone Bluetooth derruba o fone pra qualidade de chamada mono no sistema todo)
 - Para sozinha quando a reunião termina (ou quando a aba fecha/navega). Se a
@@ -257,7 +261,8 @@ extension/
 ├── src/
 │   ├── background.js       adapter dos eventos do Chrome (mensagens, atalho, abas, ícone)
 │   ├── offscreen.js        captura de áudio + transcrição (escolhe o motor)
-│   ├── content.js          heartbeat, aviso "pronto pra gravar", repasse das falas
+│   ├── content.js          heartbeat, painel na página, repasse das falas
+│   ├── panel.js            o desenho do painel (Shadow DOM fechado)
 │   ├── capture-probe.js    captura na página do Meet (MAIN world): mix do WebRTC em chunks
 │   ├── capture-bridge.js   leva os chunks do probe ao background, com ack
 │   ├── capture/            o backend de captura por navegador: chrome.js (tabCapture) com

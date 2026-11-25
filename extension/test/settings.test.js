@@ -150,6 +150,13 @@ test("autoStart é true por padrão, e o false que o usuário salvou é respeita
 
 // O aviso na página sempre disse "clique no ícone pra gravar" — o default true
 // é o que torna isso verdade. Storage antigo sem o campo também liga.
+test("inCallPanel é true por padrão, e o false que o usuário salvou é respeitado", () => {
+  assert.equal(normalize().inCallPanel, true);
+  assert.equal(normalize({ engine: LOCAL }).inCallPanel, true);
+  assert.equal(normalize({ inCallPanel: false }).inCallPanel, false);
+  assert.equal(normalize({ inCallPanel: true }).inCallPanel, true);
+});
+
 test("oneClickStart é true por padrão, inclusive pra storage antigo", () => {
   assert.equal(normalize().oneClickStart, true);
   assert.equal(normalize({ engine: LOCAL }).oneClickStart, true);

@@ -161,6 +161,7 @@ export function createRecordingState({
     isRecordingTab: (tabId) => s.recording && s.tabId === tabId,
     sessionId: () => s.sessionId,
     tabId: () => s.tabId,
+    startedAt: () => s.startedAt,
     // O nome que ESTA aba mandou. Com um Meet e um Teams abertos, o último sinal
     // de vida antes de gravar pode ser o da outra aba, e a Sessão sairia com o
     // nome dela. Sem nome da aba (o service worker acabou de acordar), vale o

@@ -67,6 +67,7 @@ function toForm(s) {
   $("auto-transcribe").checked = s.autoTranscribe;
   $("auto-start").checked = s.autoStart;
   $("one-click-start").checked = s.oneClickStart;
+  $("in-call-panel").checked = s.inCallPanel;
 
   const known = LOCAL_MODELS.some((m) => m.id === s.local.model);
   $("model-select").value = known ? s.local.model : CUSTOM_MODEL;
@@ -110,6 +111,7 @@ function fromForm() {
     autoTranscribe: $("auto-transcribe").checked,
     autoStart: $("auto-start").checked,
     oneClickStart: $("one-click-start").checked,
+    inCallPanel: $("in-call-panel").checked,
     local: {
       model: picked === CUSTOM_MODEL ? $("model-custom").value : picked,
       precision: $("precision").value,

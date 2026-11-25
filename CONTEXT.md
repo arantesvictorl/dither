@@ -380,6 +380,54 @@ na gravação. Os outros ficam sendo medidos: se o principal ficar calado por 20
 enquanto eles têm som, entram todos. O mudo vale também pelo botão do microfone
 (`micMuted`), porque não se sabe como o Teams muta o track.
 
+## Painel
+
+A telinha da extensão dentro da página da reunião, nos dois sites. Aparece
+sozinha, colada à borda direita, quando a call fica de pé (o mesmo sinal do
+heartbeat), e substitui os avisos cinzas que pediam o clique no ícone. Desliga
+em Configurações, "Painel na reunião" (`inCallPanel`).
+
+Mostra um estado e um botão por vez: "Pronto" e Gravar, "Gravando" com o relógio
+e Parar, "Transcrevendo" com a barra quando o progresso é conhecido, "Pronta" e
+Ver transcrição, "Falhou" e Tentar de novo, "Gravada" e Transcrever (transcrição
+automática desligada). Gravando, lista quem já falou, com quem fala agora em
+destaque e na frente da lista. Recolhe para uma pílula (a marca, o ponto do
+estado e o relógio, ou "Pronta" e "Falhou") e é arrastado na vertical, colado à
+borda direita ou à esquerda; tudo fica em `chrome.storage.local` (`panelUi`).
+Nunca cobre a barra de controles da call: numa janela baixa perde a lista de
+quem falou e, se nem assim couber, vira a pílula.
+
+O "Gravar" parado sempre diz o motivo na linha de estado: "Iniciando" (o clique
+ou o início automático a caminho), "Outra aba gravando". Quando o navegador
+recusa gravar sem o clique no ícone, o botão sai e fica "Use o ícone" até uma
+gravação começar na aba. Se a gravação for sair pelo tabCapture sem a permissão
+de microfone da extensão, o painel não grava e abre a aba de permissão, como o
+clique no ícone.
+
+A página só mostra a Sessão que ela mesma viu ser gravada: o background nem
+sempre fica sabendo que a página morreu, e uma aba recarregada não herda a
+"Pronta" de uma reunião antiga.
+
+Depois que a call termina, o painel só fica enquanto há o que mostrar da Sessão
+recém-gravada naquela aba, e o usuário pode fechá-lo. Sem gravação, some com a
+call. Quando outra call começa na mesma aba, a Sessão da anterior sai dele.
+
+São três peças. `lib/panel-model.js` decide, sem DOM, o que mostrar. `src/panel.js`
+desenha, num Shadow DOM fechado pendurado no `<html>`, sem `innerHTML` (os dois
+sites exigem Trusted Types) e com as fontes da extensão pela FontFace API. O
+background conta à aba o que ela precisa (`tabStatus`): gravando ou não, desde
+quando, a última Sessão gravada ali, o estado e o progresso dela. Isso vai na
+resposta do heartbeat e num aviso `panelState` a cada mudança, porque o
+heartbeat se cala fora de call. É memória, espelhada em `storage.session`; o
+IndexedDB só é lido quando uma transcrição termina.
+
+O clique em Gravar não é um gesto para o `tabCapture`: o pedido vai com
+`gesture: false` e o roteador grava pela página (modo `page`). Se nem isso dá,
+a linha de estado mostra o erro curto por alguns segundos ("Use o ícone").
+
+O painel **não foi conferido numa reunião de verdade** do Meet nem do Teams, só
+na página de mentira de `scripts/screenshots.cjs`.
+
 ## Seam
 
 A fronteira entre os quatro contextos da extensão (background, offscreen,

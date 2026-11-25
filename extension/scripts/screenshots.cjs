@@ -68,6 +68,69 @@ const seed = async () => {
     req.onerror = () => reject(req.error);
   });
 };
+// === O painel na página da reunião ===
+// O content script só acorda num site de reunião, então a página de mentira é
+// servida no endereço do Meet (interceptado pelo Playwright, nada sai para a
+// rede): um fundo escuro com quadros de vídeo e a barra de controles, o
+// bastante para o adapter do Meet ver uma call de pé e ler legendas.
+const CALL_URL = "https://meet.google.com/qwe-rtyu-iop";
+const callPage = (ended) => `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Meet - Planejamento semanal</title><style>
+  html, body { height: 100%; margin: 0; background: #202124; color: #e8eaed; font: 14px system-ui, sans-serif; overflow: hidden; }
+  .stage { position: absolute; inset: 16px 16px 96px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .tile { position: relative; border-radius: 12px; background: #3c4043; display: grid; place-items: center; }
+  .tile i { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; font: 500 40px system-ui; font-style: normal; color: #fff; }
+  .tile span { position: absolute; left: 14px; bottom: 12px; font-size: 13px; }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 80px; display: flex; align-items: center; justify-content: center; gap: 12px; }
+  .bar b { width: 48px; height: 48px; border-radius: 50%; background: #3c4043; }
+  .bar .leave { width: 72px; border-radius: 24px; background: #ea4335; }
+  .bar em { position: absolute; left: 24px; font-style: normal; font-size: 15px; }
+  .end { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 20px; }
+  .end h1 { font: 400 34px system-ui; margin: 0; }
+  .end u { text-decoration: none; padding: 10px 24px; border-radius: 999px; background: #8ab4f8; color: #202124; font-weight: 500; }
+  [role="region"] { position: absolute; left: 0; bottom: 96px; }
+</style></head><body>${ended ? `<div class="end"><h1>Você saiu da reunião</h1><u>Voltar à tela inicial</u></div>` : `
+  <div class="stage">
+    <div class="tile"><i style="background:#7b61ff">A</i><span>Ana Ribeiro</span></div>
+    <div class="tile"><i style="background:#0b8043">B</i><span>Bruno Tavares</span></div>
+    <div class="tile"><i style="background:#d93025">C</i><span>Carla Nogueira</span></div>
+    <div class="tile"><i style="background:#f29900">D</i><span>Daniel Prado</span></div>
+  </div>
+  <div role="region" tabindex="0" id="captions"></div>
+  <div class="bar"><em>10:42 | Planejamento semanal</em><b></b><b></b><b></b><b></b><b class="leave" aria-label="Sair da chamada"></b></div>`}
+  <script src="/dist/content.js"></script></body></html>`;
+// O chrome.* que o content script enxerga: o port do sinal de vida responde
+// com o estado da foto, e as mensagens ao background não fazem nada.
+const callStub = (state) => `
+  const now = Date.now();
+  let beats = 0;
+  const states = ({ pronto: { recording: false, session: null },
+    gravando: { recording: true, startedAt: now - 754000, session: { id: "live", status: "recording" } },
+    pronta: { recording: false, session: { id: "s1", status: "done" } } });
+  // O painel só mostra a Sessão que a página viu ser gravada: a foto "pronta"
+  // passa primeiro por um sinal de vida gravando.
+  const reply = () => ${JSON.stringify(state)} === "pronta" && beats++ === 0 ? { recording: true, startedAt: now, session: { id: "s1", status: "recording" } } : states[${JSON.stringify(state)}];
+  window.chrome = {
+    runtime: { id: "x", getURL: (u) => "/" + u, sendMessage: async () => ({ ok: true }), onMessage: { addListener() {} },
+      connect: () => { const ls = []; return { onMessage: { addListener: (f) => ls.push(f) }, onDisconnect: { addListener() {} },
+        postMessage: () => { const r = reply(); setTimeout(() => ls.forEach((f) => f({ panel: true, anyRecording: r.recording, autoStartPending: false, startedAt: null, ...r })), 0); } }; } },
+    storage: { local: { get: async () => ({}), set: async () => {} } },
+  };`;
+// Legendas de mentira no layout que lib/meet.js lê: três pessoas falam, e só a
+// última segue com o texto crescendo, que é o que a marca como falando agora.
+const speak = () => {
+  const region = document.getElementById("captions");
+  const line = (name) => {
+    const block = document.createElement("div"), who = document.createElement("div"), text = document.createElement("div");
+    block.className = "nMcdL"; who.className = "NWpY1d"; text.className = "ygicle";
+    who.textContent = name; text.textContent = "Bom dia";
+    block.append(who, text); region.append(block);
+    return text;
+  };
+  line("Ana Ribeiro"); line("Bruno Tavares");
+  const live = line("Carla Nogueira");
+  setInterval(() => (live.textContent += " e"), 400);
+};
+
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const server = http.createServer((req, res) => {
@@ -99,6 +162,32 @@ const seed = async () => {
     await p.goto(root + page);
     await p.waitForTimeout(1200);
     if (scroll && scroll !== "top") await p.evaluate((id) => document.getElementById(id).scrollIntoView({ block: "center" }), scroll);
+    await p.screenshot({ path: `${out}${name}.png` });
+    console.log(`${out}${name}.png`);
+    await ctx.close();
+  }
+  const panelShots = [
+    ["painel-pronto", "pronto", "dark"],
+    ["painel-gravando", "gravando", "dark"],
+    ["painel-pronta", "pronta", "dark"],
+  ];
+  for (const [name, state, scheme] of panelShots.filter((s) => s[0].includes(filter))) {
+    // Sem animação: o ponto de "Gravando" sai na cor cheia, não no meio do pulso.
+    const ctx = await browser.newContext({ viewport: { width: 1180, height: 700 }, colorScheme: scheme, deviceScaleFactor: 2, reducedMotion: "reduce" });
+    const p = await ctx.newPage();
+    p.on("pageerror", (e) => console.log(name, "pageerror:", e.message));
+    await p.route("https://meet.google.com/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.href === CALL_URL) return route.fulfill({ contentType: "text/html", body: callPage(state === "pronta") });
+      const file = path.join(ROOT, decodeURIComponent(url.pathname));
+      if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return route.fulfill({ status: 404, body: "" });
+      return route.fulfill({ contentType: TYPES[path.extname(file)] || "application/octet-stream", body: fs.readFileSync(file) });
+    });
+    await p.addInitScript(callStub(state));
+    await p.goto(CALL_URL);
+    if (state === "gravando") await p.evaluate(speak);
+    // O bastante para as duas primeiras falas fecharem (2,5 s sem texto novo).
+    await p.waitForTimeout(state === "gravando" ? 4500 : 2500);
     await p.screenshot({ path: `${out}${name}.png` });
     console.log(`${out}${name}.png`);
     await ctx.close();

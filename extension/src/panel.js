@@ -1,0 +1,546 @@
+// O Painel na página da reunião: o desenho. O que mostrar vem pronto de
+// lib/panel-model.js; aqui só existe DOM.
+//
+// Mora num Shadow DOM fechado, num elemento pendurado no <html>: o CSS do site
+// não entra e o nosso não sai. Nenhum innerHTML: o Meet e o Teams exigem Trusted
+// Types, e uma atribuição crua estoura lá. Tudo é nó criado e textContent.
+//
+// Nada daqui pode estourar para dentro da página: toda entrada tem try/catch.
+
+import { clampTop, fitMode, fmtTimer, normalizeUi, sideFor, viewKey, UI_KEY, PANEL_WIDTH, EDGE_MARGIN } from "./lib/panel-model.js";
+
+const HOST_ID = "meet-whisper-panel";
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+// Nomes próprios de família: "Fredoka" e "Nunito" poderiam esbarrar numa fonte
+// que a página já declarou com outro arquivo.
+const FONTS = [
+  ["MW Fredoka", "fredoka-600.woff2", "600"],
+  ["MW Fredoka", "fredoka-700.woff2", "700"],
+  ["MW Nunito", "nunito-700.woff2", "700"],
+];
+
+const CSS = `
+:host { all: initial; }
+[hidden] { display: none !important; }
+* { box-sizing: border-box; }
+.root {
+  --ink: #05071a; --surface: #1c2148; --bg: #282e60; --line-soft: #30376e;
+  --text: #f4f5ff; --text-2: #a9aedd; --text-3: #7479ac; --accent: #9db1ff;
+  --sun: #ffd43b; --sun-ink: #141b4d; --rec: #ff5a5f; --ok: #2fcb71; --warn: #ffa726;
+  --rec-text: #ff7a7e;
+  --display: 'MW Fredoka', ui-rounded, 'SF Pro Rounded', 'Segoe UI', system-ui, sans-serif;
+  --body: 'MW Nunito', ui-rounded, 'SF Pro Rounded', 'Segoe UI', system-ui, sans-serif;
+  display: block; color: var(--text);
+  font: 700 13px/1.25 var(--body); font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased; text-align: left;
+  user-select: none; -webkit-user-select: none;
+}
+@media (prefers-color-scheme: light) {
+  .root {
+    --ink: #141b4d; --surface: #fffdf5; --bg: #f0edff; --line-soft: #e4e0f5;
+    --text: #141b4d; --text-2: #5a6199; --text-3: #8a90bf; --accent: #2447e0;
+    --rec-text: #e8323c;
+  }
+}
+
+.mark {
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  width: 28px; height: 28px; flex: none; border-radius: 28%;
+  background: var(--sun); border: 2px solid var(--sun-ink);
+}
+.mark i { display: block; width: 2.5px; border-radius: 2px; background: var(--sun-ink); }
+
+.card {
+  width: ${PANEL_WIDTH}px; padding: 12px 14px 14px;
+  background: var(--surface); border: 2px solid var(--ink); border-radius: 18px;
+  box-shadow: 0 4px 0 var(--ink);
+}
+.head { display: flex; align-items: center; gap: 8px; cursor: grab; touch-action: none; }
+.head:active { cursor: grabbing; }
+.name {
+  flex: 1; min-width: 0; font: 600 15px/1 var(--display); color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.icon {
+  width: 28px; height: 28px; flex: none; padding: 0; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-2); background: var(--bg);
+  border: 2px solid var(--ink); border-radius: 999px; box-shadow: 0 2px 0 var(--ink);
+  transition: transform 0.08s, box-shadow 0.08s;
+}
+.icon:hover { color: var(--text); }
+.icon:active { transform: translateY(2px); box-shadow: 0 0 0 var(--ink); }
+.icon svg { width: 14px; height: 14px; display: block; }
+
+.state { display: flex; align-items: center; gap: 8px; margin-top: 14px; min-height: 18px; }
+.dot {
+  width: 11px; height: 11px; flex: none; border-radius: 50%;
+  background: var(--text-3); border: 1.5px solid var(--ink);
+}
+.label { font: 700 13px/1 var(--display); letter-spacing: 0.03em; color: var(--text); }
+[data-tone="ok"] .dot { background: var(--ok); }
+[data-tone="busy"] .dot { background: var(--warn); }
+[data-tone="rec"] .dot { background: var(--rec); }
+[data-tone="rec"] .label { color: var(--rec-text); }
+[data-state="recording"] .dot, [data-tone="busy"] .dot { animation: mw-pulse 1.4s ease-in-out infinite; }
+@keyframes mw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+
+.timer { margin-top: 8px; font: 700 40px/1 var(--display); color: var(--text); }
+
+.bar {
+  margin-top: 10px; height: 8px; overflow: hidden; border-radius: 999px;
+  background: var(--bg); border: 1.5px solid var(--ink);
+}
+.bar span { display: block; height: 100%; width: 0; background: var(--sun); transition: width 0.3s; }
+
+.main {
+  display: block; width: 100%; height: 44px; margin-top: 14px; padding: 0 16px; cursor: pointer;
+  font: 600 15px/1 var(--display); color: var(--sun-ink); background: var(--sun);
+  border: 2px solid var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--ink);
+  transition: transform 0.08s, box-shadow 0.08s;
+}
+.main.stop { background: var(--rec); }
+.main:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+.main:disabled { background: var(--bg); color: var(--text-3); opacity: 0.75; cursor: not-allowed; }
+
+.speakers { margin-top: 14px; padding-top: 12px; border-top: 2px solid var(--line-soft); }
+.speakers-label { font: 600 11px/1 var(--display); letter-spacing: 0.06em; color: var(--accent); margin-bottom: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 104px; overflow-y: auto; scrollbar-width: thin; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  padding: 3px 9px; border-radius: 999px; border: 2px solid var(--ink);
+  background: var(--bg); color: var(--text); font: 700 12px/1.25 var(--body);
+}
+.chip b { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text-3); border: 1.5px solid var(--ink); }
+.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip.on { background: var(--sun); color: var(--sun-ink); }
+.chip.on b { background: var(--rec); }
+
+.pill {
+  position: relative; display: flex; align-items: center; gap: 8px; margin-left: auto;
+  padding: 4px; cursor: pointer; touch-action: none;
+  color: var(--text); font: 700 15px/1 var(--display);
+  background: var(--surface); border: 2px solid var(--ink); border-radius: 999px;
+  box-shadow: 0 3px 0 var(--ink);
+}
+.pill .mark { border-radius: 50%; }
+.pill-time { padding-right: 10px; }
+.pill .dot { position: absolute; top: -3px; left: -3px; }
+.pill.text .dot { position: static; margin-left: 2px; }
+
+.icon:focus-visible, .main:focus-visible, .pill:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .dot { animation: none !important; }
+  .icon, .main, .bar span { transition: none; }
+}
+`;
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function icon(d) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "3");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", d);
+  svg.append(path);
+  return svg;
+}
+
+// A marca: quadrado amarelo de cantos redondos com cinco barras de voz.
+function mark() {
+  const m = el("span", "mark");
+  m.setAttribute("aria-hidden", "true");
+  for (const h of [7, 12, 17, 10, 5]) {
+    const bar = el("i");
+    bar.style.height = `${h}px`;
+    m.append(bar);
+  }
+  return m;
+}
+
+function iconButton(label, d) {
+  const b = el("button", "icon");
+  b.type = "button";
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  b.append(icon(d));
+  return b;
+}
+
+let fontsRequested = false;
+
+// As fontes vêm da própria extensão (web_accessible_resources). Regra
+// @font-face dentro de shadow root não vale em nenhum navegador, então elas
+// entram pela FontFace API. Se o site bloquear, ficam as do sistema.
+function loadFonts() {
+  if (fontsRequested) return;
+  fontsRequested = true;
+  try {
+    if (typeof FontFace !== "function" || !document.fonts) return;
+    for (const [family, file, weight] of FONTS) {
+      const face = new FontFace(family, `url("${chrome.runtime.getURL(`fonts/${file}`)}") format("woff2")`, { weight, style: "normal", display: "swap" });
+      document.fonts.add(face);
+      face.load().catch(() => {});
+    }
+  } catch {}
+}
+
+/**
+ * `onAction(action)`: "start", "stop", "view", "transcribe" ou "close".
+ * Devolve `render(view, { startedAt, speakers })` e `destroy()`.
+ */
+export function createPanel({ onAction }) {
+  let host = null;
+  let parts = null;
+  let ui = normalizeUi(null);
+  let uiLoaded = false;
+  let destroyed = false;
+  let wanted = { view: null, startedAt: null, speakers: [] };
+  let paintedKey = null;
+  let paintedSpeakers = null;
+  let tick = null;
+  let suppressClick = false;
+  let resizeQueued = false;
+  let shadowRoot = null;
+  let wantSpeakers = false;
+  // Numa janela baixa o painel encolhe para não cobrir a barra da call: perde
+  // a lista de quem falou e, se nem assim couber, vira a pílula. Não mexe no
+  // recolhido que o usuário salvou.
+  let squeeze = "full";
+
+  const safely = (fn) => (...args) => {
+    try {
+      return fn(...args);
+    } catch (err) {
+      console.warn("[meet-whisper] painel:", err);
+    }
+  };
+
+  // A posição e o recolhido são lidos uma vez, antes do primeiro desenho: sem
+  // isso o painel nasceria aberto e fecharia logo em seguida.
+  Promise.resolve()
+    .then(() => chrome.storage.local.get(UI_KEY))
+    .then((saved) => {
+      ui = normalizeUi(saved?.[UI_KEY]);
+    })
+    .catch(() => {})
+    .then(() => {
+      uiLoaded = true;
+      safely(paint)();
+    });
+
+  function saveUi() {
+    try {
+      Promise.resolve(chrome.storage.local.set({ [UI_KEY]: { collapsed: ui.collapsed, top: ui.top, side: ui.side } })).catch(() => {});
+    } catch {}
+  }
+
+  function setHostStyle(name, value) {
+    host.style.setProperty(name, value, "important");
+  }
+
+  function applySide() {
+    setHostStyle("right", ui.side === "left" ? "auto" : `${EDGE_MARGIN}px`);
+    setHostStyle("left", ui.side === "left" ? `${EDGE_MARGIN}px` : "auto");
+  }
+
+  function build() {
+    host = document.createElement("div");
+    host.id = HOST_ID;
+    // No próprio elemento e com !important: é a única parte que o CSS do site
+    // alcança.
+    setHostStyle("all", "initial");
+    setHostStyle("position", "fixed");
+    applySide();
+    setHostStyle("top", `${ui.top}px`);
+    setHostStyle("z-index", "2147483646");
+    setHostStyle("display", "block");
+
+    const shadow = host.attachShadow({ mode: "closed" });
+    shadowRoot = shadow;
+    // Folha construída primeiro: não passa pela CSP de estilo da página. Onde
+    // ela não é aceita num content script, um <style> comum faz o mesmo.
+    let styled = false;
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(CSS);
+      shadow.adoptedStyleSheets = [sheet];
+      styled = shadow.adoptedStyleSheets.length === 1;
+    } catch {}
+    if (!styled) shadow.append(el("style", null, CSS));
+
+    const root = el("div", "root");
+
+    const pill = el("button", "pill");
+    pill.type = "button";
+    pill.setAttribute("aria-label", "Abrir Meet Whisper");
+    pill.setAttribute("aria-expanded", "false");
+    const pillDot = el("span", "dot");
+    const pillTime = el("span", "pill-time");
+    pill.append(mark(), pillDot, pillTime);
+
+    const card = el("section", "card");
+    card.setAttribute("aria-label", "Meet Whisper");
+    const head = el("div", "head");
+    const close = iconButton("Fechar", "M6 6l12 12M18 6L6 18");
+    const collapse = iconButton("Recolher", "M9 5l7 7-7 7");
+    head.append(mark(), el("span", "name", "Meet Whisper"), close, collapse);
+
+    const state = el("div", "state");
+    const label = el("span", "label");
+    label.setAttribute("role", "status");
+    state.append(el("span", "dot"), label);
+
+    const timer = el("div", "timer");
+    const bar = el("div", "bar");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "100");
+    const barFill = el("span");
+    bar.append(barFill);
+
+    const main = el("button", "main");
+    main.type = "button";
+
+    const speakers = el("div", "speakers");
+    const chips = el("div", "chips");
+    speakers.append(el("div", "speakers-label", "Quem já falou"), chips);
+
+    card.append(head, state, timer, bar, main, speakers);
+    root.append(pill, card);
+    shadow.append(root);
+
+    // Clicar no painel não tira o foco da call: o mousedown é quem move o foco,
+    // e sem ele o clique continua valendo. Pelo teclado os botões seguem
+    // alcançáveis, e as teclas apertadas aqui não viram atalho do site.
+    root.addEventListener("mousedown", (e) => e.preventDefault());
+    for (const type of ["keydown", "keyup", "keypress"]) root.addEventListener(type, (e) => e.stopPropagation());
+
+    main.addEventListener("click", safely(() => {
+      const action = wanted.view?.button?.action;
+      if (action) onAction(action);
+    }));
+    close.addEventListener("click", safely(() => onAction("close")));
+    collapse.addEventListener("click", safely(() => setCollapsed(true)));
+    pill.addEventListener("click", safely(() => {
+      if (suppressClick) return;
+      setCollapsed(false);
+    }));
+    bindDrag(head, false);
+    bindDrag(pill, true);
+    window.addEventListener("resize", onResize);
+
+    parts = { root, pill, pillTime, card, close, collapse, label, timer, bar, barFill, main, speakers, chips };
+  }
+
+  // Arrasta na vertical, colado a uma borda: a da metade da janela onde o
+  // ponteiro está. O limite é o mesmo do desenho: nunca sobre a barra da call.
+  function bindDrag(handle, handleIsButton) {
+    let drag = null;
+    handle.addEventListener("pointerdown", safely((e) => {
+      if (e.button !== 0) return;
+      if (!handleIsButton && e.target.closest?.("button")) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, top: ui.top, height: parts.root.offsetHeight, moved: false };
+      try {
+        handle.setPointerCapture(e.pointerId);
+      } catch {}
+    }));
+    handle.addEventListener("pointermove", safely((e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dy = e.clientY - drag.y;
+      if (!drag.moved && Math.abs(dy) < 4 && Math.abs(e.clientX - drag.x) < 4) return;
+      drag.moved = true;
+      ui.top = clampTop(drag.top + dy, window.innerHeight, drag.height);
+      setHostStyle("top", `${ui.top}px`);
+      const side = sideFor(e.clientX, window.innerWidth);
+      if (side !== ui.side) {
+        ui.side = side;
+        applySide();
+      }
+    }));
+    const end = safely((e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const moved = drag.moved;
+      drag = null;
+      try {
+        handle.releasePointerCapture(e.pointerId);
+      } catch {}
+      if (!moved) return;
+      // O clique que vem logo depois de soltar não é um clique: foi o arrasto.
+      suppressClick = true;
+      setTimeout(() => (suppressClick = false), 0);
+      saveUi();
+    });
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  }
+
+  function onResize() {
+    if (resizeQueued) return;
+    resizeQueued = true;
+    requestAnimationFrame(safely(() => {
+      resizeQueued = false;
+      if (host) fit();
+    }));
+  }
+
+  const pillShown = () => ui.collapsed || squeeze === "pill";
+
+  // As leituras de layout acontecem aqui, por mudança de estado ou de janela,
+  // nunca por tique do relógio. Mede o painel inteiro e só então decide o
+  // quanto dele cabe.
+  function fit() {
+    const p = parts;
+    squeeze = "full";
+    p.card.hidden = ui.collapsed;
+    p.pill.hidden = !ui.collapsed;
+    p.speakers.hidden = !wantSpeakers;
+    if (!ui.collapsed) {
+      const speakersHeight = wantSpeakers ? p.speakers.offsetHeight + 14 : 0;
+      squeeze = fitMode(p.root.offsetHeight, speakersHeight, window.innerHeight);
+      if (squeeze !== "full") p.speakers.hidden = true;
+      if (squeeze === "pill") {
+        p.card.hidden = true;
+        p.pill.hidden = false;
+      }
+    }
+    const top = clampTop(ui.top, window.innerHeight, p.root.offsetHeight);
+    setHostStyle("top", `${top}px`);
+    paintTimer();
+  }
+
+  function setCollapsed(next) {
+    // Só quem já estava com o foco aqui dentro (teclado) o leva junto para o
+    // botão que sobra na tela. Com o mouse o painel nunca pega o foco.
+    const focused = shadowRoot?.activeElement;
+    const keepFocus = Boolean(parts) && (focused === parts.collapse || focused === parts.pill);
+    ui.collapsed = next;
+    saveUi();
+    paintedKey = null;
+    paint();
+    if (keepFocus && parts) (parts.pill.hidden ? parts.collapse : parts.pill).focus({ preventScroll: true });
+  }
+
+  function stopTick() {
+    if (tick) clearInterval(tick);
+    tick = null;
+  }
+
+  // O relógio anda uma vez por segundo e mexe num texto só: o grande com o
+  // painel aberto, o da pílula com ele recolhido.
+  function paintTimer() {
+    if (!parts || wanted.startedAt == null) return;
+    const text = fmtTimer(Date.now() - wanted.startedAt);
+    if (wanted.view?.state !== "recording") return;
+    const target = pillShown() ? parts.pillTime : parts.timer;
+    if (target.textContent !== text) target.textContent = text;
+  }
+
+  function unmount() {
+    stopTick();
+    if (!host) return;
+    window.removeEventListener("resize", onResize);
+    host.remove();
+    host = null;
+    parts = null;
+    shadowRoot = null;
+    squeeze = "full";
+    paintedKey = null;
+    paintedSpeakers = null;
+  }
+
+  function paintSpeakers(list) {
+    const key = list.map((s) => `${s.active ? 1 : 0}${s.name}`).join("\n");
+    if (key === paintedSpeakers) return false;
+    paintedSpeakers = key;
+    parts.chips.replaceChildren(
+      ...list.map((s) => {
+        const chip = el("span", s.active ? "chip on" : "chip");
+        chip.append(el("b"), el("span", null, s.name));
+        return chip;
+      })
+    );
+    return true;
+  }
+
+  function paint() {
+    if (destroyed || !uiLoaded) return;
+    const { view } = wanted;
+    if (!view) return unmount();
+
+    if (!host) {
+      loadFonts();
+      build();
+    }
+    // O site pode ter trocado o documento inteiro por baixo (SPA): volta.
+    if (!host.isConnected) document.documentElement.append(host);
+
+    const p = parts;
+    const key = `${ui.collapsed ? "c" : "o"}|${viewKey(view)}`;
+    let changed = false;
+    if (key !== paintedKey) {
+      paintedKey = key;
+      changed = true;
+      p.root.dataset.state = view.state;
+      p.root.dataset.tone = view.tone;
+      // A pílula diz o estado sozinha: o ponto na cor dele e, quando há o que
+      // ler, um texto (o relógio da gravação, "Pronta", "Falhou").
+      p.pill.classList.toggle("text", Boolean(view.pill));
+      p.pillTime.hidden = !view.pill;
+      if (view.state !== "recording") p.pillTime.textContent = view.pill;
+      p.pill.title = view.label;
+      p.pill.setAttribute("aria-label", `Abrir Meet Whisper, ${view.label}`);
+      p.label.textContent = view.label;
+      p.label.title = view.detail || "";
+      p.close.hidden = !view.closable;
+      p.timer.hidden = view.state !== "recording";
+      p.bar.hidden = view.progress == null;
+      if (view.progress != null) {
+        p.barFill.style.width = `${Math.max(view.progress, 4)}%`;
+        p.bar.setAttribute("aria-valuenow", String(view.progress));
+      }
+      p.main.hidden = !view.button;
+      if (view.button) {
+        p.main.textContent = view.button.label;
+        p.main.className = view.button.kind === "stop" ? "main stop" : "main";
+        p.main.disabled = Boolean(view.button.disabled);
+      }
+    }
+
+    const list = view.showSpeakers ? wanted.speakers : [];
+    if (paintSpeakers(list)) changed = true;
+    wantSpeakers = list.length > 0;
+
+    if (view.state === "recording") {
+      if (!changed) paintTimer();
+      if (!tick) tick = setInterval(safely(paintTimer), 1000);
+    } else {
+      stopTick();
+    }
+
+    if (changed) fit();
+  }
+
+  return {
+    render: safely((view, { startedAt = null, speakers = [] } = {}) => {
+      wanted = { view, startedAt, speakers };
+      paint();
+    }),
+    destroy: safely(() => {
+      destroyed = true;
+      unmount();
+    }),
+  };
+}

@@ -1,10 +1,12 @@
 // O que roda dentro da aba da reunião (Meet ou Teams): manda sinal de vida,
-// avisa que dá pra gravar e repassa as falas. Quem sabe ler o DOM de cada site
+// mostra o painel na página e repassa as falas. Quem sabe ler o DOM de cada site
 // é o adapter dele (lib/meet.js, lib/teams.js), escolhido pela URL em
 // lib/platform.js. Aqui não há um seletor nem um hostname sequer.
 
 import { platformFor } from "./lib/platform.js";
 import { serve, call, post, alive, openPort, BACKGROUND, CONTENT, HEARTBEAT_PORT } from "./lib/bus.js";
+import { panelView, shortError, createSpeakerTracker } from "./lib/panel-model.js";
+import { createPanel } from "./panel.js";
 
 // O site não muda enquanto a página vive: o adapter é escolhido uma vez.
 const site = platformFor(location.href);
@@ -23,13 +25,11 @@ function start(site) {
   // o que se falou até a gravação recomeçar (13/11/2026: 40 s e 89 s perdidos).
   // Com a tela de fim ("Você saiu da reunião"), o fim é confirmado na hora.
   const MEETING_END_GRACE_MS = 45_000;
-  const NUDGE_KEY = "mw-nudge-shown";
 
   let recording = false;
   let wasInMeeting = false;
   let inCallNow = false;
   let leftCallAt = null;
-  let shortcut = "";
   let speakerBuffer = [];
   let stopCaptions = null;
   let stopMic = null;
@@ -85,7 +85,10 @@ function start(site) {
   // porque a partir daí os eventos dele seriam descartados de qualquer jeito.
   let captionsActive = false;
   let turnedCaptionsOn = false;
-  const pushSpeech = (ev) => speakerBuffer.push(ev);
+  const pushSpeech = (ev) => {
+    speakerBuffer.push(ev);
+    if (talkers.apply(ev)) updatePanel();
+  };
 
   function dropMicObserver() {
     stopMic?.();
@@ -104,6 +107,7 @@ function start(site) {
     if (next === recording) return;
     recording = next;
     if (recording) {
+      talkers.reset();
       captionsActive = false;
       // O observer entra ANTES do clique: ele injeta o estilo que esconde o
       // painel, então as legendas já nascem invisíveis — sem flash na tela.
@@ -165,7 +169,109 @@ function start(site) {
     flushTimer = null;
     speakerBuffer = [];
     recording = false;
-    hideNudge();
+    clearTimeout(noticeTimer);
+    panel?.destroy();
+    panel = null;
+  }
+
+  // === Painel ===
+  // A telinha da extensão na página da reunião: aparece sozinha quando a call
+  // está de pé e fica depois dela só enquanto houver o que mostrar da Sessão
+  // recém-gravada. O que mostrar é decidido em lib/panel-model.js, com o que o
+  // background conta desta aba (na resposta do sinal de vida e em avisos de
+  // mudança); o desenho é de src/panel.js. Substitui os avisos cinzas que
+  // pediam o clique no ícone.
+  const NOTICE_MS = 4000;
+  const talkers = createSpeakerTracker();
+  let panel = null; // criado na primeira vez que há o que mostrar
+  let panelEnabled = false; // até o background dizer que a opção está ligada
+  let tabState = { startedAt: null, session: null, anyRecording: false, autoStartPending: false, needsIcon: false };
+  let dismissedId = null; // a Sessão que o usuário fechou, ou a da call anterior
+  // A Sessão que ESTA página viu ser gravada. O background guarda a última de
+  // cada aba e nem sempre fica sabendo que a página morreu (ele estava
+  // dormindo): sem isto, recarregar a aba dias depois traria "Pronta" de uma
+  // reunião antiga numa página fora de call.
+  let ownSessionId = null;
+  // O site trocou a URL, sem recarregar, para uma página que não é de reunião
+  // (o Meet volta para a tela inicial assim em alguns fluxos). O sinal de vida
+  // para ali e as marcas de call ficam como estavam: o painel não se fia nelas.
+  let leftCallPage = false;
+  let actionPending = false;
+  let notice = "";
+  let noticeTimer = null;
+
+  function applyTabState(status) {
+    if (!status) return;
+    panelEnabled = status.panel !== false;
+    tabState = {
+      startedAt: status.startedAt ?? null,
+      session: status.session || null,
+      anyRecording: Boolean(status.anyRecording),
+      autoStartPending: Boolean(status.autoStartPending),
+      needsIcon: Boolean(status.needsIcon),
+    };
+    if (status.recording && status.session?.id) ownSessionId = status.session.id;
+    setRecording(Boolean(status.recording));
+    updatePanel();
+  }
+
+  function updatePanel() {
+    const view = panelView({
+      enabled: panelEnabled,
+      // Dentro da tolerância de fim de call o painel fica: a barra do site some
+      // por instantes ao reconectar, e ele não pisca junto.
+      callLive: !leftCallPage && (inCallNow || wasInMeeting),
+      recording,
+      startedAt: tabState.startedAt,
+      session: tabState.session?.id === ownSessionId ? tabState.session : null,
+      dismissedId,
+      pending: actionPending || (tabState.autoStartPending && !recording),
+      otherRecording: tabState.anyRecording && !recording,
+      needsIcon: tabState.needsIcon,
+      notice,
+    });
+    if (!view && !panel) return;
+    if (!panel) panel = createPanel({ onAction: onPanelAction });
+    panel.render(view, { startedAt: tabState.startedAt, speakers: talkers.list() });
+  }
+
+  function showNotice(text) {
+    notice = text;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => {
+      notice = "";
+      updatePanel();
+    }, NOTICE_MS);
+  }
+
+  async function onPanelAction(action) {
+    const sid = tabState.session?.id;
+    if (action === "close") {
+      dismissedId = sid ?? null;
+      return updatePanel();
+    }
+    if (action === "view") {
+      if (sid) post(BACKGROUND, "openViewer", { id: sid });
+      return;
+    }
+    if (actionPending) return;
+    actionPending = true;
+    updatePanel();
+    let res = null;
+    try {
+      // `gesture: false`: clique na página não vale como invocação para o
+      // tabCapture do Chrome, e o background grava de dentro da página.
+      if (action === "start") res = await call(BACKGROUND, "start", { gesture: false });
+      else if (action === "stop") res = await call(BACKGROUND, "stop");
+      else if (action === "transcribe" && sid) res = await call(BACKGROUND, "transcribe", { id: sid });
+    } finally {
+      actionPending = false;
+    }
+    if (!alive()) return;
+    // Sem diálogo: o erro curto ocupa a linha de estado por alguns segundos.
+    if (action === "start" && !res?.ok) showNotice(shortError(res?.error));
+    if (action === "transcribe" && !res?.ok) showNotice("Não deu para transcrever");
+    updatePanel();
   }
 
   // === Sinal de vida ===
@@ -179,14 +285,7 @@ function start(site) {
   function heartbeatPort() {
     if (hbPort) return hbPort;
     hbPort = openPort(HEARTBEAT_PORT, {
-      onMessage: (status) => {
-        shortcut = status.shortcut || "";
-        setRecording(Boolean(status.recording));
-        // Com um início automático a caminho, o aviso espera: mandar clicar no
-        // ícone segundos antes de a gravação começar sozinha só confunde. Se a
-        // tentativa falhar, o background para de avisar e o aviso sai aqui.
-        if (inCallNow && !status.anyRecording && !status.autoStartPending) maybeShowNudge();
-      },
+      onMessage: applyTabState,
       // O service worker dormiu (ou a extensão recarregou): solta o port e deixa
       // o próximo tick reconectar — se o contexto morreu de vez, o tick se mata.
       onDisconnect: () => {
@@ -198,7 +297,18 @@ function start(site) {
 
   function heartbeat() {
     if (!alive()) return die();
-    if (!site.canHostCall(location.href)) return;
+    try {
+      beat();
+    } finally {
+      updatePanel();
+    }
+  }
+
+  function beat() {
+    if (!site.canHostCall(location.href)) {
+      leftCallPage = true;
+      return;
+    }
     let inCall = site.isInActiveCall();
     // A tela de fim manda mais do que a conexão, que pode demorar a fechar.
     if (!inCall && wasInMeeting && Date.now() - pageCallAt < PAGE_CALL_FRESH_MS && !site.isOnEndScreen()) inCall = true;
@@ -212,8 +322,11 @@ function start(site) {
     }
 
     if (inCall) {
+      // Outra call começou nesta aba: o que sobrou da anterior no painel sai.
+      if ((!wasInMeeting || leftCallPage) && !recording && tabState.session) dismissedId = tabState.session.id;
       wasInMeeting = true;
       leftCallAt = null;
+      leftCallPage = false;
     } else if (wasInMeeting) {
       // Saída de call sem navegação (o Meet é SPA): a tela de fim confirma na
       // hora; sem ela, debounce pra não disparar em transições de layout.
@@ -252,77 +365,21 @@ function start(site) {
   }
 
   serve(CONTENT, {
-    recordingStarted: () => {
+    recordingStarted: (msg) => {
+      applyTabState(msg);
       setRecording(true);
-      hideNudge();
       // O start pode ter corrido antes de o background conhecer o estado do mic
       // (SW recém-acordado): reafirma o mudo atual pra captura já nascer certa.
       if (meetMic) post(BACKGROUND, "meetMicMuted", { muted: meetMic.muted });
     },
-    recordingStopped: () => setRecording(false),
-    // O início automático foi recusado pelo Chrome (falta o gesto): mostra o
-    // aviso NA PÁGINA, na hora, dizendo qual gesto falta. Um botão clicável não
-    // resolveria — clique dentro da página não conta como invocação pro
-    // tabCapture; o que este aviso faz é apontar o gesto que conta.
-    readyNudge: () => {
-      maybeShowNudge(true, shortcut
-        ? `Meet Whisper: para gravar, use ${shortcut} ou clique no ícone da extensão.`
-        : "Meet Whisper: para gravar, clique no ícone da extensão.");
+    recordingStopped: (msg) => {
+      applyTabState(msg);
+      setRecording(false);
     },
+    // A Sessão desta aba mudou (transcrevendo, pronta, falhou) ou o progresso
+    // andou. Chega mesmo com o sinal de vida calado, depois da call.
+    panelState: (msg) => applyTabState(msg),
   });
-
-  // === Aviso "pronto pra gravar" ===
-  // tabCapture exige um gesto no ícone/atalho da extensão, então não dá pra
-  // iniciar sozinho. O aviso aparece uma vez por reunião e some sozinho.
-  function maybeShowNudge(force = false, customText = null) {
-    if (!force) {
-      try {
-        if (sessionStorage.getItem(NUDGE_KEY) === location.href) return;
-        sessionStorage.setItem(NUDGE_KEY, location.href);
-      } catch {}
-      if (document.getElementById("mw-nudge")) return;
-    } else {
-      // Forçado (auto-start recusado): substitui o aviso genérico se ele já
-      // estiver na tela — a mensagem específica importa mais.
-      document.getElementById("mw-nudge")?.remove();
-    }
-
-    const el = document.createElement("div");
-    el.id = "mw-nudge";
-    el.style.cssText = [
-      "position:fixed", "bottom:96px", "left:16px", "z-index:2147483646",
-      "display:flex", "align-items:center", "gap:10px",
-      "background:rgba(32,33,36,0.95)", "color:#e8eaed",
-      "padding:10px 14px", "border-radius:12px",
-      "font:13px 'Google Sans',system-ui,sans-serif",
-      "box-shadow:0 4px 12px rgba(0,0,0,0.35)",
-      "transition:opacity 0.3s", "opacity:0",
-    ].join(";");
-
-    const text = document.createElement("span");
-    text.textContent = customText || (shortcut
-      ? `Meet Whisper: para gravar, use ${shortcut} ou clique no ícone da extensão.`
-      : "Meet Whisper: para gravar, clique no ícone da extensão.");
-
-    const close = document.createElement("button");
-    close.textContent = "✕";
-    close.setAttribute("aria-label", "Fechar aviso");
-    close.style.cssText =
-      "background:none;border:none;color:#9aa0a6;cursor:pointer;font-size:13px;padding:2px;line-height:1;";
-    close.addEventListener("click", hideNudge);
-
-    el.append(text, close);
-    document.body.appendChild(el);
-    requestAnimationFrame(() => (el.style.opacity = "1"));
-    setTimeout(hideNudge, 15_000);
-  }
-
-  function hideNudge() {
-    const el = document.getElementById("mw-nudge");
-    if (!el) return;
-    el.style.opacity = "0";
-    setTimeout(() => el.remove(), 350);
-  }
 
   heartbeatTimer = setInterval(heartbeat, HEARTBEAT_MS);
   heartbeat();

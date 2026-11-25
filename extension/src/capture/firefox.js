@@ -26,10 +26,10 @@ const emit = (type, payload = {}) => {
       handlers.onModelProgress?.(payload.progress);
       break;
     case "transcriptionDone":
-      handlers.onTranscriptionDone?.();
+      handlers.onTranscriptionDone?.(payload.id);
       break;
     case "transcriptionFailed":
-      handlers.onTranscriptionFailed?.(payload.error);
+      handlers.onTranscriptionFailed?.(payload.error, payload.id);
       break;
   }
 };

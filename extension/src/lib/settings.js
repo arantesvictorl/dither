@@ -271,6 +271,10 @@ export const DEFAULTS = {
   // sempre prometeu — e no Chrome o clique é justamente o gesto que o
   // tabCapture exige, então gastá-lo abrindo o popup custava um segundo clique.
   oneClickStart: true,
+  // O painel que aparece sozinho na página da reunião (src/panel.js). Ligado
+  // por padrão: é ele que mostra, sem clique nenhum, que a extensão está ali e
+  // gravando. Desligado, sobram o popup e o início automático.
+  inCallPanel: true,
   local: { model: DEFAULT_MODEL, precision: "auto" },
   diarization: {
     method: LOCAL,
@@ -370,6 +374,7 @@ export function normalize(raw = {}) {
     autoTranscribe: Boolean(raw?.autoTranscribe ?? DEFAULTS.autoTranscribe),
     autoStart: Boolean(raw?.autoStart ?? DEFAULTS.autoStart),
     oneClickStart: Boolean(raw?.oneClickStart ?? DEFAULTS.oneClickStart),
+    inCallPanel: Boolean(raw?.inCallPanel ?? DEFAULTS.inCallPanel),
     local: {
       model: String(raw?.local?.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL,
       precision: PRECISIONS.some((p) => p.id === raw?.local?.precision) ? raw.local.precision : "auto",
