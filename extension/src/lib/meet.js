@@ -91,7 +91,9 @@ export const DOCK = {
   tiles: [TILE_SELECTOR],
   techniques: [
     // O encaixe, como o painel de chat do próprio Meet: só o palco encolhe.
-    { id: "meet-palco", stage: true, find: findStage },
+    // Primeiro por margem, que convive com o chat aberto; depois por largura.
+    { id: "meet-palco", stage: true, mode: "margin", find: findStage },
+    { id: "meet-palco-largura", stage: true, mode: "width", find: findStage },
     { id: "meet-caixa", rules: [BODY_BOX, fill(DOCK_ROOT)] },
     // Sem mexer no body: só a raiz, na largura que sobra.
     { id: "meet-raiz", rules: [[DOCK_ROOT, { width: "calc(100vw - {w})", "max-width": "calc(100vw - {w})" }]] },

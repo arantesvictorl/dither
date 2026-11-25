@@ -54,7 +54,8 @@ test("cada site tem a sua lista de técnicas, e todas viram CSS", () => {
   }
   // No Meet o encaixe vem primeiro; a caixa é a reserva.
   assert.equal(PLATFORMS[0].dock.techniques[0].stage, true);
-  assert.match(techniqueCss(PLATFORMS[0].dock.techniques[1]), /#yDmH0d \{ width: 100% !important/);
+  assert.equal(PLATFORMS[0].dock.techniques[1].stage, true);
+  assert.match(techniqueCss(PLATFORMS[0].dock.techniques[2]), /#yDmH0d \{ width: 100% !important/);
   assert.match(techniqueCss(PLATFORMS[1].dock.techniques[0]), /#app \{ width: 100% !important/);
 });
 

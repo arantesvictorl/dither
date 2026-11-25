@@ -381,23 +381,30 @@ export function createPageEnv({ doc = document, win = window, width = DOCK_WIDTH
 
   /**
    * Acha o palco (o adapter sabe como), mede no tamanho natural e devolve a
-   * regra que o limita à largura que sobra ao lado do painel. max-width serve
-   * aos dois jeitos de um site dimensionar o palco: largura explícita e
-   * esquerda/direita. null quando não há palco ou não há espaço.
+   * regra que abre espaço ao lado dele. Dois jeitos, um por técnica:
+   *
+   *   margem   margin-right. O palco continua seguindo o site: quando ele abre
+   *            o painel de chat e encolhe o palco por conta própria, o nosso
+   *            espaço vai junto, e os dois painéis ficam lado a lado.
+   *   largura  max-width em pixels, para o site que escreve a largura do palco
+   *            à mão (aí a margem não encolhe nada). Não acompanha o chat.
+   *
+   * null quando não há palco ou não há espaço.
    */
   function stageCss(technique) {
     unmark();
     const el = technique.find(doc);
     const r = el && visibleRect(el);
     if (!r) return null;
-    const viewport = doc.documentElement.clientWidth;
-    const target = Math.floor(viewport - (SLOT_WIDTH + 2 * SLOT_GAP) - r.left);
+    const room = SLOT_WIDTH + SLOT_GAP;
+    const target = Math.floor(r.width - room);
     if (!(target >= MIN_SITE_WIDTH)) return null;
     el.setAttribute(STAGE_ATTR, "");
-    const height = win.innerHeight;
-    slot = { top: Math.max(8, Math.round(r.top)), bottom: Math.max(8, Math.round(height - r.bottom)), limit: r.left + target };
+    slot = { limit: r.left + target, mode: technique.mode === "width" ? "width" : "margin" };
     slotView = viewKey();
-    return `[${STAGE_ATTR}] { max-width: ${target}px !important; }`;
+    return slot.mode === "width"
+      ? `[${STAGE_ATTR}] { max-width: ${target}px !important; }`
+      : `[${STAGE_ATTR}] { margin-right: ${room}px !important; }`;
   }
 
   function judgeStage() {
@@ -410,9 +417,27 @@ export function createPageEnv({ doc = document, win = window, width = DOCK_WIDTH
     const inside = ["video", ...(site.tiles || [])].join(", ");
     for (const item of el.querySelectorAll(inside)) {
       const v = visibleRect(item);
-      if (v && v.right > slot.limit + SLACK) return { ok: false, why: "quadro ou vídeo não acompanhou o palco" };
+      if (v && v.right > r.right + SLACK) return { ok: false, why: "quadro ou vídeo não acompanhou o palco" };
     }
     return { ok: true, why: "" };
+  }
+
+  /**
+   * Onde o painel se encaixa AGORA: colado à direita do palco, da altura dele.
+   * Lido do palco a cada vez, e não guardado, porque o site o move (chat,
+   * lista de pessoas, janela).
+   */
+  function slotRect() {
+    const el = slot && doc.querySelector(`[${STAGE_ATTR}]`);
+    const r = el && visibleRect(el);
+    if (!r) return null;
+    const viewport = doc.documentElement.clientWidth;
+    const height = win.innerHeight;
+    return {
+      top: Math.max(8, Math.round(r.top)),
+      bottom: Math.max(8, Math.round(height - r.bottom)),
+      right: Math.max(SLOT_GAP, Math.round(viewport - (r.right + SLOT_GAP + SLOT_WIDTH))),
+    };
   }
 
   function clear() {
@@ -488,12 +513,13 @@ export function createPageEnv({ doc = document, win = window, width = DOCK_WIDTH
     log,
     stageCss,
     judgeStage,
-    /** O espaço aberto pelo encaixe ({ top, bottom }), ou null. */
+    /** O espaço aberto pelo encaixe ({ top, bottom, right }), ou null. */
     get slot() {
-      return slot;
+      return slotRect();
     },
-    /** A janela mudou desde que o encaixe foi medido. */
-    stageStale: () => Boolean(slot) && slotView !== viewKey(),
+    /** A janela mudou desde que o encaixe foi medido. Com margem não há conta
+     *  em pixels para refazer: o CSS já acompanha. */
+    stageStale: () => Boolean(slot) && slot.mode === "width" && slotView !== viewKey(),
     measure: () => measurePage({ doc, win, width, site, ignore }),
     /** O resize em curso foi disparado por nós. */
     get nudging() {

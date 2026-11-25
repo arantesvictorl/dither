@@ -98,9 +98,12 @@ const callPage = (ended, byWindow) => `<!doctype html><html lang="pt-BR"><head><
   .end h1 { font: 400 34px system-ui; margin: 0; }
   .end u { text-decoration: none; padding: 10px 24px; border-radius: 999px; background: #8ab4f8; color: #202124; font-weight: 500; }
   .cc { position: absolute; left: 0; bottom: 96px; }
+  #chat { position: absolute; top: 16px; right: 16px; bottom: 96px; width: 360px; border-radius: 16px; background: #fff; color: #202124; box-sizing: border-box; padding: 20px; font-size: 18px; }
+  #chat[hidden] { display: none; }
 </style></head><body><div id="yDmH0d"><c-wiz><div class="T4LgNb"><div class="kFwPee"><div class="crqnQb" jsname="RFn3Rd">${ended ? `<div class="end"><h1>Você saiu da reunião</h1><u>Voltar à tela inicial</u></div>` : `
   <div class="area" id="area">${PEOPLE.map(([name, color], i) => `<div class="tile" data-participant-id="p${i}"><i style="background:${color}">${name[0]}</i><span>${name}</span></div>`).join("")}</div>
   <div class="cc"><div role="region" tabindex="0" id="captions"></div></div>
+  <div id="chat" hidden>Mensagens na chamada</div>
   <div class="bar"><b></b><b></b><b></b><b></b><b class="leave" aria-label="Sair da chamada"></b><div class="side"><b></b><b></b></div></div>
   <div class="clock">10:42 | Planejamento semanal</div><div class="count">4</div>`}
   </div></div></div></c-wiz></div>
@@ -109,7 +112,10 @@ const callPage = (ended, byWindow) => `<!doctype html><html lang="pt-BR"><head><
     function layout() {
       root.style.cssText = "bottom: auto; right: auto; width: " + innerWidth + "px; height: " + innerHeight + "px;";
       if (!area) return;
-      area.style.inset = "16px 16px 96px";
+      // Com o chat do site aberto, o palco cede o lugar dele (como no Meet).
+      area.style.inset = window.__chat ? "16px 392px 96px 16px" : "16px 16px 96px";
+      const chat = document.getElementById("chat");
+      if (chat) chat.hidden = !window.__chat;
       const gap = 12, w = ${byWindow ? "innerWidth - 32" : "area.clientWidth"}, h = area.clientHeight;
       const tw = (w - gap) / 2, th = (h - gap) / 2;
       [...area.children].forEach((tile, i) => {
@@ -117,6 +123,7 @@ const callPage = (ended, byWindow) => `<!doctype html><html lang="pt-BR"><head><
       });
     }
     addEventListener("resize", layout);
+    window.__openChat = () => { window.__chat = true; layout(); };
     ${byWindow ? "" : "if (area) new ResizeObserver(layout).observe(area);"}
     layout();
   </script>
@@ -192,6 +199,8 @@ const speak = () => {
   const panelShots = [
     ["painel-pronto", "pronto", "dark", false],
     ["painel-gravando", "gravando", "dark", false],
+    // O chat do site aberto ao mesmo tempo: os dois painéis, lado a lado.
+    ["painel-chat", "gravando", "dark", false],
     ["painel-pronta", "pronta", "dark", false],
   ];
   for (const [name, state, scheme, byWindow] of panelShots.filter((s) => s[0].includes(filter))) {
@@ -211,6 +220,10 @@ const speak = () => {
     if (state === "gravando") await p.evaluate(speak);
     // O bastante para as duas primeiras falas fecharem (2,5 s sem texto novo).
     await p.waitForTimeout(state === "gravando" ? 4500 : 2500);
+    if (name === "painel-chat") {
+      await p.evaluate(() => window.__openChat());
+      await p.waitForTimeout(1200);
+    }
     // Nas fotos do painel ao lado, nenhum quadro pode ficar atrás dele.
     const under = byWindow ? 0 : await p.evaluate(() => {
       const edge = document.getElementById("meet-whisper-panel").getBoundingClientRect().left;

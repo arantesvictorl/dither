@@ -474,8 +474,10 @@ export function createPanel({ onAction, dock: siteDock = null }) {
       return;
     }
     if (stageWatch || typeof ResizeObserver !== "function") return;
-    let target = null;
-    for (const selector of siteDock?.stage || []) {
+    // O palco marcado pelo encaixe, quando há: é ele que o site move ao abrir
+    // o chat, e o painel vai atrás.
+    let target = document.querySelector("[data-meet-whisper-stage]");
+    for (const selector of target ? [] : siteDock?.stage || []) {
       target = document.querySelector(selector);
       if (target) break;
     }
@@ -485,6 +487,7 @@ export function createPanel({ onAction, dock: siteDock = null }) {
       // O observer avisa uma vez ao começar: essa não é mudança do site.
       if (first) return void (first = false);
       queueRecheck();
+      arrange();
     }));
     stageWatch.observe(target);
   }
@@ -502,21 +505,21 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     pusher.want(pres === "dock" && !ui.collapsed && !afterCall);
     // Aberto, o painel é sempre a coluna, tenha a medida do empurrão passado ou não.
     docked = pres === "dock" && !ui.collapsed;
-    watchStage(pusher.state === "on");
+    watchStage(pusher.state === "on" || pusher.state === "failed");
     // Na primeira tentativa a coluna espera a medida escondida: se o site não
     // se deixar empurrar, ela não chega a cobrir a call.
     const waiting = pusher.state === "trying" && !pusher.proven;
     let slot = docked && pusher.slotted ? env.slot : null;
-    if (slot) lastSlot = { top: slot.top, bottom: slot.bottom };
-    else if (docked && afterCall) slot = lastSlot || { top: SLOT_GAP, bottom: SLOT_GAP };
-    const key = `${pres}|${docked ? 1 : 0}|${waiting ? 1 : 0}|${slot ? `${slot.top}:${slot.bottom}` : ""}`;
+    if (slot) lastSlot = { top: slot.top, bottom: slot.bottom, right: slot.right };
+    else if (docked && afterCall) slot = lastSlot || { top: SLOT_GAP, bottom: SLOT_GAP, right: SLOT_GAP };
+    const key = `${pres}|${docked ? 1 : 0}|${waiting ? 1 : 0}|${slot ? `${slot.top}:${slot.bottom}:${slot.right}` : ""}`;
     if (key === arranged) return false;
     arranged = key;
     setHostStyle("display", pres === "hidden" ? "none" : "block");
     setHostStyle("visibility", waiting ? "hidden" : "visible");
     if (slot) {
       setHostStyle("top", `${slot.top}px`);
-      setHostStyle("right", `${SLOT_GAP}px`);
+      setHostStyle("right", `${slot.right}px`);
       setHostStyle("left", "auto");
       setHostStyle("bottom", `${slot.bottom}px`);
       setHostStyle("width", `${SLOT_WIDTH}px`);
