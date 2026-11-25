@@ -44,7 +44,7 @@ export function markAudioStarted(id, audioStartedAt) {
   return updateSession(id, { audioStartedAt });
 }
 
-// `stopDetail` é o porquê em texto ("A reunião terminou", "A aba do Meet foi
+// `stopDetail` é o porquê em texto ("A reunião terminou", "A aba da reunião foi
 // fechada"...): `stopReason` só diz manual/auto, e uma gravação que parou no
 // meio da reunião precisa contar qual gatilho disparou.
 export function markStopped(id, stopReason = null, stopDetail = null) {
@@ -116,6 +116,7 @@ export function createRecordingState({
   const activeSpeakers = new Set();
   const knownSpeakers = new Map(); // nome → última fala
   const seenInCall = new Set(); // abas que já confirmaram estar numa call
+  const namesByTab = new Map(); // aba → o nome da reunião que ela mandou por último
   let watchdog = null;
 
   function persist() {
@@ -160,7 +161,11 @@ export function createRecordingState({
     isRecordingTab: (tabId) => s.recording && s.tabId === tabId,
     sessionId: () => s.sessionId,
     tabId: () => s.tabId,
-    meetingName: () => s.lastMeetingName,
+    // O nome que ESTA aba mandou. Com um Meet e um Teams abertos, o último sinal
+    // de vida antes de gravar pode ser o da outra aba, e a Sessão sairia com o
+    // nome dela. Sem nome da aba (o service worker acabou de acordar), vale o
+    // último que chegou.
+    meetingName: (tabId) => (tabId != null && namesByTab.has(tabId) ? namesByTab.get(tabId) : s.lastMeetingName),
     elapsedSec: () => Math.floor((now() - s.startedAt) / 1000),
     // O último chunk demorou demais pra ser salvo: sinal de que o disco (ou o
     // offscreen) está engasgando.
@@ -210,7 +215,10 @@ export function createRecordingState({
     // que uma aba confirma estar numa call — é o gancho do pré-aquecimento e do
     // aviso "pronto pra gravar".
     heartbeat({ tabId, inCall, meetingName }) {
-      if (meetingName !== undefined) s.lastMeetingName = meetingName || null;
+      if (meetingName !== undefined) {
+        s.lastMeetingName = meetingName || null;
+        if (tabId != null) namesByTab.set(tabId, meetingName || null);
+      }
 
       let firstInCall = false;
       if (s.recording) {
@@ -234,6 +242,7 @@ export function createRecordingState({
 
     forgetTab(tabId) {
       seenInCall.delete(tabId);
+      namesByTab.delete(tabId);
     },
 
     // A mesma checagem do timer interno, exposta pro alarm de backup do

@@ -1,4 +1,5 @@
 import { getSession, getTranscript, getChunkBlobs } from "./lib/db.js";
+import { displayUrl } from "./lib/platform.js";
 import { formatTranscript, filenameFor, fmtClock, segmentSpeakers, speakerLabel, resolveSpeakers, TURN_GAP_SEC } from "./lib/transcript.js";
 import { downloadBlob } from "./lib/download.js";
 import { getSettings, downloadPath } from "./lib/settings.js";
@@ -133,7 +134,9 @@ function renderMeta(session) {
 
   let html = parts.map((p) => `<span>${escapeHtml(p)}</span>`).join("");
   if (session.meetUrl) {
-    const short = session.meetUrl.replace(/^https:\/\//, "");
+    // Um link do Teams passa de 300 letras; na linha de dados cabe o endereço curto.
+    const full = session.meetUrl.replace(/^https:\/\//, "");
+    const short = full.length > 100 ? displayUrl(session.meetUrl) : full;
     html += `<a href="${escapeHtml(session.meetUrl)}" target="_blank" rel="noreferrer">${escapeHtml(short)}</a>`;
   }
   $("meta").innerHTML = html;

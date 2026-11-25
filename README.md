@@ -1,12 +1,15 @@
 # Meet Whisper
 
-Extensão do Chrome que grava reuniões do Google Meet e transcreve localmente
+Extensão do Chrome que grava reuniões do Google Meet e do Microsoft Teams (no
+navegador) e transcreve localmente
 com Whisper rodando em WebGPU. Sem servidor, sem API externa, tudo local — e,
 se você preferir, apontando pra uma API de transcrição da sua escolha.
 
 ## Features
 
-- Captura áudio da aba do Meet + microfone, mixados
+- Funciona no Google Meet e no Microsoft Teams aberto no navegador (ver
+  [Sites](#sites))
+- Captura áudio da aba da reunião + microfone, mixados
 - Grava sozinha ao entrar na reunião (ligado por padrão, desliga nas
   Configurações). No Chrome há dois modos de captura: com um gesto na extensão
   (popup, clique no ícone, atalho) grava pelo `tabCapture`, como sempre; sem
@@ -43,6 +46,44 @@ se você preferir, apontando pra uma API de transcrição da sua escolha.
   transcrição anterior continua valendo
 - Atalho de teclado pra iniciar/parar (padrão `Alt+Shift+R`, configurável em
   `chrome://extensions/shortcuts`)
+
+## Sites
+
+| Site | Endereços | Situação |
+|---|---|---|
+| Google Meet | `meet.google.com` | Em uso diário |
+| Microsoft Teams (web) | `teams.microsoft.com`, `teams.cloud.microsoft`, `teams.live.com` | Novo, ainda sem teste numa reunião de verdade |
+
+O Teams é só o do navegador. O aplicativo de desktop fica fora do alcance de uma
+extensão: ao abrir um convite, escolha continuar no navegador.
+
+O suporte ao Teams foi escrito a partir da estrutura da página descrita no
+código de outros projetos públicos que leem o Teams, e não foi conferido numa
+reunião real. O que se espera:
+
+- Gravar pelo clique no ícone ou pelo atalho, no Chrome, é o caminho mais
+  seguro: o `tabCapture` grava o som da aba, seja qual for o site.
+- O início automático no Chrome e toda gravação no Firefox saem de dentro da
+  página, e dependem de o Teams entregar o áudio do jeito que essas fontes
+  descrevem.
+- Os nomes vêm das legendas ao vivo do Teams. A extensão tenta ligá-las ao
+  gravar e desligá-las ao parar. Se não conseguir (menu diferente, legendas
+  bloqueadas pela organização), a gravação segue e as vozes saem como
+  "Pessoa 1, 2…"; ligando as legendas na mão, os nomes voltam.
+- O fim da gravação vem do botão de desligar sumir da tela. Pode levar 45 s.
+- Sala de espera: a gravação só deve começar depois de você ser admitido. O
+  sinal conhecido da espera é um texto em inglês; em português não foi visto.
+- Sair do palco da reunião para o chat ou o calendário, com a call numa
+  miniatura: a gravação deve seguir, segurada pela conexão de áudio da página.
+  Nenhuma fonte descreve essa tela.
+- No Firefox, o painel de legendas que a extensão liga pode piscar na tela
+  antes de ser escondido, se a página barrar a folha de estilo da extensão.
+- No Firefox, quem atualiza a extensão (em vez de instalar do zero) pode ficar
+  sem a permissão para os sites do Teams, sem aviso. Confira em `about:addons`,
+  Meet Whisper, Permissões, e ligue os três endereços do Teams.
+
+Tudo que o Teams tem de próprio está em `extension/src/lib/teams.js`. Se algo
+não funcionar numa reunião, é lá que se conserta.
 
 ## Configurações
 
@@ -150,7 +191,7 @@ restrito.
 
 ## Como usar
 
-1. Entre numa reunião do Meet
+1. Entre numa reunião do Meet ou do Teams (no navegador)
 2. Clique no ícone da extensão → "Iniciar gravação" (ou use o atalho)
 3. No fim da reunião a gravação para sozinha e a transcrição roda local
 
@@ -230,7 +271,9 @@ extension/
 │       ├── silence.js      a Gravação muda: legendas com fala × nível de cada ramo
 │       ├── recovery.js     o que retomar quando o background renasce (Firefox)
 │       ├── settings.js     as Configurações: motor, modelo, credencial, idioma
+│       ├── platform.js     escolhe o adapter do site pela URL; o que é uma reunião em cada um
 │       ├── meet.js         adapter do DOM do Meet (seletores, nome de participante, falas)
+│       ├── teams.js        adapter do Teams web (seletores, legendas, mix de áudio)
 │       ├── mic.js          qual microfone abrir e por quê (Bluetooth = HFP = escuta mono)
 │       ├── bus.js          o seam entre os contextos (serve/call/post)
 │       ├── db.js           IndexedDB
@@ -263,8 +306,8 @@ cd extension
 npm test
 ```
 
-Cobrem os módulos de `lib/` (a Sessão, o microfone, o alinhamento, o adapter do
-Meet). Rodam no runner nativo do Node — sem browser e sem dependência.
+Cobrem os módulos de `lib/` (a Sessão, o microfone, o alinhamento, os adapters
+do Meet e do Teams). Rodam no runner nativo do Node, sem browser e sem dependência.
 
 O CI (`.github/workflows/ci.yml`) roda os testes e o build dos dois navegadores a
 cada push fora da `main`.

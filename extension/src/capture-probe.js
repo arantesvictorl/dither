@@ -1,4 +1,6 @@
-// A captura na página: roda no MAIN world da página do Meet, em document_start.
+// A captura na página: roda no MAIN world da página da reunião (Meet ou Teams),
+// em document_start. O texto abaixo fala do Meet, onde ela nasceu; o que muda
+// no Teams está em `remotePolicy`.
 //
 // Vale pros dois navegadores. O Firefox não tem chrome.tabCapture nem documento
 // offscreen, então o áudio da reunião só é alcançável de dentro da página. O
@@ -24,11 +26,20 @@
 // cada um embrulha o que encontrar instalado.
 
 import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
+import { platformFor } from "./lib/platform.js";
 
 (() => {
   if (window.__meetWhisperCaptureProbe) return;
   window.__meetWhisperCaptureProbe = true;
   console.log("[meet-whisper] probe de captura injetado (MAIN world)");
+
+  // O que o site tem de próprio no áudio que chega. No Meet é null, e todo
+  // track remoto entra no mix, como sempre. No Teams existe um mix principal
+  // que já contém os outros tracks, e somar tudo dobraria o som (lib/teams.js).
+  const remotePolicy = platformFor(location.href)?.remoteAudio || null;
+  // Os ids dos streams de cada track remoto: o Teams marca o mix principal no
+  // id do track OU no do stream, e o receiver só mostra o track.
+  const streamIdsByTrack = new WeakMap();
 
   const pcs = new Set();
   const OrigPC = window.RTCPeerConnection;
@@ -36,6 +47,13 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
     function PatchedPC(...args) {
       const pc = Reflect.construct(OrigPC, args, new.target || PatchedPC);
       pcs.add(pc);
+      if (remotePolicy) {
+        try {
+          pc.addEventListener("track", (e) => {
+            if (e.track) streamIdsByTrack.set(e.track, (e.streams || []).map((st) => st.id));
+          });
+        } catch {}
+      }
       return pc;
     }
     PatchedPC.prototype = OrigPC.prototype;
@@ -78,6 +96,16 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
   let remoteMeter = null;
   let levelBuf = [];
 
+  // Só com `remotePolicy` (Teams). Enquanto o mix principal não aparece, tudo
+  // entra na gravação. Quando aparece, os outros tracks saem dela e passam a
+  // ser só medidos (`spareMeter`), para dar o alarme se a regra estiver errada.
+  let spareMeter = null;
+  let spare = new Set(); // ids dos tracks que estão fora do mix
+  let mainTracks = new Set(); // ids dos tracks do mix principal
+  let mixAll = false; // a regra falhou nesta gravação: entra tudo
+  let mainSilentSince = null;
+  let spareLoudSamples = 0;
+
   function send(payload) {
     window.postMessage({ __meetWhisper: EVENT_TAG, ...payload }, "*");
   }
@@ -87,6 +115,26 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
       if (pc.connectionState === "closed") pcs.delete(pc);
     }
     return [...pcs];
+  }
+
+  // Só onde o site pede (Teams): avisa o content script enquanto existe uma
+  // conexão de pé recebendo áudio. É a prova de que a call continua quando a
+  // barra dela sai da tela. Repete a cada 2 s porque o content script nasce
+  // depois deste probe e perderia um aviso único.
+  if (platformFor(location.href)?.pageProvesCall) {
+    let wasLive = false;
+    setInterval(() => {
+      let live = false;
+      try {
+        live = livePCs().some(
+          (pc) =>
+            pc.connectionState === "connected" &&
+            pc.getReceivers().some((r) => r.track?.kind === "audio" && r.track.readyState === "live")
+        );
+      } catch {}
+      if (live || wasLive) window.postMessage({ __meetWhisper: "callState", live }, "*");
+      wasLive = live;
+    }, 2000);
   }
 
   // O track que o Meet está transmitindo. Pode haver mais de um sender de áudio
@@ -158,6 +206,52 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
     remoteSinks.delete(id);
   }
 
+  function routeRemote(id, toMix) {
+    const src = connected.get(id);
+    if (!src) return;
+    try {
+      src.disconnect();
+    } catch {}
+    try {
+      if (toMix) {
+        src.connect(dest);
+        src.connect(remoteMeter.an);
+        spare.delete(id);
+      } else {
+        src.connect(spareMeter.an);
+        spare.add(id);
+      }
+    } catch {}
+  }
+
+  // Põe cada track remoto do lado certo: havendo mix principal, só ele grava.
+  function applyRemotePolicy() {
+    const onlyMain = mainTracks.size > 0 && !mixAll;
+    for (const id of connected.keys()) {
+      const toMix = !onlyMain || mainTracks.has(id);
+      if (toMix === spare.has(id)) routeRemote(id, toMix);
+    }
+  }
+
+  // O mix principal calado enquanto os tracks de fora têm som: a regra não
+  // vale nesta reunião. Volta a gravar tudo (dobrado é melhor do que mudo).
+  function watchRemotePolicy() {
+    if (!remotePolicy || mixAll || mainTracks.size === 0 || spare.size === 0) return;
+    const mainDb = meterDb(remoteMeter);
+    if (mainDb === null || mainDb > remotePolicy.silentDb) {
+      mainSilentSince = null;
+      spareLoudSamples = 0;
+      return;
+    }
+    if (mainSilentSince === null) mainSilentSince = Date.now();
+    if (meterDb(spareMeter) > remotePolicy.loudDb) spareLoudSamples++;
+    if (remotePolicy.looksDead({ mainSilentMs: Date.now() - mainSilentSince, spareLoudSamples })) {
+      mixAll = true;
+      console.warn("[meet-whisper] probe: o mix principal está mudo e os outros tracks têm som; gravando todos");
+      applyRemotePolicy();
+    }
+  }
+
   // Participantes entram e saem no meio da gravação: o poll pluga cada track de
   // recepção novo no mix assim que aparece. Track que termina só fica mudo —
   // desconectar é higiene, não correção.
@@ -178,11 +272,14 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
           src.connect(remoteMeter.an);
           connected.set(t.id, src);
           holdRemoteTrack(t);
+          if (remotePolicy?.isMain(t.id, streamIdsByTrack.get(t) || [])) mainTracks.add(t.id);
           t.addEventListener("ended", () => {
             try {
               connected.get(t.id)?.disconnect();
             } catch {}
             connected.delete(t.id);
+            spare.delete(t.id);
+            mainTracks.delete(t.id);
             releaseRemoteTrack(t.id);
           });
         } catch (e) {
@@ -190,6 +287,7 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
         }
       }
     }
+    if (remotePolicy) applyRemotePolicy();
   }
 
   function detachMic() {
@@ -308,6 +406,7 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
   // relatório. `micLive` diz se há track de mic habilitado no ramo — mutado, o
   // silêncio do mic é o esperado e não é motivo de aviso.
   function sampleLevels() {
+    watchRemotePolicy();
     levelBuf.push({
       ts: Date.now(),
       mic: meterDb(micMeter),
@@ -363,13 +462,21 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
         await ctx.close();
       } catch {}
       ctx = null;
-      return { ok: false, error: "o navegador só libera o áudio depois de um clique na página do Meet: clique na reunião e inicie de novo" };
+      return { ok: false, error: "o navegador só libera o áudio depois de um clique na página da reunião: clique na reunião e inicie de novo" };
     }
     dest = ctx.createMediaStreamDestination();
     dest.channelCount = 2;
     micMeter = newMeter();
     remoteMeter = newMeter();
     levelBuf = [];
+    if (remotePolicy) {
+      spareMeter = newMeter();
+      spare = new Set();
+      mainTracks = new Set();
+      mixAll = false;
+      mainSilentSince = null;
+      spareLoudSamples = 0;
+    }
 
     updateMix();
     mixTimer = setInterval(updateMix, MIX_POLL_MS);
@@ -439,6 +546,9 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
     detachMic();
     micMeter = null;
     remoteMeter = null;
+    spareMeter = null;
+    spare = new Set();
+    mainTracks = new Set();
     try {
       await ctx?.close();
     } catch {}

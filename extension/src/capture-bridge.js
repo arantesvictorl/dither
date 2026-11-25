@@ -143,7 +143,7 @@ function start() {
         // Sem resposta não dá pra saber se o probe chegou a gravar: manda parar
         // pra não deixar um recorder órfão rodando na página.
         pageRequest("stop");
-        return { ok: false, error: "captura na página não respondeu (o probe está injetado? recarregue a aba do Meet)" };
+        return { ok: false, error: "captura na página não respondeu (o probe está injetado? recarregue a aba da reunião)" };
       }
       return { ok: Boolean(res.ok), micOk: Boolean(res.micOk), micLabel: res.micLabel ?? null, audioStartedAt: res.audioStartedAt ?? null, error: res.error ?? null };
     },

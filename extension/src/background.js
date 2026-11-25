@@ -1,7 +1,8 @@
 // Adapter dos eventos do browser (mensagens, atalho, abas) para a Sessão.
 //
 // Aqui não mora regra: o ciclo de vida da gravação está em lib/session.js, o
-// vocabulário das mensagens em lib/bus.js, o que é uma reunião em lib/meet.js.
+// vocabulário das mensagens em lib/bus.js, o que é uma reunião em cada site
+// (Meet, Teams) em lib/platform.js.
 // O que sobra é efeito — captura, notificação, ícone.
 //
 // "mw-capture" é resolvido pelo build: capture/chrome.js (tabCapture +
@@ -12,7 +13,7 @@
 import capture from "mw-capture";
 import { beginRecord, markStopped, markFailed, createRecordingState } from "./lib/session.js";
 import { serve, callTab, BACKGROUND, HEARTBEAT_PORT } from "./lib/bus.js";
-import { isMeetingUrl, meetingCode } from "./lib/meet.js";
+import { isRecordableTab, meetingKey, keyOutlivesCall, pickMeetingTab, TAB_URL_PATTERNS } from "./lib/platform.js";
 import { getSettings, onSettingsChanged } from "./lib/settings.js";
 import { appendCaptureEvent, deleteSession } from "./lib/db.js";
 import { createSilenceWatch } from "./lib/silence.js";
@@ -89,6 +90,11 @@ onSettingsChanged((s) => {
 // após restart do SW, e no pior caso a captura cai no fallback de sempre.
 const meetMicByTab = new Map();
 
+// As abas cujo content script diz, agora, que há uma call de pé. No Meet a URL
+// já diz se a aba é uma reunião; no Teams não diz, e é isto que separa a aba em
+// call da aba parada no chat. Volátil como o mapa acima: o heartbeat repõe em 1s.
+const inCallTabs = new Set();
+
 // Abas onde o início automático já teve sua vez nesta reunião — por tentativa
 // feita OU porque o usuário parou a gravação na mão. Sem isto, parar a gravação
 // no meio de uma reunião faria a extensão começar tudo de novo no tick seguinte,
@@ -117,7 +123,8 @@ function clearAutoStartDone(tabId) {
   if (autoStartDone.delete(tabId)) persistAutoStartDone();
 }
 
-// A reunião que cada aba mostra, pelo código. O Meet troca a URL da MESMA
+// A reunião que cada aba mostra, pela identidade que o site dá (`meetingKey`:
+// o código no Meet, a própria aba no Teams). O Meet troca a URL da MESMA
 // reunião (/abc-defg-hij ↔ /meet/abc-defg-hij, query de entrada), e isso não é
 // navegação: só outro código, ou sair da reunião, conta como mudança. Espelhado
 // em storage.session pelo mesmo motivo do guard acima.
@@ -223,7 +230,7 @@ function resetSilenceWatch() {
 }
 
 const SILENCE_TEXT = {
-  mic: ["Sua voz não está sendo gravada", "Confira o microfone escolhido no Meet."],
+  mic: ["Sua voz não está sendo gravada", "Confira o microfone escolhido na reunião."],
   remote: ["O som da reunião não está sendo gravado", "A voz dos outros não está chegando na gravação."],
   all: ["A gravação está sem som", "Há gente falando, mas nada chega na gravação."],
 };
@@ -291,7 +298,7 @@ async function startRecording(tabId, meetUrl, captureMic = true, micDeviceId = n
 async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture) {
   console.log(`[meet-whisper] startRecording: tab=${tabId} captureMic=${captureMic} mic=${micDeviceId ?? "(auto)"}`);
   if (rec.isRecording()) return { ok: false, error: "já gravando" };
-  if (tabId == null) return { ok: false, error: "aba do Meet não encontrada" };
+  if (tabId == null) return { ok: false, error: "aba da reunião não encontrada" };
   stopReadyBadge();
 
   // O que precisa vir antes da Sessão existir (no Chrome: foco + streamId do
@@ -301,7 +308,7 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const startedAt = Date.now();
-  const meetName = rec.meetingName();
+  const meetName = rec.meetingName(tabId);
   await beginRecord({ id, meetUrl, meetName, startedAt });
   if (prep?.mode === "page") unconfirmedStartTab = tabId;
   rec.begin({ sessionId: id, tabId, startedAt });
@@ -338,7 +345,7 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture
   const micFromPage = MW_BROWSER === "firefox" || prep?.mode === "page";
   const micNote = captureMic && !res.micOk
     ? (micFromPage
-        ? "Sem a sua voz: o Meet não está usando o microfone."
+        ? "Sem a sua voz: a reunião não está usando o microfone."
         : "Sem a sua voz. Permita o microfone pelo ícone da extensão.")
     : "Para parar, clique no ícone da extensão.";
   notify("Gravação iniciada", micNote);
@@ -429,7 +436,7 @@ async function tryAutoStart(tabId) {
   // caminho — aí este desiste em silêncio, sem toast de erro pra ninguém.
   if (rec.isRecording() || startInFlight) return;
   const tab = await chrome.tabs.get(tabId).catch(() => null);
-  if (!tab || !isMeetingUrl(tab.url)) return;
+  if (!tab || !isRecordableTab(tab.url, inCallTabs.has(tabId))) return;
 
   console.log(`[meet-whisper] início automático: gravando a aba ${tabId}`);
   const { captureMic = true, micDeviceId = null } = await chrome.storage.local.get(["captureMic", "micDeviceId"]);
@@ -460,8 +467,8 @@ async function tryAutoStart(tabId) {
 }
 
 async function findMeetTab() {
-  const tabs = await chrome.tabs.query({ url: "https://meet.google.com/*" });
-  return tabs.find((t) => t.active) || tabs[0] || null;
+  const tabs = await chrome.tabs.query({ url: TAB_URL_PATTERNS });
+  return pickMeetingTab(tabs, inCallTabs);
 }
 
 // === Ícone / badge ===
@@ -654,7 +661,11 @@ serve(BACKGROUND, {
     // automático volta a valer.
     rec.forgetTab(tabId);
     clearAutoStartDone(tabId);
-    forgetTabMeeting(tabId);
+    inCallTabs.delete(tabId);
+    // Onde a identidade é da aba (Teams), ela fica: esquecida, a próxima troca
+    // de URL da SPA passaria por reunião nova no meio da call seguinte e
+    // religaria um início automático que o usuário já tinha parado.
+    if (!keyOutlivesCall(sender.tab?.url)) forgetTabMeeting(tabId);
   },
 
   // A captura viu tudo morrer por baixo (aba travou, MediaRecorder errou):
@@ -737,6 +748,10 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(async (msg) => {
     await restored();
     if (msg.meetMic) meetMicByTab.set(tabId, msg.meetMic);
+    if (tabId != null) {
+      if (msg.inCall) inCallTabs.add(tabId);
+      else inCallTabs.delete(tabId);
+    }
     const hb = rec.heartbeat({ tabId, inCall: msg.inCall, meetingName: msg.meetingName });
     if (hb.firstInCall) {
       warmUp();
@@ -766,7 +781,8 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(async () => {
     void chrome.runtime.lastError;
     await restored();
-    if (rec.isRecordingTab(tabId)) await autoStop("A aba do Meet parou de responder", "o content script da aba morreu (recarregou, navegou ou travou)");
+    inCallTabs.delete(tabId);
+    if (rec.isRecordingTab(tabId)) await autoStop("A aba da reunião parou de responder", "o content script da aba morreu (recarregou, navegou ou travou)");
     // A página morreu (recarregar com F5 no meio da reunião, por exemplo): o que
     // vier depois nesta aba é uma participação nova. Sem isto o início
     // automático ficava "já usado" e a volta pra mesma call não gravava.
@@ -785,7 +801,7 @@ chrome.runtime.onConnect.addListener((port) => {
 chrome.action.onClicked.addListener(async (tab) => {
   await restored();
   if (rec.isRecording()) return; // corrida rara: o heartbeat ainda não devolveu o popup
-  if (!tab || !isMeetingUrl(tab.url)) return;
+  if (!tab || !isRecordableTab(tab.url, inCallTabs.has(tab.id))) return;
   const { captureMic = true, micDeviceId = null } = await chrome.storage.local.get(["captureMic", "micDeviceId"]);
   // A permissão pode ter sumido entre o último heartbeat e este clique (revogada
   // nas configurações do navegador): gravar mudo seria pior do que não gravar,
@@ -809,8 +825,8 @@ chrome.commands.onCommand.addListener(async (command) => {
     return;
   }
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!tab || !isMeetingUrl(tab.url)) {
-    notify("Meet Whisper", "Abra a aba do Meet e use o atalho de novo.");
+  if (!tab || !isRecordableTab(tab.url, inCallTabs.has(tab.id))) {
+    notify("Meet Whisper", "Abra a aba da reunião e use o atalho de novo.");
     return;
   }
   const { captureMic = true, micDeviceId = null } = await chrome.storage.local.get(["captureMic", "micDeviceId"]);
@@ -818,25 +834,28 @@ chrome.commands.onCommand.addListener(async (command) => {
   if (!res.ok) notify("Não deu pra iniciar", res.error || "Erro desconhecido.");
 });
 
-// Aba do Meet fechada durante a gravação → para na hora.
+// Aba da reunião fechada durante a gravação → para na hora.
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   await restored();
   const wasRecording = rec.isRecordingTab(tabId);
   rec.forgetTab(tabId);
   meetMicByTab.delete(tabId);
+  inCallTabs.delete(tabId);
   clearAutoStartDone(tabId);
   popupBlankByTab.delete(tabId);
   forgetTabMeeting(tabId);
-  if (wasRecording) await autoStop("A aba do Meet foi fechada");
+  if (wasRecording) await autoStop("A aba da reunião foi fechada");
 });
 
 // Navegou pra fora da reunião (o Meet troca de URL ao sair da call em alguns
 // fluxos) → para na hora, sem esperar o watchdog. A mesma reunião com outra URL
-// não conta: o Meet faz isso sozinho ao entrar na call.
+// não conta: o Meet faz isso sozinho ao entrar na call, e o Teams a cada troca
+// de tela. No Teams a identidade é a aba, então só sair do site conta como
+// sair da reunião; o fim da call ali vem do content script (`meetingEnded`).
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   if (!changeInfo.url) return;
   await restored();
-  const code = meetingCode(changeInfo.url);
+  const code = meetingKey(changeInfo.url);
   if (!switchTabMeeting(tabId, code)) return;
   const leftMeeting = rec.isRecordingTab(tabId) && !code;
   rec.forgetTab(tabId);

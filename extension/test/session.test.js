@@ -147,3 +147,23 @@ test("abandon com forget solta o id: a Sessão vai ser apagada", () => {
   assert.equal(h.rec.sessionId(), null);
   assert.equal(h.rec.snapshot().sessionId, null);
 });
+
+test("o nome da reunião é o da aba que vai ser gravada, não o do último sinal de vida", () => {
+  const h = harness();
+  h.rec.heartbeat({ tabId: 7, inCall: true, meetingName: "Planejamento" });
+  h.rec.heartbeat({ tabId: 9, inCall: false, meetingName: "Convite do Teams" });
+  assert.equal(h.rec.meetingName(7), "Planejamento");
+  assert.equal(h.rec.meetingName(9), "Convite do Teams");
+  // Aba sem nome próprio (reunião sem título) não herda o da outra.
+  h.rec.heartbeat({ tabId: 7, inCall: true, meetingName: null });
+  assert.equal(h.rec.meetingName(7), null);
+  // Sinal de vida sem o campo mantém o que a aba tinha.
+  h.rec.heartbeat({ tabId: 9, inCall: true });
+  assert.equal(h.rec.meetingName(9), "Convite do Teams");
+  // Aba que ainda não disse nada (o service worker acabou de acordar): o último nome.
+  assert.equal(h.rec.meetingName(42), null);
+  assert.equal(h.rec.meetingName(), null);
+  h.rec.forgetTab(9);
+  h.rec.heartbeat({ tabId: 3, inCall: true, meetingName: "Outra" });
+  assert.equal(h.rec.meetingName(9), "Outra");
+});

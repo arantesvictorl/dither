@@ -151,7 +151,7 @@ export function createPageCapture({ engine, keepAwake = noKeepAwake }) {
         activeSessionId = null;
         // res null = a mensagem nem chegou (ponte não injetada? aba antiga?);
         // o aviso do seam com a causa exata já saiu no console via callTab.
-        return { ok: false, error: res?.error || "aba do Meet não respondeu (recarregue a página do Meet)" };
+        return { ok: false, error: res?.error || "a aba da reunião não respondeu (recarregue a página)" };
       }
       // O t=0 vem da página (mesmo relógio de parede): o papel do
       // markAudioStarted que na captura da aba é do offscreen.

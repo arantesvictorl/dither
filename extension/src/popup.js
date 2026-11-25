@@ -5,7 +5,7 @@ import { STATUS } from "./lib/session.js";
 import { initThemeToggle } from "./lib/theme.js";
 import { listMics, permissionState, ensurePermission } from "./lib/mic.js";
 import { call, BACKGROUND } from "./lib/bus.js";
-import { meetingCode } from "./lib/meet.js";
+import { meetingLabel, displayUrl } from "./lib/platform.js";
 import { API, getSettings, onSettingsChanged, isUsable, problemsWith, sendsAudioOut, downloadPath } from "./lib/settings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -94,7 +94,7 @@ async function refreshMicDevices() {
   // abre o mesmo mic que o Meet transmite (e cai no fallback seguro sem ele).
   const auto = document.createElement("option");
   auto.value = "";
-  auto.textContent = "O mesmo do Meet";
+  auto.textContent = "O mesmo da reunião";
   micSelect.appendChild(auto);
   for (const d of devices) {
     const opt = document.createElement("option");
@@ -161,7 +161,7 @@ async function onAction() {
   }
   const tab = await call(BACKGROUND, "findMeetTab");
   if (!tab) {
-    hint.textContent = "Entre numa reunião do Meet primeiro.";
+    hint.textContent = "Entre numa reunião primeiro.";
     return;
   }
   const captureMic = micToggle.checked;
@@ -216,7 +216,7 @@ async function refresh() {
     hero.classList.add("recording");
     statusText.textContent = "Gravando";
     meetCodeEl.textContent = tab ? meetCode(tab.url) : "";
-    desc.textContent = tab ? shortenUrl(tab.url) : "A aba do Meet foi fechada.";
+    desc.textContent = tab ? shortenUrl(tab.url) : "A aba da reunião foi fechada.";
     timerEl.textContent = fmtHMS(Math.floor((Date.now() - status.startedAt) / 1000));
     btn.disabled = false;
     btn.textContent = "Parar gravação";
@@ -277,7 +277,7 @@ async function refresh() {
 }
 
 function meetCode(url) {
-  return meetingCode(url) || "";
+  return meetingLabel(url);
 }
 
 // O selo diz uma coisa só: o áudio sai ou não sai deste computador. É sobre o
@@ -357,7 +357,7 @@ function renderStorage(storage) {
 
 function shortenUrl(url) {
   if (!url) return "";
-  return url.replace(/^https:\/\//, "").slice(0, 40);
+  return displayUrl(url);
 }
 
 function fmtHMS(s) {

@@ -5,16 +5,56 @@ ou falta escrevê-lo.
 
 ## Reunião
 
-Uma call do Google Meet. Identificada pelo **código** `xxx-yyyy-zzz` na URL,
-com ou sem o prefixo `/meet/` que o Meet usa desde out/2026 (`meetingCode` e
-`isMeetingUrl`, em `lib/meet.js`). As duas URLs são a mesma reunião: o Meet
-alterna entre elas ao entrar na call. Tem um **nome** — o título que o Meet mostra
-— que pode não existir: quando a reunião não foi batizada, o Meet usa o próprio
-código, e aí o nome é `null`.
+Uma call do Google Meet ou do Microsoft Teams (no navegador). Tem um **nome**,
+que pode não existir: aí é `null`.
 
-Estar *numa* reunião não é estar *na URL* dela: o Meet é uma SPA e mantém a URL
-depois que a call termina. Quem responde "a call está de pé?" é o adapter,
-olhando o botão de sair.
+Estar *numa* reunião não é estar *na URL* dela. Os dois sites são SPAs e mantêm
+a URL depois que a call termina. Quem responde "a call está de pé?" é o adapter
+do site, olhando o botão de sair.
+
+No **Meet** a reunião é identificada pelo **código** `xxx-yyyy-zzz` na URL, com
+ou sem o prefixo `/meet/` que o Meet usa desde out/2026 (`meetingCode` e
+`isMeetingUrl`, em `lib/meet.js`). As duas URLs são a mesma reunião: o Meet
+alterna entre elas ao entrar na call. Reunião sem título usa o próprio código
+como título, e aí o nome é `null`.
+
+No **Teams** a URL quase nunca diz que há reunião: quem entra pelo calendário
+fica numa URL qualquer do aplicativo, e ela muda quando a pessoa passa pelo chat
+no meio da call. Por isso a reunião de uma aba do Teams é **a própria aba**, do
+momento em que o botão de desligar aparece (já fora da sala de espera) até ele
+sumir. Se a barra da call sai da tela com a conexão de áudio da página ainda de
+pé (a pessoa foi para o chat), a call continua valendo. Qualquer página do
+Teams *pode ter* uma call (`canHostCall`), mas só é tratada como reunião a aba
+cujo content script diz que há uma de pé (`isRecordableTab`).
+
+Os campos `meetUrl` e `meetName` da Sessão guardam a URL e o nome da reunião
+dos dois sites. O nome dos campos é de quando só existia o Meet e não muda,
+porque está nas Sessões já gravadas.
+
+## Site
+
+Onde a reunião acontece: Meet ou Teams. Cada um tem um **adapter**, o único
+arquivo que sabe como aquele site desenha uma reunião (`lib/meet.js`,
+`lib/teams.js`). `lib/platform.js` é o seam: escolhe o adapter pela URL
+(`platformFor`) e responde, sem DOM, o que o background e o popup precisam.
+
+- `isMeetingUrl`: a URL, sozinha, já é de uma reunião.
+- `canHostCall`: a página pode ter uma call. No Meet é a mesma resposta; no
+  Teams é qualquer página dele.
+- `isRecordableTab(url, inCall)`: dá para gravar esta aba.
+- `meetingKey`: a identidade da reunião que a URL mostra. Serve para separar
+  "a mesma reunião com outra URL" de "saiu da reunião". No Meet é o código; no
+  Teams é fixa por aba, e o fim da call vem do content script.
+- `pickMeetingTab`: a aba que o popup trata como "a reunião".
+
+O content script, o background e o popup não comparam hostname: perguntam ao
+seam. Um site novo é um adapter novo, uma linha em `PLATFORMS` e os endereços
+no `manifest.json` (um teste confere que os dois não se afastam).
+
+O adapter do Teams **não foi conferido numa reunião de verdade**. Os seletores
+vieram do código de outros projetos, cada leitura tem mais de um candidato e
+nenhuma estoura quando não acha nada. O pior caso é a gravação sair sem os
+nomes.
 
 ## Sessão
 
@@ -136,6 +176,17 @@ vivo e legível, mas a tela fica limpa). Lemos os blocos que aparecem; um falant
 "fala" enquanto o texto da legenda dele cresce. `parseCaptions` tenta dois layouts
 de seletor (Recall.ai e TranscripTonic) porque as classes ofuscadas mudam.
 
+No **Teams** a fonte é a mesma, as legendas ao vivo, lidas por `lib/teams.js`.
+Duas diferenças. O Teams mostra uma lista de linhas, várias da mesma pessoa, e
+não um bloco por pessoa: `createCaptionReader` entrega ao `lib/captions.js` só
+a última linha de cada um. E ligar as legendas não é um clique: o controle pode
+estar na barra, no menu "Mais" ou em "Mais" e depois "Idioma e fala", então
+`turnOnCaptions` faz poucas tentativas espaçadas (duas seguidas, depois uma por
+minuto) e desiste em silêncio. Um controle que não diz se está ligado só é
+clicado depois de 30 s sem painel de legendas na tela. O painel só é escondido
+quando fomos nós que ligamos. A reserva lá é o anel que acende em
+volta de quem fala.
+
 O **indicador de microfone** (`observeSpeakers`) fica como reserva: só contribui
 enquanto as legendas ainda não produziram nada (desligadas, ou seletor mudou). Ele é
 mais frágil — congela em segundo plano e erra o nome com eco.
@@ -173,6 +224,8 @@ Configurações, à parte do Motor de transcrição:
   janelas de 24 MB, as vozes de janelas diferentes saem com números diferentes,
   e é o nome por turno que as junta (98,0% no benchmark, contra 97,9% do local).
 - **meet** — só as legendas, como antes.
+  O valor guardado é `meet` também para uma reunião do Teams: quer dizer "as
+  legendas do site".
 
 Antes dessas três vale a **transcrição que já diz quem falou**
 (`builtInSpeakers`, em `lib/settings.js`): modelos como o Scribe v2 e o MAI
@@ -318,6 +371,14 @@ transmitindo. O mudo vem no próprio track: desabilitado pelo Meet, ele soa como
 silêncio. Sem track de envio no começo, cai num `getUserMedia` próprio e troca
 pro track do Meet assim que ele aparecer. Um track que segue vivo mas que o Meet parou de
 transmitir sai do ramo: a gravação não pega o que a reunião não ouve.
+
+No **Teams** o probe é o mesmo, com uma regra a mais para o som dos outros. O
+Teams entrega a reunião num mix só, num track cujo id (ou o do stream) começa
+com `mainAudio`, e manda junto outro track que já está dentro desse mix. Somar
+os dois dobraria cada palavra, então, existindo o mix principal, só ele entra
+na gravação. Os outros ficam sendo medidos: se o principal ficar calado por 20 s
+enquanto eles têm som, entram todos. O mudo vale também pelo botão do microfone
+(`micMuted`), porque não se sabe como o Teams muta o track.
 
 ## Seam
 

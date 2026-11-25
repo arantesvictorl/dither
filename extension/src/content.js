@@ -1,16 +1,20 @@
-// O que roda dentro da aba do Meet: manda sinal de vida, avisa que dá pra gravar
-// e repassa as falas. Quem sabe ler o DOM do Meet é lib/meet.js — aqui não há um
-// seletor sequer.
+// O que roda dentro da aba da reunião (Meet ou Teams): manda sinal de vida,
+// avisa que dá pra gravar e repassa as falas. Quem sabe ler o DOM de cada site
+// é o adapter dele (lib/meet.js, lib/teams.js), escolhido pela URL em
+// lib/platform.js. Aqui não há um seletor nem um hostname sequer.
 
-import { isMeetingUrl, isInActiveCall, isOnEndScreen, meetingName, selfName, observeSpeakers, observeCaptions, turnOnCaptions, turnOffCaptions } from "./lib/meet.js";
+import { platformFor } from "./lib/platform.js";
 import { serve, call, post, alive, openPort, BACKGROUND, CONTENT, HEARTBEAT_PORT } from "./lib/bus.js";
 
-if (!window.__meetWhisperInjected) {
+// O site não muda enquanto a página vive: o adapter é escolhido uma vez.
+const site = platformFor(location.href);
+
+if (site && !window.__meetWhisperInjected) {
   window.__meetWhisperInjected = true;
-  start();
+  start(site);
 }
 
-function start() {
+function start(site) {
   const HEARTBEAT_MS = 1000;
   const SPEAKER_FLUSH_MS = 3000;
   // Sem a tela de fim, o botão de sair sumir não prova que a call acabou: o Meet
@@ -32,6 +36,7 @@ function start() {
   let flushTimer = null;
   let heartbeatTimer = null;
   let hbPort = null;
+  let idleReported = false;
 
   // O mic que o MEET transmite — device e mudo — vem do probe no MAIN world
   // (mic-probe.js), lendo a track de envio do RTCPeerConnection. É a verdade do
@@ -39,13 +44,39 @@ function start() {
   // mudo da reunião. Mudança de mudo durante a gravação vai na hora pro
   // background; o resto pega carona no heartbeat.
   let meetMic = null; // { label, muted } | null = o probe nunca viu track de envio
-  window.addEventListener("message", (e) => {
-    if (e.source !== window || e.data?.__meetWhisper !== "micState") return;
-    const next = { label: String(e.data.label || ""), muted: Boolean(e.data.muted) };
-    const mutedChanged = meetMic?.muted !== next.muted;
+  let probeMic = null; // o que o probe leu do track, antes do botão do site opinar
+  let domMuted = null; // o mudo que o botão do site mostra: true, false ou null (não sei)
+
+  // Onde o adapter sabe ler o botão do microfone (Teams), um "mudo" certo ali
+  // vale mesmo com o track de envio ainda vivo: não se sabe se esse site muta
+  // desabilitando o track, e gravar a voz de quem se mutou é o erro a evitar.
+  // No Meet o adapter não opina e vale só o probe, como sempre.
+  function applyMic() {
+    const muted = Boolean(probeMic?.muted) || domMuted === true;
+    const next = probeMic || domMuted === true ? { label: probeMic?.label || "", muted } : null;
+    const mutedChanged = Boolean(next) && meetMic?.muted !== next.muted;
     meetMic = next;
     if (recording && mutedChanged) post(BACKGROUND, "meetMicMuted", { muted: next.muted });
+  }
+
+  window.addEventListener("message", (e) => {
+    if (e.source !== window || e.data?.__meetWhisper !== "micState") return;
+    probeMic = { label: String(e.data.label || ""), muted: Boolean(e.data.muted) };
+    applyMic();
   });
+
+  // Onde o site pede (Teams), o probe da página avisa a cada 2 s enquanto há
+  // uma conexão recebendo áudio. Isso segura uma call que o botão de sair já
+  // provou: a pessoa pode ir para o chat no meio da reunião, a barra some, e
+  // parar ali partiria a gravação em dois arquivos. Nunca começa uma call.
+  const PAGE_CALL_FRESH_MS = 6000;
+  let pageCallAt = 0;
+  if (site.pageProvesCall) {
+    window.addEventListener("message", (e) => {
+      if (e.source !== window || e.data?.__meetWhisper !== "callState") return;
+      pageCallAt = e.data.live ? Date.now() : 0;
+    });
+  }
 
   // "Quem falou" vem das LEGENDAS do Meet: elas trazem o nome certo (o Google sabe
   // qual voz é de quem) e o DOM delas atualiza mesmo com a aba em segundo plano.
@@ -66,7 +97,7 @@ function start() {
   function restoreCaptions() {
     if (!turnedCaptionsOn) return;
     turnedCaptionsOn = false;
-    turnOffCaptions();
+    site.turnOffCaptions();
   }
 
   function setRecording(next) {
@@ -76,7 +107,7 @@ function start() {
       captionsActive = false;
       // O observer entra ANTES do clique: ele injeta o estilo que esconde o
       // painel, então as legendas já nascem invisíveis — sem flash na tela.
-      stopCaptions = observeCaptions({
+      stopCaptions = site.observeCaptions({
         onEvent: (ev) => {
           if (!captionsActive) {
             captionsActive = true;
@@ -85,8 +116,8 @@ function start() {
           pushSpeech(ev);
         },
       });
-      turnedCaptionsOn = turnOnCaptions(); // liga as legendas — a fonte precisa existir no DOM
-      stopMic = observeSpeakers({
+      turnedCaptionsOn = site.turnOnCaptions(); // liga as legendas: a fonte precisa existir no DOM
+      stopMic = site.observeSpeakers({
         onEvent: (ev) => {
           // Starts só até as legendas engatarem; stops passam SEMPRE. O próprio
           // dropMicObserver() emite os stops das falas abertas — engoli-los
@@ -113,9 +144,9 @@ function start() {
   async function flushSpeakers() {
     if (speakerBuffer.length === 0) return;
     const events = speakerBuffer.splice(0, speakerBuffer.length);
-    // `self`: o seu nome como o Meet mostra — é como o background separa a SUA
+    // `self`: o seu nome como o site mostra. É como o background separa a SUA
     // fala da dos outros ao checar se cada ramo da gravação está chegando.
-    const res = await call(BACKGROUND, "speakers", { events, self: selfName() });
+    const res = await call(BACKGROUND, "speakers", { events, self: site.selfName() });
     if (!res) speakerBuffer.unshift(...events); // o seam falhou: tenta de novo no próximo flush
   }
 
@@ -167,9 +198,18 @@ function start() {
 
   function heartbeat() {
     if (!alive()) return die();
-    if (!isMeetingUrl(location.href)) return;
-    const inCall = isInActiveCall();
+    if (!site.canHostCall(location.href)) return;
+    let inCall = site.isInActiveCall();
+    // A tela de fim manda mais do que a conexão, que pode demorar a fechar.
+    if (!inCall && wasInMeeting && Date.now() - pageCallAt < PAGE_CALL_FRESH_MS && !site.isOnEndScreen()) inCall = true;
     inCallNow = inCall;
+    if (site.micMuted) {
+      const muted = inCall ? site.micMuted() : null;
+      if (muted !== domMuted) {
+        domMuted = muted;
+        applyMic();
+      }
+    }
 
     if (inCall) {
       wasInMeeting = true;
@@ -177,21 +217,35 @@ function start() {
     } else if (wasInMeeting) {
       // Saída de call sem navegação (o Meet é SPA): a tela de fim confirma na
       // hora; sem ela, debounce pra não disparar em transições de layout.
-      const endScreen = isOnEndScreen();
+      const endScreen = site.isOnEndScreen();
       const confirmed = endScreen || (leftCallAt !== null && Date.now() - leftCallAt >= MEETING_END_GRACE_MS);
       if (confirmed) {
         wasInMeeting = false;
         leftCallAt = null;
+        site.callEnded?.();
         post(BACKGROUND, "meetingEnded", { why: endScreen ? "tela de fim da reunião" : `sem a barra da call por ${MEETING_END_GRACE_MS / 1000} s` });
       } else if (leftCallAt === null) {
         leftCallAt = Date.now();
       }
     }
 
+    // Uma página que só PODERIA ter uma call (o Teams aberto no chat, o dia
+    // inteiro) não tem o que dizer a cada segundo: o sinal acordaria o
+    // background à toa, e o nome dela passaria por cima do nome da reunião de
+    // outra aba. Ela avisa uma vez que está parada e se cala até a call
+    // começar. Numa URL de reunião (toda página do Meet que chega aqui) nada
+    // disso se aplica e o sinal sai sempre.
+    const knownMeeting = site.isMeetingUrl(location.href);
+    const idle = !inCall && !wasInMeeting && !recording && !knownMeeting;
+    if (idle && idleReported) return;
+
     const port = heartbeatPort();
     if (!port) return;
     try {
-      port.postMessage({ inCall, meetingName: meetingName(), meetMic });
+      // Sem `meetingName` (undefined some no caminho), o background mantém o
+      // nome que já tinha.
+      port.postMessage({ inCall, meetingName: inCall || knownMeeting ? site.meetingName() : undefined, meetMic });
+      idleReported = idle;
     } catch {
       hbPort = null; // o port morreu entre o tick e o envio: reconecta no próximo
     }

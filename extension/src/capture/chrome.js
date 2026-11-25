@@ -24,7 +24,7 @@ async function ensureOffscreen() {
   await chrome.offscreen.createDocument({
     url: OFFSCREEN_URL,
     reasons: ["USER_MEDIA"],
-    justification: "Capturar áudio do Meet e transcrever localmente via WebGPU.",
+    justification: "Capturar o áudio da reunião e transcrever localmente via WebGPU.",
   });
 }
 
