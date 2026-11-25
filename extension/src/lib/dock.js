@@ -12,6 +12,12 @@
 // reserva, a medição e a contabilidade do que foi posto na página.
 
 export const DOCK_WIDTH = 320;
+// O encaixe: o painel no lugar do painel lateral do próprio site (o do chat no
+// Meet). Só o palco dos vídeos encolhe; as barras de cima e de baixo ficam
+// inteiras. A largura é a do painel nativo do Meet, e o vão é a margem dele.
+export const SLOT_WIDTH = 360;
+export const SLOT_GAP = 16;
+export const STAGE_ATTR = "data-meet-whisper-stage";
 // O site precisa ficar com pelo menos isto de largura depois de empurrado.
 export const MIN_SITE_WIDTH = 480;
 // Arredondamento de subpixel e bordas: quanto um elemento pode passar do limite.
@@ -49,7 +55,8 @@ export const GENERIC_TECHNIQUES = [
 export function techniquesFor(siteTechniques = []) {
   const seen = new Set();
   return [...(siteTechniques || []), ...GENERIC_TECHNIQUES].filter((t) => {
-    if (!t?.id || !Array.isArray(t.rules) || seen.has(t.id)) return false;
+    const usable = Array.isArray(t?.rules) || (t?.stage && typeof t.find === "function");
+    if (!t?.id || !usable || seen.has(t.id)) return false;
     seen.add(t.id);
     return true;
   });
@@ -104,6 +111,10 @@ export function judge(m, base = null) {
  */
 export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () => {}, confirmMs = 1000, retryMs = 700 }) {
   const list = techniques || [];
+  // Uma técnica de encaixe (`stage`) não é CSS fixo: o env acha o palco, marca
+  // e devolve a regra na medida de agora. Sem palco, devolve null e ela não vale.
+  const cssOf = (t) => (t.stage ? env.stageCss?.(t) ?? null : techniqueCss(t, width));
+  const verdictOf = (t, base) => (t.stage ? env.judgeStage?.() ?? { ok: false, why: "sem palco" } : judge(env.measure(), base));
   let state = "off";
   let wanted = false;
   let index = 0; // a técnica em uso, ou a próxima a tentar
@@ -135,15 +146,16 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
       try {
         // A medida de antes é tirada sem nada nosso na página.
         env.clear();
-        base = env.measure();
-        applied = env.apply(techniqueCss(list[i], width));
+        base = list[i].stage ? null : env.measure();
+        const css = cssOf(list[i]);
+        applied = css ? env.apply(css) : false;
       } catch {}
       if (applied) {
         await env.settle();
         if (mine !== run) return;
         let verdict = { ok: false, why: "medida estourou" };
         try {
-          verdict = judge(env.measure(), base);
+          verdict = verdictOf(list[i], base);
         } catch {}
         if (verdict.ok) {
           proven = true;
@@ -161,10 +173,18 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
     }
     if (mine !== run) return;
     index = 0;
-    // Nenhuma passou: fica a primeira, a mais provável para este site.
-    try {
-      if (list.length) env.apply(techniqueCss(list[0], width));
-    } catch {}
+    // Nenhuma passou: fica a primeira que dá para aplicar, a mais provável
+    // para este site.
+    for (let i = 0; i < list.length; i++) {
+      try {
+        env.clear();
+        const css = cssOf(list[i]);
+        if (css && env.apply(css)) {
+          index = i;
+          break;
+        }
+      } catch {}
+    }
     set("failed");
   }
 
@@ -173,6 +193,20 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
   // novo antes de trocar de técnica. Aqui a comparação de quadros com a medida
   // de antes não entra, porque as pessoas da call já podem ser outras.
   async function recheck() {
+    if (state !== "on" && state !== "failed") return;
+    // O encaixe é medido em pixels: quando a janela muda, refaz a conta. Fora
+    // isso não há o que conferir (o palco mudar de largura é o efeito dele).
+    if (list[index]?.stage) {
+      try {
+        if (env.stageStale?.()) {
+          env.clear();
+          const css = cssOf(list[index]);
+          if (css) env.apply(css);
+          onChange(state);
+        }
+      } catch {}
+      return;
+    }
     if (state !== "on") return;
     const mine = run;
     for (let pass = 0; pass < 2; pass++) {
@@ -200,6 +234,10 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
     /** A técnica em uso, para o registro. */
     get technique() {
       return state === "on" || state === "trying" ? list[index]?.id ?? null : null;
+    },
+    /** A técnica em uso é de encaixe: o painel fica no espaço que ela abriu. */
+    get slotted() {
+      return state !== "off" && Boolean(list[index]?.stage) && Boolean(env.slot);
     },
     want(next) {
       wanted = Boolean(next);
@@ -329,8 +367,57 @@ export function createPageEnv({ doc = document, win = window, width = DOCK_WIDTH
     ours = false;
   }
 
+  // O palco marcado pela técnica de encaixe e o espaço que ela abriu.
+  let slot = null;
+  let slotView = "";
+  const viewKey = () => `${doc.documentElement.clientWidth}x${win.innerHeight}`;
+
+  function unmark() {
+    try {
+      for (const el of doc.querySelectorAll(`[${STAGE_ATTR}]`)) el.removeAttribute(STAGE_ATTR);
+    } catch {}
+    slot = null;
+  }
+
+  /**
+   * Acha o palco (o adapter sabe como), mede no tamanho natural e devolve a
+   * regra que o limita à largura que sobra ao lado do painel. max-width serve
+   * aos dois jeitos de um site dimensionar o palco: largura explícita e
+   * esquerda/direita. null quando não há palco ou não há espaço.
+   */
+  function stageCss(technique) {
+    unmark();
+    const el = technique.find(doc);
+    const r = el && visibleRect(el);
+    if (!r) return null;
+    const viewport = doc.documentElement.clientWidth;
+    const target = Math.floor(viewport - (SLOT_WIDTH + 2 * SLOT_GAP) - r.left);
+    if (!(target >= MIN_SITE_WIDTH)) return null;
+    el.setAttribute(STAGE_ATTR, "");
+    const height = win.innerHeight;
+    slot = { top: Math.max(8, Math.round(r.top)), bottom: Math.max(8, Math.round(height - r.bottom)), limit: r.left + target };
+    slotView = viewKey();
+    return `[${STAGE_ATTR}] { max-width: ${target}px !important; }`;
+  }
+
+  function judgeStage() {
+    const el = doc.querySelector(`[${STAGE_ATTR}]`);
+    const r = el && visibleRect(el);
+    if (!r || !slot) return { ok: false, why: "sem palco" };
+    if (r.right > slot.limit + SLACK) return { ok: false, why: "o palco não encolheu" };
+    // O palco encolher não basta: os quadros têm de vir junto. Um site que
+    // calcula os quadros por outra caixa os deixaria por baixo do painel.
+    const inside = ["video", ...(site.tiles || [])].join(", ");
+    for (const item of el.querySelectorAll(inside)) {
+      const v = visibleRect(item);
+      if (v && v.right > slot.limit + SLACK) return { ok: false, why: "quadro ou vídeo não acompanhou o palco" };
+    }
+    return { ok: true, why: "" };
+  }
+
   function clear() {
     let had = removeDockStyles(doc) > 0;
+    unmark();
     node = null;
     if (sheet) {
       try {
@@ -343,7 +430,14 @@ export function createPageEnv({ doc = document, win = window, width = DOCK_WIDTH
   }
 
   function apply(css) {
+    // O clear tira a marca do palco; a regra de encaixe depende dela.
+    const marked = doc.querySelector(`[${STAGE_ATTR}]`);
+    const keep = slot;
     clear();
+    if (marked && css.includes(STAGE_ATTR)) {
+      marked.setAttribute(STAGE_ATTR, "");
+      slot = keep;
+    }
     try {
       node = doc.createElement("style");
       node.setAttribute(PAGE_STYLE_ATTR, "");
@@ -392,6 +486,14 @@ export function createPageEnv({ doc = document, win = window, width = DOCK_WIDTH
     wait,
     settle,
     log,
+    stageCss,
+    judgeStage,
+    /** O espaço aberto pelo encaixe ({ top, bottom }), ou null. */
+    get slot() {
+      return slot;
+    },
+    /** A janela mudou desde que o encaixe foi medido. */
+    stageStale: () => Boolean(slot) && slotView !== viewKey(),
     measure: () => measurePage({ doc, win, width, site, ignore }),
     /** O resize em curso foi disparado por nós. */
     get nudging() {

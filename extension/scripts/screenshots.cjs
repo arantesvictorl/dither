@@ -110,14 +110,14 @@ const callPage = (ended, byWindow) => `<!doctype html><html lang="pt-BR"><head><
       root.style.cssText = "bottom: auto; right: auto; width: " + innerWidth + "px; height: " + innerHeight + "px;";
       if (!area) return;
       area.style.inset = "16px 16px 96px";
-      const gap = 12, w = (${byWindow ? "innerWidth" : "stage.clientWidth"}) - 32, h = stage.clientHeight - 112;
+      const gap = 12, w = ${byWindow ? "innerWidth - 32" : "area.clientWidth"}, h = area.clientHeight;
       const tw = (w - gap) / 2, th = (h - gap) / 2;
       [...area.children].forEach((tile, i) => {
         tile.style.cssText = "left: " + (i % 2) * (tw + gap) + "px; top: " + Math.floor(i / 2) * (th + gap) + "px; width: " + tw + "px; height: " + th + "px;";
       });
     }
     addEventListener("resize", layout);
-    ${byWindow ? "" : "new ResizeObserver(layout).observe(stage);"}
+    ${byWindow ? "" : "if (area) new ResizeObserver(layout).observe(area);"}
     layout();
   </script>
   <script src="/dist/content.js"></script></body></html>`;
@@ -211,10 +211,11 @@ const speak = () => {
     if (state === "gravando") await p.evaluate(speak);
     // O bastante para as duas primeiras falas fecharem (2,5 s sem texto novo).
     await p.waitForTimeout(state === "gravando" ? 4500 : 2500);
-    // Nas fotos do painel ao lado, nada da call pode ficar atrás da coluna.
+    // Nas fotos do painel ao lado, nenhum quadro pode ficar atrás dele.
     const under = byWindow ? 0 : await p.evaluate(() => {
       const edge = document.getElementById("meet-whisper-panel").getBoundingClientRect().left;
-      return [...document.querySelectorAll(".tile, .bar, .bar b, .clock, .count, .end")].filter((el) => el.getBoundingClientRect().right > edge + 1).length;
+      // A barra de baixo e o relógio ficam inteiros: só os quadros têm de sair de trás do painel.
+      return [...document.querySelectorAll(".tile")].filter((el) => el.getBoundingClientRect().right > edge + 1).length;
     });
     if (under) console.log(name, `ATENÇÃO: ${under} elemento(s) da call atrás do painel`);
     await p.screenshot({ path: `${out}${name}.png` });

@@ -56,11 +56,42 @@ const SILENCE_CLASS = "gjg47c";
 // conta usa a largura do palco ou a da janela. No segundo caso a medição
 // reprova e a coluna fica por cima da borda direita da call.
 const DOCK_ROOT = "#yDmH0d";
+
+/**
+ * O palco: a área dos vídeos, sem as barras de cima e de baixo. É o que o
+ * próprio Meet encolhe quando abre o chat, e é ali ao lado que o painel se
+ * encaixa. As classes do Meet são ofuscadas, então o palco é achado pela forma:
+ * o ancestral comum dos quadros, subindo enquanto o pai não contiver o botão de
+ * sair (que mora na barra de baixo).
+ */
+export function findStage(doc = document) {
+  try {
+    const leave = doc.querySelector('[jsname="CQylAd"], [aria-label*="Leave call" i], [aria-label*="Sair da chamada" i]');
+    if (!leave) return null;
+    const tiles = [...doc.querySelectorAll(`${TILE_SELECTOR}, video`)].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    if (tiles.length === 0) return null;
+    let node = tiles[0];
+    while (node && !tiles.every((t) => node.contains(t))) node = node.parentElement;
+    while (node?.parentElement && node.parentElement !== doc.body && !node.parentElement.contains(leave)) {
+      node = node.parentElement;
+    }
+    if (!node || node === doc.body || node === doc.documentElement || node.contains(leave)) return null;
+    return node;
+  } catch {
+    return null;
+  }
+}
+
 export const DOCK = {
   // O palco da call, do mais específico ao mais geral.
   stage: ['[jsname="RFn3Rd"]', ".crqnQb", DOCK_ROOT],
   tiles: [TILE_SELECTOR],
   techniques: [
+    // O encaixe, como o painel de chat do próprio Meet: só o palco encolhe.
+    { id: "meet-palco", stage: true, find: findStage },
     { id: "meet-caixa", rules: [BODY_BOX, fill(DOCK_ROOT)] },
     // Sem mexer no body: só a raiz, na largura que sobra.
     { id: "meet-raiz", rules: [[DOCK_ROOT, { width: "calc(100vw - {w})", "max-width": "calc(100vw - {w})" }]] },

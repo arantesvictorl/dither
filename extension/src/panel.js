@@ -12,7 +12,7 @@
 // Nada daqui pode estourar para dentro da página: toda entrada tem try/catch.
 
 import { clampTop, fitMode, fmtTimer, normalizeUi, sideFor, viewKey, UI_KEY, PANEL_WIDTH, EDGE_MARGIN } from "./lib/panel-model.js";
-import { createDock, createPageEnv, presentation, removeDockStyles, techniquesFor, DOCK_WIDTH } from "./lib/dock.js";
+import { createDock, createPageEnv, presentation, removeDockStyles, techniquesFor, DOCK_WIDTH, SLOT_WIDTH, SLOT_GAP } from "./lib/dock.js";
 
 const HOST_ID = "meet-whisper-panel";
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -150,6 +150,10 @@ const CSS = `
 .docked .chips { flex: 1; min-height: 0; flex-direction: column; flex-wrap: nowrap; gap: 8px; max-height: none; }
 .docked .chip { flex: none; gap: 10px; padding: 9px 12px; border-radius: 14px; font-size: 13px; }
 
+/* Encaixado: no lugar do painel lateral do próprio site, do topo do palco até
+   a barra de controles. Volta a ser um cartão, com o contorno inteiro. */
+.docked.slot .card { border: 2px solid var(--ink); border-radius: 18px; }
+
 .icon:focus-visible, .main:focus-visible, .pill:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .dot { animation: none !important; }
@@ -243,6 +247,8 @@ export function createPanel({ onAction, dock: siteDock = null }) {
   // `docked`: o painel está aberto, como coluna.
   let callSeq = 0;
   let docked = false;
+  // Onde o painel ficou encaixado durante a call: vale para a tela de fim.
+  let lastSlot = null;
   let arranged = "";
   let recheckTimer = null;
   let stageWatch = null;
@@ -456,7 +462,7 @@ export function createPanel({ onAction, dock: siteDock = null }) {
   // (chat, pessoas): confere de novo se continua fora de baixo da coluna, uma
   // vez só, depois que as mudanças param.
   function queueRecheck() {
-    if (pusher.state !== "on") return;
+    if (pusher.state !== "on" && pusher.state !== "failed") return;
     clearTimeout(recheckTimer);
     recheckTimer = setTimeout(safely(() => pusher.recheck()), 250);
   }
@@ -489,19 +495,32 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     // O site trocou o documento por baixo e levou a folha junto: recomeça.
     if (pusher.state === "on" && !env.attached) pusher.want(false);
     const pres = presentation({ fullscreen: Boolean(document.fullscreenElement) });
-    pusher.want(pres === "dock" && !ui.collapsed);
+    // Sem palco para encolher (a tela de fim, ou a call ainda montando): o
+    // painel fica no lugar dele, como cartão, sem empurrar a página inteira.
+    const stageFinder = siteDock?.techniques?.find((t) => t.stage)?.find;
+    const afterCall = Boolean(stageFinder && !stageFinder(document));
+    pusher.want(pres === "dock" && !ui.collapsed && !afterCall);
     // Aberto, o painel é sempre a coluna, tenha a medida do empurrão passado ou não.
     docked = pres === "dock" && !ui.collapsed;
     watchStage(pusher.state === "on");
     // Na primeira tentativa a coluna espera a medida escondida: se o site não
     // se deixar empurrar, ela não chega a cobrir a call.
     const waiting = pusher.state === "trying" && !pusher.proven;
-    const key = `${pres}|${docked ? 1 : 0}|${waiting ? 1 : 0}`;
+    let slot = docked && pusher.slotted ? env.slot : null;
+    if (slot) lastSlot = { top: slot.top, bottom: slot.bottom };
+    else if (docked && afterCall) slot = lastSlot || { top: SLOT_GAP, bottom: SLOT_GAP };
+    const key = `${pres}|${docked ? 1 : 0}|${waiting ? 1 : 0}|${slot ? `${slot.top}:${slot.bottom}` : ""}`;
     if (key === arranged) return false;
     arranged = key;
     setHostStyle("display", pres === "hidden" ? "none" : "block");
     setHostStyle("visibility", waiting ? "hidden" : "visible");
-    if (docked) {
+    if (slot) {
+      setHostStyle("top", `${slot.top}px`);
+      setHostStyle("right", `${SLOT_GAP}px`);
+      setHostStyle("left", "auto");
+      setHostStyle("bottom", `${slot.bottom}px`);
+      setHostStyle("width", `${SLOT_WIDTH}px`);
+    } else if (docked) {
       setHostStyle("top", "0");
       setHostStyle("right", "0");
       setHostStyle("left", "auto");
@@ -513,6 +532,7 @@ export function createPanel({ onAction, dock: siteDock = null }) {
       applySide();
     }
     parts.root.classList.toggle("docked", docked);
+    parts.root.classList.toggle("slot", Boolean(slot));
     fit();
     return true;
   }

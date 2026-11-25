@@ -42,12 +42,19 @@ test("cada site tem a sua lista de técnicas, e todas viram CSS", () => {
     assert.ok(site.dock.techniques.length >= 2, site.id);
     assert.ok(site.dock.stage.length >= 1, site.id);
     for (const t of techniquesFor(site.dock.techniques)) {
+      // O encaixe não é CSS fixo: acha o palco e mede na hora.
+      if (t.stage) {
+        assert.equal(typeof t.find, "function", `${site.id}/${t.id}`);
+        continue;
+      }
       const css = techniqueCss(t, DOCK_WIDTH);
       assert.ok(css.includes(`${DOCK_WIDTH}px`), `${site.id}/${t.id}`);
       assert.doesNotMatch(css, /\{w\}|undefined/);
     }
   }
-  assert.match(techniqueCss(PLATFORMS[0].dock.techniques[0]), /#yDmH0d \{ width: 100% !important/);
+  // No Meet o encaixe vem primeiro; a caixa é a reserva.
+  assert.equal(PLATFORMS[0].dock.techniques[0].stage, true);
+  assert.match(techniqueCss(PLATFORMS[0].dock.techniques[1]), /#yDmH0d \{ width: 100% !important/);
   assert.match(techniqueCss(PLATFORMS[1].dock.techniques[0]), /#app \{ width: 100% !important/);
 });
 
@@ -234,4 +241,43 @@ test("createDock: sem técnica nenhuma, falha de saída", () => {
   const dock = createDock({ techniques: [], env: fakeEnv(new Set()) });
   dock.want(true);
   assert.equal(dock.state, "failed");
+});
+
+// === O encaixe: só o palco encolhe ===
+
+test("createDock: o encaixe usa a regra medida pelo env e o veredito do palco", async () => {
+  const env = fakeEnv(new Set());
+  let stale = false;
+  let measured = 0;
+  env.stageCss = () => (measured++, "/* palco */ x {}");
+  env.judgeStage = () => ({ ok: true, why: "" });
+  env.stageStale = () => stale;
+  Object.defineProperty(env, "slot", { get: () => ({ top: 60, bottom: 80 }) });
+  const dock = createDock({ techniques: [{ id: "palco", stage: true, find: () => ({}) }, tech("a")], env });
+  dock.want(true);
+  await flush();
+  assert.equal(dock.state, "on");
+  assert.equal(dock.technique, "palco");
+  assert.equal(dock.slotted, true);
+  assert.equal(env.css, "palco");
+  // Sem a janela mudar, conferir de novo não mexe em nada.
+  const before = measured;
+  await dock.recheck();
+  assert.equal(measured, before);
+  // A janela mudou: refaz a conta, na mesma técnica.
+  stale = true;
+  await dock.recheck();
+  assert.equal(measured, before + 1);
+  assert.equal(dock.technique, "palco");
+});
+
+test("createDock: sem palco, o encaixe não vale e a próxima técnica entra", async () => {
+  const env = fakeEnv(new Set(["a"]));
+  env.stageCss = () => null;
+  const dock = createDock({ techniques: [{ id: "palco", stage: true, find: () => null }, tech("a")], env });
+  dock.want(true);
+  await flush();
+  assert.equal(dock.state, "on");
+  assert.equal(dock.technique, "a");
+  assert.equal(dock.slotted, false);
 });
