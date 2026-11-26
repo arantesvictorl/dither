@@ -19,6 +19,7 @@ import { getSettings, onSettingsChanged } from "./lib/settings.js";
 import { appendCaptureEvent, deleteSession, getSession } from "./lib/db.js";
 import { createSilenceWatch } from "./lib/silence.js";
 import { savedPathOf } from "./lib/download.js";
+import { BRAND_NAME } from "./lib/brand.js";
 
 // Backup do watchdog da Sessão: o setInterval dela morre com o service worker e
 // os heartbeats morrem com o content script. O alarm sobrevive aos dois.
@@ -289,7 +290,7 @@ function restored() {
         // O texto do badge sobrevive ao restart do SW; os timers que o limpariam,
         // não. Sem isto, o "●" do aviso "pronto pra gravar" pode ficar preso.
         chrome.action.setBadgeText({ text: "" });
-        chrome.action.setTitle({ title: "Meet Whisper" });
+        chrome.action.setTitle({ title: BRAND_NAME });
       }
       try {
         const { modelProgress: savedProgress } = await chrome.storage.session.get("modelProgress");
@@ -652,8 +653,8 @@ function startBadgeLoop() {
     const elapsed = fmtHMS(rec.elapsedSec());
     chrome.action.setTitle({
       title: rec.isStalled()
-        ? `Meet Whisper: gravando ${elapsed}, mas o áudio não está sendo salvo. Confira a aba.`
-        : `Meet Whisper: gravando ${elapsed}`,
+        ? `${BRAND_NAME}: gravando ${elapsed}, mas o áudio não está sendo salvo. Confira a aba.`
+        : `${BRAND_NAME}: gravando ${elapsed}`,
     });
   }, 1000);
 }
@@ -663,7 +664,7 @@ function stopBadgeLoop() {
   badgeTimer = null;
   chrome.action.setBadgeText({ text: "" });
   chrome.action.setIcon({ path: ICON_DEFAULT }).catch(() => {});
-  chrome.action.setTitle({ title: "Meet Whisper" });
+  chrome.action.setTitle({ title: BRAND_NAME });
 }
 
 function fmtHMS(totalSec) {
@@ -679,7 +680,7 @@ function fmtHMS(totalSec) {
 function startReadyBadge() {
   if (readyBadgeTimer || rec.isRecording()) return;
   chrome.action.setBadgeBackgroundColor({ color: "#2447e0" });
-  chrome.action.setTitle({ title: "Meet Whisper: clique para gravar" });
+  chrome.action.setTitle({ title: `${BRAND_NAME}: clique para gravar` });
   let on = true;
   chrome.action.setBadgeText({ text: "!" });
   readyBadgeTimer = setInterval(() => {
@@ -695,7 +696,7 @@ function stopReadyBadge() {
   readyBadgeTimer = null;
   if (!rec.isRecording()) {
     chrome.action.setBadgeText({ text: "" });
-    chrome.action.setTitle({ title: "Meet Whisper" });
+    chrome.action.setTitle({ title: BRAND_NAME });
   }
 }
 
@@ -1011,7 +1012,7 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (!tab || !isRecordableTab(tab.url, inCallTabs.has(tab.id))) {
-    notify("Meet Whisper", "Abra a aba da reunião e use o atalho de novo.");
+    notify(BRAND_NAME, "Abra a aba da reunião e use o atalho de novo.");
     return;
   }
   const { captureMic = true, micDeviceId = null } = await chrome.storage.local.get(["captureMic", "micDeviceId"]);

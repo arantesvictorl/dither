@@ -1,4 +1,4 @@
-/* Meet Whisper: tokens de tema e tipografia compartilhados (popup, viewer,
+/* Dither: tokens de tema e tipografia compartilhados (popup, viewer,
    configurações).
 
    O visual é o de um menu de jogo: fundo azul vivo com bolinhas, painéis creme
@@ -138,12 +138,6 @@
 @keyframes eq { 0% { height: 20%; } 100% { height: 100%; } }
 
 /* Logo equalizer reutilizável (marca da extensão) */
-.eq-logo {
-  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
-  border-radius: 28%; background: var(--brand); flex-shrink: 0;
-  border: 2px solid var(--sun-ink);
-}
-.eq-logo span { border-radius: 2px; background: var(--brand-ink); }
 
 /* Botão de tema (sol/lua/auto) — compartilhado por popup e viewer */
 .theme-btn {

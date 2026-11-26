@@ -1,4 +1,4 @@
-# Meet Whisper
+# Dither
 
 Extensão do Chrome que grava reuniões do Google Meet e do Microsoft Teams (no
 navegador) e transcreve localmente
@@ -86,7 +86,7 @@ reunião real. O que se espera:
   antes de ser escondido, se a página barrar a folha de estilo da extensão.
 - No Firefox, quem atualiza a extensão (em vez de instalar do zero) pode ficar
   sem a permissão para os sites do Teams, sem aviso. Confira em `about:addons`,
-  Meet Whisper, Permissões, e ligue os três endereços do Teams.
+  Dither, Permissões, e ligue os três endereços do Teams.
 
 Tudo que o Teams tem de próprio está em `extension/src/lib/teams.js`. Se algo
 não funcionar numa reunião, é lá que se conserta.
@@ -296,7 +296,7 @@ extension/
 │       └── transcript.js   rótulo de fala, formatação, nome de arquivo
 ├── test/                   node --test, sem dependências
 ├── dist/                   bundles do esbuild (gerado)
-└── icons/                  gerados por scripts/gen-icons.mjs a partir de source.png
+└── icons/                  gerados por scripts/gen-icons.mjs a partir de symbol.svg
 ```
 
 `diarize-server/` é um servidor opcional, em Docker, que faz só a separação de

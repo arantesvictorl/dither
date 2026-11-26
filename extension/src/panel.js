@@ -13,6 +13,7 @@
 
 import { clampTop, fitMode, fmtTimer, normalizeUi, sideFor, viewKey, UI_KEY, PANEL_WIDTH, EDGE_MARGIN } from "./lib/panel-model.js";
 import { createDock, createPageEnv, presentation, removeDockStyles, techniquesFor, DOCK_WIDTH, SLOT_WIDTH, SLOT_GAP } from "./lib/dock.js";
+import { brandSymbol, BRAND_NAME } from "./lib/brand.js";
 
 const HOST_ID = "meet-whisper-panel";
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -49,12 +50,7 @@ const CSS = `
   }
 }
 
-.mark {
-  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
-  width: 28px; height: 28px; flex: none; border-radius: 28%;
-  background: var(--sun); border: 2px solid var(--sun-ink);
-}
-.mark i { display: block; width: 2.5px; border-radius: 2px; background: var(--sun-ink); }
+.mark { display: block; width: 28px; height: 28px; flex: none; }
 
 .card {
   width: ${PANEL_WIDTH}px; padding: 12px 14px 14px;
@@ -129,7 +125,6 @@ const CSS = `
   background: var(--surface); border: 2px solid var(--ink); border-radius: 999px;
   box-shadow: 0 3px 0 var(--ink);
 }
-.pill .mark { border-radius: 50%; }
 .pill-time { padding-right: 10px; }
 .pill .dot { position: absolute; top: -3px; left: -3px; }
 .pill.text .dot { position: static; margin-left: 2px; }
@@ -217,17 +212,8 @@ function icon(d) {
   return svg;
 }
 
-// A marca: quadrado amarelo de cantos redondos com cinco barras de voz.
-function mark() {
-  const m = el("span", "mark");
-  m.setAttribute("aria-hidden", "true");
-  for (const h of [7, 12, 17, 10, 5]) {
-    const bar = el("i");
-    bar.style.height = `${h}px`;
-    m.append(bar);
-  }
-  return m;
-}
+// O símbolo da marca (lib/brand.js).
+const mark = () => brandSymbol(28, { className: "mark" });
 
 function iconButton(label, d) {
   const b = el("button", "icon");
@@ -375,18 +361,18 @@ export function createPanel({ onAction, dock: siteDock = null }) {
 
     const pill = el("button", "pill");
     pill.type = "button";
-    pill.setAttribute("aria-label", "Abrir Meet Whisper");
+    pill.setAttribute("aria-label", `Abrir ${BRAND_NAME}`);
     pill.setAttribute("aria-expanded", "false");
     const pillDot = el("span", "dot");
     const pillTime = el("span", "pill-time");
     pill.append(mark(), pillDot, pillTime);
 
     const card = el("section", "card");
-    card.setAttribute("aria-label", "Meet Whisper");
+    card.setAttribute("aria-label", BRAND_NAME);
     const head = el("div", "head");
     const close = iconButton("Fechar", "M6 6l12 12M18 6L6 18");
     const collapse = iconButton("Recolher", "M9 5l7 7-7 7");
-    head.append(mark(), el("span", "name", "Meet Whisper"), close, collapse);
+    head.append(mark(), el("span", "name", BRAND_NAME), close, collapse);
 
     const state = el("div", "state");
     const label = el("span", "label");
@@ -695,7 +681,7 @@ export function createPanel({ onAction, dock: siteDock = null }) {
       p.pillTime.hidden = !view.pill;
       if (view.state !== "recording") p.pillTime.textContent = view.pill;
       p.pill.title = view.label;
-      p.pill.setAttribute("aria-label", `Abrir Meet Whisper, ${view.label}`);
+      p.pill.setAttribute("aria-label", `Abrir ${BRAND_NAME}, ${view.label}`);
       p.label.textContent = view.label;
       p.label.title = view.detail || "";
       p.close.hidden = !view.closable;

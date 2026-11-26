@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Meet Whisper",
+  "name": "Dither",
   "version": "0.5.0",
   "description": "Grava e transcreve reuniões do Google Meet e do Microsoft Teams.",
   "permissions": [
@@ -43,7 +43,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Meet Whisper",
+    "default_title": "Dither",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -59,7 +59,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["fonts/*.woff2", "patterns/background-dark.svg"],
+      "resources": ["fonts/*.woff2", "patterns/background-dark.svg", "icons/symbol.svg"],
       "matches": [
         "https://meet.google.com/*",
         "https://teams.microsoft.com/*",

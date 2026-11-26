@@ -148,7 +148,7 @@ const BACKGROUND_HTML = `<!doctype html>
 <html>
   <head>
     <meta charset="utf-8" />
-    <title>Meet Whisper Background</title>
+    <title>Dither Background</title>
   </head>
   <body>
     <script type="module" src="dist/background.js"></script>

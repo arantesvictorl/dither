@@ -17,11 +17,6 @@
       /* === MARCA === */
       .brand { display: flex; align-items: center; gap: 8px; padding: 0 0 4px; }
       .brand .logo { width: 32px; height: 32px; }
-      .brand .logo .b1 { width: 3px; height: 8px; }
-      .brand .logo .b2 { width: 3px; height: 14px; }
-      .brand .logo .b3 { width: 3px; height: 20px; }
-      .brand .logo .b4 { width: 3px; height: 12px; }
-      .brand .logo .b5 { width: 3px; height: 6px; }
       .brand-name {
         flex: 1; min-width: 0; margin-left: 4px;
         font-family: var(--font-display); font-weight: 600; font-size: 17px; color: var(--text);
@@ -259,10 +254,8 @@
   <body>
     <div class="container">
       <div class="brand">
-        <span class="logo eq-logo" aria-hidden="true">
-          <span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="b4"></span><span class="b5"></span>
-        </span>
-        <div class="brand-name">Meet Whisper</div>
+        <img class="logo" src="icons/symbol.svg" alt="" aria-hidden="true" width="32" height="32" />
+        <div class="brand-name">Dither</div>
         <span class="badge-cloud" id="engine-badge">Local</span>
         <button id="settings-btn" class="theme-btn" type="button" title="Configurações" aria-label="Configurações">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

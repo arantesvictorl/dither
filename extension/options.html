@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Configurações do Meet Whisper</title>
+    <title>Configurações do Dither</title>
     <link rel="stylesheet" href="theme.css" />
     <style>
       body {
@@ -17,11 +17,6 @@
       /* === TOPO (direto sobre o fundo) === */
       .appbar { display: flex; align-items: center; gap: 12px; padding: 0 4px 20px; }
       .appbar .logo { width: 36px; height: 36px; }
-      .appbar .logo .b1 { width: 3px; height: 8px; }
-      .appbar .logo .b2 { width: 3px; height: 15px; }
-      .appbar .logo .b3 { width: 3px; height: 21px; }
-      .appbar .logo .b4 { width: 3px; height: 12px; }
-      .appbar .logo .b5 { width: 3px; height: 6px; }
       h1 { flex: 1; min-width: 0; margin: 0; font-size: 26px; line-height: 1.1; color: var(--on-backdrop); }
       .appbar .theme-btn { width: 36px; height: 36px; }
 
@@ -166,9 +161,7 @@
   <body>
     <div class="page">
       <header class="appbar">
-        <span class="logo eq-logo" aria-hidden="true">
-          <span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="b4"></span><span class="b5"></span>
-        </span>
+        <img class="logo" src="icons/symbol.svg" alt="" aria-hidden="true" width="36" height="36" />
         <h1>Configurações</h1>
         <button id="theme-btn" class="theme-btn" type="button"></button>
       </header>
