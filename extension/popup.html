@@ -188,7 +188,7 @@
       :root {
         --backdrop-a: #313730;
         --backdrop-b: #313730;
-        --pattern: url("patterns/popup-dark.svg");
+        --pattern: url("patterns/background-dark.svg");
         --ink: #0b0c0e;
         --line: #0b0c0e;
         --bg: #3c4043;
@@ -201,13 +201,15 @@
         --text-3: #9aa0a6;
         --accent: #8ab4f8;
         --accent-weak: rgba(138, 180, 248, 0.24);
+        --on-backdrop-2: rgba(255, 255, 255, 0.72);
       }
       @media (prefers-color-scheme: light) {
         :root:not([data-theme]) {
-          --backdrop-a: #edede1;
-          --backdrop-b: #edede1;
-          --pattern: url("patterns/popup-light.svg");
+          --backdrop-a: #eeeee3;
+          --backdrop-b: #eeeee3;
+          --pattern: url("patterns/background-light.svg");
           --on-backdrop: #202124;
+          --on-backdrop-2: rgba(32, 33, 36, 0.72);
           --ink: #202124;
           --line: #202124;
           --bg: #f1f3f4;
@@ -222,10 +224,11 @@
         }
       }
       :root[data-theme="light"] {
-        --backdrop-a: #edede1;
-        --backdrop-b: #edede1;
-        --pattern: url("patterns/popup-light.svg");
+        --backdrop-a: #eeeee3;
+        --backdrop-b: #eeeee3;
+        --pattern: url("patterns/background-light.svg");
         --on-backdrop: #202124;
+        --on-backdrop-2: rgba(32, 33, 36, 0.72);
         --ink: #202124;
         --line: #202124;
         --bg: #f1f3f4;
@@ -238,14 +241,18 @@
         --accent: #1a73e8;
         --accent-weak: rgba(26, 115, 232, 0.2);
       }
-      /* O fundo: um ladrilho de casas lisas e de xadrez em três tamanhos
-         (patterns/, gerados por scripts/gen-pattern.mjs), levemente girado. O giro fica numa camada atrás de tudo, maior que a
-         janela para as bordas não aparecerem. */
+      /* O fundo: o padrão procedural do Meet Whisper (patterns/, gerado uma
+         vez por scripts/gen-pattern.mjs), levemente girado. O giro fica numa
+         camada atrás de tudo, maior que a janela para as bordas não
+         aparecerem. */
       body { background: var(--backdrop-a) !important; }
+      /* O texto secundário direto sobre o fundo segue o tema (skin.css o deixa
+         sempre branco, pensado para o fundo azul de antes). */
+      .clear-all { color: var(--on-backdrop-2) !important; }
       body::before {
         content: ""; position: fixed; inset: -50%; z-index: -1; pointer-events: none;
-        background: var(--pattern) 0 0 / 320px 320px;
-        transform: rotate(-5deg);
+        background: var(--pattern) 0 0 / 3680px 3680px;
+        transform: rotate(-6deg);
       }
     </style>
   </head>
