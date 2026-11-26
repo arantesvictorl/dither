@@ -18,6 +18,9 @@ export const DOCK_WIDTH = 320;
 export const SLOT_WIDTH = 360;
 export const SLOT_GAP = 16;
 export const STAGE_ATTR = "data-meet-whisper-stage";
+// A largura reservada ao painel, no <html>, para o script do mundo da página
+// (src/page-width.js) descontar da janela que o site enxerga.
+export const RESERVE_ATTR = "data-meet-whisper-reserve";
 // O site precisa ficar com pelo menos isto de largura depois de empurrado.
 export const MIN_SITE_WIDTH = 480;
 // Arredondamento de subpixel e bordas: quanto um elemento pode passar do limite.
@@ -163,6 +166,15 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
         try {
           verdict = verdictOf(list[i], base);
         } catch {}
+        // O site pode refazer a grade com atraso depois do resize (o Meet
+        // refaz): o encaixe ganha mais uma medida antes de ser reprovado.
+        if (!verdict.ok && list[i].stage) {
+          await env.wait(retryMs);
+          if (mine !== run) return;
+          try {
+            verdict = verdictOf(list[i], base);
+          } catch {}
+        }
         if (verdict.ok) {
           proven = true;
           set("on");
@@ -383,13 +395,20 @@ export function createPageEnv({ doc = document, win = window, width = DOCK_WIDTH
   function unmark() {
     try {
       for (const el of doc.querySelectorAll(`[${STAGE_ATTR}]`)) el.removeAttribute(STAGE_ATTR);
+      doc.documentElement.removeAttribute(RESERVE_ATTR);
     } catch {}
     slot = null;
   }
 
   /**
    * Acha o palco (o adapter sabe como), mede no tamanho natural e devolve a
-   * regra que abre espaço ao lado dele. Dois jeitos, um por técnica:
+   * regra que abre espaço ao lado dele. Três jeitos, um por técnica:
+   *
+   *   reserva  o site que diagrama pela largura da janela (o Meet) passa a
+   *            enxergar uma janela mais estreita (src/page-width.js), e as
+   *            regras da técnica estreitam o contêiner dele na mesma medida.
+   *            O site refaz a grade sozinho, chat incluído; o painel fica
+   *            preso à borda direita da janela.
    *
    *   margem   margin-right. O palco continua seguindo o site: quando ele abre
    *            o painel de chat e encolhe o palco por conta própria, o nosso
@@ -408,6 +427,12 @@ export function createPageEnv({ doc = document, win = window, width = DOCK_WIDTH
     const target = Math.floor(r.width - room);
     if (!(target >= MIN_SITE_WIDTH)) return null;
     el.setAttribute(STAGE_ATTR, "");
+    if (technique.mode === "reserve") {
+      doc.documentElement.setAttribute(RESERVE_ATTR, String(room));
+      slot = { limit: doc.documentElement.clientWidth - room, mode: "reserve" };
+      slotView = viewKey();
+      return techniqueCss(technique, room);
+    }
     slot = { limit: r.left + target, mode: technique.mode === "width" ? "width" : "margin" };
     slotView = viewKey();
     return slot.mode === "width"
@@ -443,10 +468,13 @@ export function createPageEnv({ doc = document, win = window, width = DOCK_WIDTH
     if (!r) return null;
     const viewport = doc.documentElement.clientWidth;
     const height = win.innerHeight;
+    // Na reserva o site põe o chat dele entre o palco e o painel: o painel
+    // fica na borda da janela, não colado ao palco.
+    const right = slot.mode === "reserve" ? SLOT_GAP : viewport - (r.right + SLOT_GAP + SLOT_WIDTH);
     return {
       top: Math.max(8, Math.round(r.top)),
       bottom: Math.max(8, Math.round(height - r.bottom)),
-      right: Math.max(SLOT_GAP, Math.round(viewport - (r.right + SLOT_GAP + SLOT_WIDTH))),
+      right: Math.max(SLOT_GAP, Math.round(right)),
     };
   }
 
@@ -469,9 +497,10 @@ export function createPageEnv({ doc = document, win = window, width = DOCK_WIDTH
     const marked = doc.querySelector(`[${STAGE_ATTR}]`);
     const keep = slot;
     clear();
-    if (marked && css.includes(STAGE_ATTR)) {
+    if (marked && keep) {
       marked.setAttribute(STAGE_ATTR, "");
       slot = keep;
+      if (keep.mode === "reserve") doc.documentElement.setAttribute(RESERVE_ATTR, String(SLOT_WIDTH + SLOT_GAP));
     }
     try {
       node = doc.createElement("style");

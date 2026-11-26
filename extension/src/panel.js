@@ -151,8 +151,9 @@ const CSS = `
 .docked .chip { flex: none; gap: 10px; padding: 9px 12px; border-radius: 14px; font-size: 13px; }
 
 /* Encaixado: no lugar do painel lateral do próprio site, do topo do palco até
-   a barra de controles. Volta a ser um cartão, com o contorno inteiro. */
-.docked.slot .card { border: 2px solid var(--ink); border-radius: 18px; }
+   a barra de controles. Com o fundo e o raio do painel lateral do Meet, para
+   parecer dele. */
+.docked.slot .card { background: #202124; border: 0; border-radius: 20px; }
 
 .icon:focus-visible, .main:focus-visible, .pill:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
@@ -247,7 +248,6 @@ export function createPanel({ onAction, dock: siteDock = null }) {
   // `docked`: o painel está aberto, como coluna.
   let callSeq = 0;
   let docked = false;
-  let dockNotes = [];
   // Onde o painel ficou encaixado durante a call: vale para a tela de fim.
   let lastSlot = null;
   let arranged = "";
@@ -271,7 +271,6 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     ignore: (node) => node === host,
     log: (text) => {
       console.debug("[meet-whisper] painel ao lado:", text);
-      dockNotes = [...dockNotes, text].slice(-4);
     },
   });
   const pusher = createDock({
@@ -540,12 +539,6 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     }
     parts.root.classList.toggle("docked", docked);
     parts.root.classList.toggle("slot", Boolean(slot));
-    // O diagnóstico do encaixe, para quem passa o mouse no painel: sem abrir o
-    // console, dá para dizer qual técnica ficou e por que as outras saíram.
-    try {
-      const version = chrome.runtime.getManifest().version;
-      host.title = [`Meet Whisper ${version}`, `encaixe: ${pusher.technique || "nenhum"} (${pusher.state})`, ...dockNotes].join("\n");
-    } catch {}
     fit();
     return true;
   }

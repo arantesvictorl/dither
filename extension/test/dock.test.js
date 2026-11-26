@@ -52,10 +52,11 @@ test("cada site tem a sua lista de técnicas, e todas viram CSS", () => {
       assert.doesNotMatch(css, /\{w\}|undefined/);
     }
   }
-  // No Meet o encaixe vem primeiro; a caixa é a reserva.
+  // No Meet o encaixe por reserva vem primeiro; a caixa é a reserva dele.
   assert.equal(PLATFORMS[0].dock.techniques[0].stage, true);
-  assert.equal(PLATFORMS[0].dock.techniques[1].stage, true);
-  assert.match(techniqueCss(PLATFORMS[0].dock.techniques[2]), /#yDmH0d \{ width: 100% !important/);
+  assert.equal(PLATFORMS[0].dock.techniques[0].mode, "reserve");
+  assert.match(techniqueCss(PLATFORMS[0].dock.techniques[0], 376), /\.cNfpK, \.crqnQb \{ max-width: calc\(100% - 376px\) !important/);
+  assert.match(techniqueCss(PLATFORMS[0].dock.techniques[1]), /#yDmH0d \{ width: 100% !important/);
   assert.match(techniqueCss(PLATFORMS[1].dock.techniques[0]), /#app \{ width: 100% !important/);
 });
 

@@ -138,9 +138,11 @@ test("o manifest injeta os scripts e pede permissão para todo site do seam", as
   const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
   assert.deepEqual(TAB_URL_PATTERNS, PLATFORMS.flatMap((p) => p.urlPatterns));
   for (const pattern of TAB_URL_PATTERNS) assert.ok(manifest.host_permissions.includes(pattern), pattern);
-  assert.equal(manifest.content_scripts.length, 4);
+  assert.equal(manifest.content_scripts.length, 5);
   for (const entry of manifest.content_scripts) {
-    assert.deepEqual([...entry.matches].sort(), [...TAB_URL_PATTERNS].sort(), entry.js[0]);
+    // A largura que o site enxerga só é mexida no Meet (ver src/page-width.js).
+    const expected = entry.js[0] === "dist/page-width.js" ? PLATFORMS[0].urlPatterns : TAB_URL_PATTERNS;
+    assert.deepEqual([...entry.matches].sort(), [...expected].sort(), entry.js[0]);
     assert.equal(entry.all_frames, false, "a reunião roda no frame de cima nos dois sites");
   }
   // As fontes do painel da página: liberadas para os sites do seam e só eles.

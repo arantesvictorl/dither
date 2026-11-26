@@ -83,6 +83,8 @@ const contentEntries = {
   // tabCapture exige (ver src/capture/router.js).
   "capture-bridge": "src/capture-bridge.js",
   "capture-probe": "src/capture-probe.js",
+  // A largura da janela que o Meet enxerga, para o painel ao lado.
+  "page-width": "src/page-width.js",
 };
 
 // Confere o que saiu, em vez de confiar na configuração: um content script que

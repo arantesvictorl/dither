@@ -62,7 +62,8 @@ const DOCK_ROOT = "#yDmH0d";
  * próprio Meet encolhe quando abre o chat, e é ali ao lado que o painel se
  * encaixa. As classes do Meet são ofuscadas, então o palco é achado pela forma:
  * o ancestral comum dos quadros, subindo enquanto o pai não contiver o botão de
- * sair (que mora na barra de baixo).
+ * sair (que mora na barra de baixo) e tiver tamanho. No Meet de nov/2026 o
+ * palco é um <main> absoluto, e o pai dele é um <div> de altura zero.
  */
 export function findStage(doc = document) {
   try {
@@ -75,7 +76,11 @@ export function findStage(doc = document) {
     if (tiles.length === 0) return null;
     let node = tiles[0];
     while (node && !tiles.every((t) => node.contains(t))) node = node.parentElement;
-    while (node?.parentElement && node.parentElement !== doc.body && !node.parentElement.contains(leave)) {
+    const sized = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+    while (node?.parentElement && node.parentElement !== doc.body && !node.parentElement.contains(leave) && sized(node.parentElement)) {
       node = node.parentElement;
     }
     if (!node || node === doc.body || node === doc.documentElement || node.contains(leave)) return null;
@@ -90,10 +95,23 @@ export const DOCK = {
   stage: ['[jsname="RFn3Rd"]', ".crqnQb", DOCK_ROOT],
   tiles: [TILE_SELECTOR],
   techniques: [
-    // O encaixe, como o painel de chat do próprio Meet: só o palco encolhe.
-    // Primeiro por margem, que convive com o chat aberto; depois por largura.
-    { id: "meet-palco", stage: true, mode: "margin", find: findStage },
-    { id: "meet-palco-largura", stage: true, mode: "width", find: findStage },
+    // O encaixe, como o Tactiq: o Meet passa a enxergar uma janela mais
+    // estreita (src/page-width.js) e refaz a grade e o chat nela; aqui só se
+    // estreita o contêiner fixo da call na mesma medida. Margem ou largura no
+    // palco não servem: o Meet escreve a grade em pixels e os quadros saem
+    // cortados (visto numa call de verdade em nov/2026).
+    {
+      id: "meet-reserva",
+      stage: true,
+      mode: "reserve",
+      find: findStage,
+      rules: [
+        [".cNfpK, .crqnQb", { "max-width": "calc(100% - {w})" }],
+        // O painel lateral do Meet, fechado, fica estacionado logo além da
+        // borda da janela que ele enxerga: agora visível, um retângulo vazio.
+        [".R3Gmyc.qdulke", { visibility: "hidden" }],
+      ],
+    },
     { id: "meet-caixa", rules: [BODY_BOX, fill(DOCK_ROOT)] },
     // Sem mexer no body: só a raiz, na largura que sobra.
     { id: "meet-raiz", rules: [[DOCK_ROOT, { width: "calc(100vw - {w})", "max-width": "calc(100vw - {w})" }]] },

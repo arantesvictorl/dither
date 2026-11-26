@@ -93,6 +93,13 @@
       "world": "MAIN"
     },
     {
+      "matches": ["https://meet.google.com/*"],
+      "js": ["dist/page-width.js"],
+      "run_at": "document_start",
+      "all_frames": false,
+      "world": "MAIN"
+    },
+    {
       "matches": [
         "https://meet.google.com/*",
         "https://teams.microsoft.com/*",
