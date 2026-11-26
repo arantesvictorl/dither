@@ -35,7 +35,7 @@ LOAD_TIMEOUT_SECONDS = float(os.environ.get("LOAD_TIMEOUT_SECONDS", "600"))
 API_KEY = os.environ.get("API_KEY", "").strip()
 # Origens web que podem chamar a API, além das extensões (separadas por vírgula).
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
-EXTENSION_ORIGIN = r"^(moz|chrome)-extension://[^/]+$"
+EXTENSION_ORIGIN = r"^chrome-extension://[^/]+$"
 
 
 def log(msg):
@@ -152,7 +152,7 @@ app = FastAPI(title="Dither diarization", version="1.0")
 # mandar um POST pra localhost, e sem chave ele carregaria o modelo na GPU e
 # encheria o disco de uploads. Navegador sempre manda `Origin` num POST de
 # outra origem, então pedido com `Origin` de página web é recusado antes de o
-# corpo ser lido. Passam: a extensão (moz-extension://, chrome-extension://),
+# corpo ser lido. Passam: a extensão (chrome-extension://),
 # quem não manda `Origin` (curl, scripts) e o que estiver em ALLOWED_ORIGINS.
 app.add_middleware(
     CORSMiddleware,

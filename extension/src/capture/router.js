@@ -3,7 +3,7 @@
 //   "tab"   tabCapture + offscreen (capture/chrome.js). É o caminho de sempre e
 //           continua sendo o usado toda vez que existe um gesto: botão do popup,
 //           clique no ícone, atalho.
-//   "page"  a captura na página do Meet (capture/page.js), a mesma do Firefox.
+//   "page"  a captura na página do Meet (capture/page.js).
 //           Só entra quando o Chrome recusa o tabCapture por falta de gesto, que
 //           é o caso de gravar sozinho ao entrar na reunião.
 //

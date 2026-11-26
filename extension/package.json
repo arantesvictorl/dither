@@ -6,13 +6,9 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "build": "node build.mjs",
-    "build:firefox": "node build.mjs --firefox",
-    "build:all": "node build.mjs --all",
     "watch": "node build.mjs --watch",
-    "watch:firefox": "node build.mjs --watch --firefox",
     "icons": "node scripts/gen-icons.mjs",
-    "package": "node scripts/package.mjs",
-    "sign:firefox": "bash scripts/sign-firefox.sh"
+    "package": "node scripts/package.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.5.0"

@@ -1,14 +1,15 @@
 // A fila de persistência dos chunks de áudio: recebe blobs na ordem em que o
 // MediaRecorder os produz e grava no IndexedDB com retentativa finita.
 //
-// Vive onde o IndexedDB da extensão vive: no Chrome dentro do offscreen (que
-// também captura), no Firefox no background — os chunks chegam lá pela ponte do
-// content script, já numerados pela página. Por isso `push` aceita um índice
-// explícito: com reenvio após reconexão de port, o número da página é a verdade
+// Vive no offscreen (que também captura) e, na captura pela página, no
+// background, onde os chunks chegam pela ponte do content script já numerados
+// pela página. Por isso `push` aceita um índice explícito: com reenvio após
+// reconexão de port, o número da página é a verdade
 // (o appendChunk é um put idempotente por [sessionId, index]).
 //
 // `emit("chunkAck", { index })` sai a cada chunk gravado: alimenta o watchdog de
-// stall da Sessão e, no Firefox, o ack que deixa a ponte soltar o chunk da fila.
+// stall da Sessão e, na captura pela página, o ack que deixa a ponte soltar o
+// chunk da fila.
 
 import { appendChunk, updateSession } from "./db.js";
 

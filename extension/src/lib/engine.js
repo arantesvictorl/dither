@@ -1,10 +1,8 @@
-// O motor de transcrição, independente de ONDE roda: no Chrome ele vive no
-// documento offscreen; no Firefox, direto na event page do background (que lá
-// tem DOM — AudioContext, workers — coisa que service worker não tem).
+// O motor de transcrição. Vive no documento offscreen, que tem DOM
+// (AudioContext, workers), coisa que o service worker não tem.
 //
 // Quem instancia injeta `emit(type, payload)`: no offscreen isso vira post()
-// pro background via bus; no Firefox o background chama os próprios handlers
-// direto — mesmo vocabulário de eventos, sem atravessar seam nenhum.
+// pro background via bus.
 
 import { getChunkBlobs, getFirstChunkTs, getSession, updateSession, getSpeakers, getTranscript } from "./db.js";
 import { transcribe, blobToMonoFloat32, ensureModel, onProgress } from "./whisper.js";
@@ -38,10 +36,9 @@ async function audioClockOf(sid, session) {
   return session?.startedAt || Date.now();
 }
 
-// `saveFile(blob, path)` é injetado porque escrever em disco não é a mesma coisa
-// nos dois navegadores: no Firefox o próprio background baixa; no Chrome o
-// service worker não monta Blob URL, então quem tem DOM (o offscreen) monta e o
-// download acontece do outro lado do bus. O motor só sabe que existe um jeito.
+// `saveFile(blob, path)` é injetado porque o service worker não monta Blob
+// URL: quem tem DOM (o offscreen) monta e o download acontece do outro lado
+// do bus. O motor só sabe que existe um jeito.
 export function createEngine({ emit, saveFile = null }) {
   onProgress((p) => emit("modelProgress", { progress: p }));
 
@@ -94,8 +91,7 @@ export function createEngine({ emit, saveFile = null }) {
       return { segments: raw.voices, source: FROM_TRANSCRIPTION, info: { diarizationModel: api.model, diarizationProvider: api.provider } };
     }
     if (d.method === LOCAL) {
-      // Num worker: o modelo prende a thread em que roda do começo ao fim, e a do
-      // background (Firefox) é a do processo de todas as extensões do navegador.
+      // Num worker: o modelo prende a thread em que roda do começo ao fim.
       // O áudio é transferido pro worker — daqui pra frente `audio` está vazio.
       const r = await diarizeInWorker(audio, d.local, { onProgress: (p) => emit("modelProgress", { progress: p }) });
       return { segments: r.segments, info: { diarizationModel: `${r.model}/${r.file}`, diarizationDevice: r.device } };

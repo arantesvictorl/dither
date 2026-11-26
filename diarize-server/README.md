@@ -112,8 +112,8 @@ em `compose.yaml` e defina `DIARIZE_API_KEY`: a API não tem outra proteção.
 
 Escutar só em `127.0.0.1` não impede que um site aberto no navegador mande um
 pedido para cá. Por isso pedido com `Origin` de página web é recusado (403)
-antes de o áudio ser lido. Passam a extensão (`moz-extension://`,
-`chrome-extension://`), quem não manda `Origin` (curl, scripts) e as origens de
+antes de o áudio ser lido. Passam a extensão (`chrome-extension://`), quem
+não manda `Origin` (curl, scripts) e as origens de
 `DIARIZE_ALLOWED_ORIGINS`.
 
 Log: `docker logs -f dither-diarize` (carga, cada pedido, descarga).

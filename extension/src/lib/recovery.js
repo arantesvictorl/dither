@@ -9,10 +9,9 @@
 //   recording    — a gravação perdeu quem a parasse; os chunks estão salvos,
 //                  mas a sessão não vira arquivo nem transcrição.
 //
-// Isto decide o que fazer com cada uma. Só pode rodar onde o motor mora no
-// MESMO contexto que acabou de nascer (Firefox: a event page): ali, nascer de
-// novo prova que nada está rodando. No Chrome o motor vive no offscreen, que
-// sobrevive ao service worker — retomar dali duplicaria a transcrição.
+// Isto decide o que fazer com cada uma. O motor vive no offscreen, que
+// sobrevive ao service worker: a recuperação só roda quando o offscreen não
+// existe, e aí nada está rodando (ver capture/router.js).
 
 import { STATUS } from "./session.js";
 

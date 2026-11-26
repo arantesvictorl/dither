@@ -2,19 +2,11 @@
 // do Meet (capture-probe.js, via capture-bridge.js) e os chunks chegam aqui por
 // port, já numerados, pra serem gravados no IndexedDB.
 //
-// Nasceu como o backend do Firefox, que não tem tabCapture nem offscreen. Virou
-// fábrica porque o Chrome também precisa dele: o tabCapture exige um gesto na
-// barra da extensão, e gravar sozinho ao entrar na reunião não tem gesto nenhum
-// (ver capture/router.js). O transporte é o mesmo nos dois; o que muda é onde o
-// motor de transcrição mora, e por isso ele é injetado:
-//
-//   Firefox: o background é uma event page com DOM, o motor roda aqui mesmo;
-//   Chrome:  o service worker não tem DOM, então o "motor" injetado só repassa
-//            os pedidos pro documento offscreen, que lê os chunks do mesmo
-//            IndexedDB.
-//
-// `keepAwake` também vem de fora: só o Firefox precisa de pulso pra event page
-// não morrer no meio do trabalho do motor. Sem ele, não segura nada.
+// É o caminho de gravar sem gesto: o tabCapture exige um clique na barra da
+// extensão, e gravar sozinho ao entrar na reunião não tem gesto nenhum (ver
+// capture/router.js). O motor de transcrição é injetado: o service worker não
+// tem DOM, então o "motor" só repassa os pedidos pro documento offscreen, que
+// lê os chunks do mesmo IndexedDB.
 
 import { callTab } from "../lib/bus.js";
 import { appendSpeakers, updateSession, appendCaptureEvent } from "../lib/db.js";
@@ -37,13 +29,8 @@ function b64ToBlob(b64, mime) {
   return new Blob([bytes], { type: mime || "audio/webm" });
 }
 
-const noKeepAwake = () => () => {};
-
-/**
- * `engine` = { runTranscription(id), saveAudio(id), warmModel() }.
- * `keepAwake()` devolve a função que solta a trava.
- */
-export function createPageCapture({ engine, keepAwake = noKeepAwake }) {
+/** `engine` = { runTranscription(id), saveAudio(id), warmModel() }. */
+export function createPageCapture({ engine }) {
   let handlers = {};
   const portsByTab = new Map();
   let activeTabId = null;
@@ -76,15 +63,6 @@ export function createPageCapture({ engine, keepAwake = noKeepAwake }) {
       } catch {}
     },
   });
-
-  async function awake(work) {
-    const release = keepAwake();
-    try {
-      return await work();
-    } finally {
-      release();
-    }
-  }
 
   return {
     init(h) {
@@ -172,11 +150,11 @@ export function createPageCapture({ engine, keepAwake = noKeepAwake }) {
     },
 
     transcribe(sessionId) {
-      awake(() => engine.runTranscription(sessionId)); // roda solto: ninguém espera a transcrição
+      engine.runTranscription(sessionId); // roda solto: ninguém espera a transcrição
     },
 
     saveAudio(sessionId) {
-      return awake(() => engine.saveAudio(sessionId));
+      return engine.saveAudio(sessionId);
     },
 
     /** Com o track do Meet no ramo do mic, o mudo já vem nele. O recado só

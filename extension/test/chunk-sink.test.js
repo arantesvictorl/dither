@@ -55,7 +55,7 @@ test("numera sequencialmente e emite um ack por chunk gravado", async () => {
   assert.equal(touches.filter((t) => "lastAckAt" in t).length, 2);
 });
 
-// O caminho do Firefox: quem numera é a página, e o reenvio pós-reconexão pode
+// O caminho da captura pela página: quem numera é a página, e o reenvio pós-reconexão pode
 // repetir índice — a escrita é um put idempotente, então repetir não é erro.
 test("respeita índice explícito, inclusive repetido", async () => {
   const { sink, persisted } = harness();

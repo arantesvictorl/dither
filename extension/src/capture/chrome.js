@@ -1,7 +1,5 @@
 // O backend de captura do CHROME: tabCapture + documento offscreen.
 //
-// O background importa "mw-capture" e o build resolve pra este arquivo (ou pro
-// firefox.js) — é o único ponto onde os dois navegadores divergem de verdade.
 // Aqui não mora regra de gravação nenhuma: só o transporte até o offscreen, que
 // é quem captura (offscreen.js) usando o motor compartilhado (lib/engine.js).
 //

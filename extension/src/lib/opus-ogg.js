@@ -10,7 +10,7 @@
 // Duas metades:
 //   - `muxOggOpus`: pura. Recebe os pacotes Opus e monta o arquivo Ogg (RFC 3533 +
 //     RFC 7845). Testável sem navegador.
-//   - `encodeOggOpus`: usa o AudioEncoder do WebCodecs (Firefox 130+, Chrome 94+)
+//   - `encodeOggOpus`: usa o AudioEncoder do WebCodecs (Chrome 94+)
 //     pra gerar os pacotes. Sem ele, `oggOpusAvailable()` é false e quem chama
 //     fica no WAV de sempre.
 

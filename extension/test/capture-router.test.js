@@ -379,17 +379,11 @@ test("recover: sem saber do offscreen, o padrão é não recuperar", async () =>
 
 test("createPageCapture delega transcribe, saveAudio e warm ao motor injetado", async () => {
   const calls = [];
-  let holds = 0;
-  let released = 0;
   const page = createPageCapture({
     engine: {
       runTranscription: async (id) => void calls.push(["runTranscription", id]),
       saveAudio: async (id) => (calls.push(["saveAudio", id]), "caminho/audio.webm"),
       warmModel: async () => (calls.push(["warmModel"]), "quente"),
-    },
-    keepAwake: () => {
-      holds++;
-      return () => released++;
     },
   });
 
@@ -398,12 +392,9 @@ test("createPageCapture delega transcribe, saveAudio e warm ao motor injetado", 
   assert.equal(await page.warm(), "quente");
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(calls, [["runTranscription", "s1"], ["saveAudio", "s1"], ["warmModel"]]);
-  // O trabalho do motor segura o background acordado e solta no fim; o warm não.
-  assert.equal(holds, 2);
-  assert.equal(released, 2);
 });
 
-test("createPageCapture funciona sem keepAwake (o Chrome não precisa do pulso)", async () => {
+test("createPageCapture responde ao resto sem precisar de mais nada", async () => {
   const page = createPageCapture({
     engine: { runTranscription: async () => {}, saveAudio: async () => "ok", warmModel: async () => {} },
   });

@@ -102,16 +102,8 @@ Uma Sessão pronta pode ser **transcrita de novo** ("Transcrever de novo" no
 popup). Se a refeita falhar, a Sessão volta a `done` com a transcrição que já
 tinha (`markRetranscribeFailed`), e o erro fica em `error`.
 
-**Acordado enquanto trabalha** (Firefox, `capture/firefox.js`). O Firefox
-encerra a event page depois de 30 s sem atividade de extensão, e só contam
-eventos recebidos e chamadas de API que vão ao processo pai. Rede, IndexedDB,
-decodificar áudio e rodar modelo não contam. Um envio de 24 MB ou a
-decodificação de uma reunião longa passam de 30 s, e a página morria no meio da
-transcrição: foi isso que deixou a maioria das Sessões presas em
-`transcribing`. Enquanto o motor trabalha, um pulso chama
-`runtime.getPlatformInfo()` a cada 10 s. Se mesmo assim a página morrer, a
-Recuperação retoma: "recente" é medido por `transcribeStartedAt` (quando a
-transcrição começou), não pela data da reunião.
+Na Recuperação de uma transcrição, "recente" é medido por `transcribeStartedAt`
+(quando a transcrição começou), não pela data da reunião.
 
 O motor roda **uma transcrição por Sessão de cada vez**: dois pedidos juntos
 (automático + clique, recuperação + clique) seriam dois envios pagos e dois
@@ -121,14 +113,13 @@ que ela mesma salvou: o caminho em que o navegador gravou fica em
 minuto e título (aí esta foi salva como "nome (1).txt"). Sem `transcriptFile`,
 nada é sobrescrito.
 
-**Modo de captura** (`captureMode` na Sessão, só no Chrome). O Chrome grava de
-dois jeitos, e quem escolhe a cada gravação é o roteador (`capture/router.js`):
+**Modo de captura** (`captureMode` na Sessão). A extensão grava de dois jeitos, e quem escolhe a cada gravação é o roteador (`capture/router.js`):
 
 - `tab`: `tabCapture` + offscreen. É o caminho de sempre, usado toda vez que
   existe um gesto na extensão (botão do popup, clique no ícone, atalho). O
   Chrome só entrega o áudio da aba depois desse gesto.
 - `page`: a captura de dentro da página do Meet (`capture/page.js`, com
-  `capture-probe.js` e `capture-bridge.js`), a mesma do Firefox. Entra quando o
+  `capture-probe.js` e `capture-bridge.js`). Entra quando o
   `tabCapture` é recusado por falta de gesto, que é o caso de gravar sozinho ao
   entrar na reunião. Os chunks chegam ao service worker por port e vão para o
   IndexedDB. O motor continua no offscreen, que lê do mesmo banco.
@@ -137,8 +128,8 @@ O modo `page` só é escolhido se a ponte responde naquela aba. Numa aba aberta
 antes de a extensão ser instalada ou recarregada ela não existe, e aí aparece o
 aviso de sempre pedindo o clique. Se a página não consegue gravar, o registro é
 apagado e o mesmo aviso aparece: uma tentativa sem gesto nunca deixa uma Sessão
-`failed` para trás. No modo `page` valem as regras do Firefox para o Microfone
-(o track que o Meet transmite) e para a Gravação muda (o probe mede os ramos).
+`failed` para trás. No modo `page` o Microfone é o track que o Meet transmite,
+e vale a Gravação muda (o probe mede os ramos).
 
 O início automático avisa a captura que não houve gesto. Nesse caso o
 `tabCapture` é sondado sem trazer a aba do Meet para a frente: quem entrou na
@@ -207,10 +198,10 @@ Configurações, à parte do Motor de transcrição:
 - **local** — um modelo do Hugging Face no ONNX Runtime (`lib/sortformer.js` +
   `lib/diarizer.js`), rodando num **Web Worker** (`src/diarize-worker.js`,
   chamado por `lib/diarize-client.js`). O modelo prende a thread em que roda do
-  começo ao fim, e no Firefox a thread do background é a do processo de todas
-  as extensões do navegador: rodando ali, o bloqueador de anúncios parava de
-  responder e nenhuma página carregava enquanto a transcrição durava (medido:
-  o background levava segundos para responder; no worker, 6 ms). Padrão: o **Nemotron 3 Diarization** da NVIDIA, até 8 vozes.
+  começo ao fim: rodando na thread do offscreen, ela travaria a gravação e as
+  mensagens da extensão enquanto a transcrição durasse (medido quando a
+  extensão ainda rodava no Firefox, numa thread compartilhada: segundos para
+  responder; no worker, 6 ms). Padrão: o **Nemotron 3 Diarization** da NVIDIA, até 8 vozes.
   O repo é escolhível, mas precisa do layout de arquivos `SORTFORMER_FILES` — cada
   conversão do Nemotron no Hub tem um layout diferente, e `lib/hub.js` confere
   antes de salvar.
@@ -350,8 +341,8 @@ medido pelo probe uma vez por segundo:
 
 Silêncio aqui é abaixo de -60 dBFS. Fala de verdade passa de -45, e o chão de
 ruído de um mic vivo fica perto de -85. São precisos 3 inícios de fala na janela,
-e o aviso só sai depois de 3 checagens seguidas, com uma a cada ~5 s. Só no
-Firefox, onde o probe mede os ramos.
+e o aviso só sai depois de 3 checagens seguidas, com uma a cada ~5 s. Só na
+gravação pela página (modo `page`), onde o probe mede os ramos.
 
 ## Microfone
 
@@ -364,7 +355,7 @@ Por isso a preferência (`lib/mic.js`) é: o que o user escolheu → o **embutid
 (mantém o fone em A2DP) → qualquer um que não seja Bluetooth. Nunca o alias
 `default` do sistema, que pode ser justamente o fone.
 
-No **Firefox** não há escolha: o ramo do mic é o próprio track que o Meet
+Na **gravação pela página** (modo `page`) não há escolha: o ramo do mic é o próprio track que o Meet
 transmite (`capture-probe.js`), sem clone, e ele **segue o sender**. O Meet troca
 o track quando o device muda (escolhido na reunião, ou porque o padrão do
 sistema mudou), ao reconectar ou ao soltar o mic. A versão anterior clonava o
@@ -473,8 +464,7 @@ técnicas vêm do código de outras extensões e de um retrato do DOM, e não se
 sabe se o Meet calcula os quadros pela largura do palco ou pela da janela, nem
 como é o palco de uma call no Teams. Se o empurrão não servir num dos sites, o
 que se vê lá é a coluna por cima da borda direita da call, e o console da
-página diz qual medida reprovou cada técnica (`[dither] painel ao lado:`). Também não foi
-rodado no Firefox.
+página diz qual medida reprovou cada técnica (`[dither] painel ao lado:`).
 
 ## Seam
 

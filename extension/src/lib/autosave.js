@@ -2,11 +2,10 @@
 // pra uma subpasta da pasta de Downloads do navegador.
 //
 // Por que Downloads e não uma pasta qualquer do sistema: `downloads.download` é
-// a única API de escrita em disco que os DOIS navegadores têm, e ela só aceita
-// caminho relativo à pasta de Downloads. A File System Access API (que abriria
-// um seletor de pasta de verdade) não existe no Firefox, e um helper nativo pra
+// a API de escrita em disco que uma extensão tem sem pedir nada a cada vez, e
+// ela só aceita caminho relativo à pasta de Downloads. Um helper nativo pra
 // escrever em qualquer lugar seria um binário instalado à parte, por sistema
-// operacional. Subpasta de Downloads é o que funciona nos dois sem nada disso.
+// operacional.
 //
 // Quem escreve de fato é `saveFile`, injetado por quem cria o motor: o contexto
 // com DOM monta o Blob, e o download acontece onde a API existe (ver engine.js).

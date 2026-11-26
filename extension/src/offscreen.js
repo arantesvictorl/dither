@@ -1,7 +1,7 @@
-// O documento offscreen (só Chrome): o único contexto MV3 com DOM onde dá pra
-// segurar o getUserMedia do tabCapture e rodar áudio. A persistência dos chunks
-// (lib/chunk-sink.js) e a transcrição (lib/engine.js) são compartilhadas com o
-// Firefox — aqui mora só a captura.
+// O documento offscreen: o único contexto MV3 com DOM onde dá pra segurar o
+// getUserMedia do tabCapture e rodar áudio. A persistência dos chunks
+// (lib/chunk-sink.js) e a transcrição (lib/engine.js) moram em módulos
+// próprios; aqui fica a captura.
 
 import { appendSpeakers, updateSession } from "./lib/db.js";
 import { openMic, permissionState } from "./lib/mic.js";

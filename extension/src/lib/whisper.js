@@ -46,8 +46,8 @@ export async function ensureModel(local = null) {
 
   const promise = pipeline("automatic-speech-recognition", cfg.model, {
     dtype: dtypeFor(cfg.precision),
-    // No Chrome sempre há navigator.gpu; no Firefox o WebGPU ainda varia por
-    // plataforma — sem ele, cai pro backend WASM do ORT (lento, mas funciona).
+    // Sem WebGPU (GPU bloqueada, driver antigo), cai pro backend WASM do ORT
+    // (lento, mas funciona).
     device: typeof navigator !== "undefined" && navigator.gpu ? "webgpu" : "wasm",
     progress_callback: broadcast,
   }).catch((err) => {

@@ -1,7 +1,6 @@
 .DS_Store
 node_modules/
 extension/dist/
-extension/dist-firefox/
 extension/dither-v*.zip
 extension/.pkg-staging/
 extension/web-ext-artifacts/

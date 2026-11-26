@@ -610,8 +610,8 @@ const HIDE_SELECTORS = [
 const HIDE_PROPS = [["opacity", "0"], ["pointer-events", "none"]];
 const hiddenPanels = new WeakMap(); // doc → os painéis escondidos direto no elemento
 
-// A folha de estilo esconde o painel antes de ele nascer, mas no Firefox a
-// política de segurança da página pode barrar um <style> criado pela extensão.
+// A folha de estilo esconde o painel antes de ele nascer, mas a política de
+// segurança da página pode barrar um <style> criado pela extensão.
 // O estilo posto direto no elemento não passa por ela. Valem os dois.
 function hidePanels(doc) {
   if (!HIDE_CAPTIONS) return;

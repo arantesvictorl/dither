@@ -17,24 +17,23 @@ se você preferir, apontando pra uma API de transcrição da sua escolha.
   pílula, que devolve a largura toda ao site. É sempre uma barra lateral, nunca
   um cartão por cima da call. Em Configurações dá para desligar
 - Grava sozinha ao entrar na reunião (ligado por padrão, desliga nas
-  Configurações). No Chrome há dois modos de captura: com um gesto na extensão
+  Configurações). Há dois modos de captura: com um gesto na extensão
   (popup, clique no ícone, atalho) grava pelo `tabCapture`, como sempre; sem
-  gesto, que é o caso do início automático, grava de dentro da página do Meet,
-  como no Firefox. Numa aba do Meet aberta antes de instalar ou recarregar a
+  gesto, que é o caso do início automático, grava de dentro da página do Meet.
+  Numa aba do Meet aberta antes de instalar ou recarregar a
   extensão o modo sem gesto não existe, e a notificação pede o clique no ícone
 - Seletor de microfone (por padrão prefere o mic embutido — usar o mic de um
   fone Bluetooth derruba o fone pra qualidade de chamada mono no sistema todo)
 - Para sozinha quando a reunião termina (ou quando a aba fecha/navega). Se a
   barra da call some sem a tela de fim (reconexão, troca de layout), espera 45 s
   antes de parar, para que uma queda curta não parta a reunião em vários arquivos
-- Avisa quando a gravação fica muda com a reunião de pé (Firefox): se as
+- Avisa quando a gravação pela página fica muda com a reunião de pé: se as
   legendas mostram você falando e o mic não chega no arquivo, religa o mic e
   avisa; se mostram os outros falando e o som deles não chega, avisa
-- Mantém o background do Firefox acordado enquanto transcreve (o Firefox o
-  encerra depois de 30 s sem atividade de extensão, o que cortava transcrições
-  longas no meio) e retoma sozinha a transcrição interrompida, se ela começou
-  nas últimas 24 h; as mais antigas ficam como "falhou", com o botão de tentar
-  de novo
+- Retoma sozinha, ao abrir o navegador, a gravação ou a transcrição
+  interrompida (navegador fechado ou travado no meio), se ela começou nas
+  últimas 24 h; as mais antigas ficam como "falhou", com o botão de tentar de
+  novo
 - Transcrição via `whisper-large-v3-turbo` rodando em WebGPU no próprio browser
 - Tela de configurações: troca o modelo do Hugging Face ou manda transcrever
   numa API (OpenAI, Groq, Together, Azure, ou um servidor seu)
@@ -67,10 +66,9 @@ O suporte ao Teams foi escrito a partir da estrutura da página descrita no
 código de outros projetos públicos que leem o Teams, e não foi conferido numa
 reunião real. O que se espera:
 
-- Gravar pelo clique no ícone ou pelo atalho, no Chrome, é o caminho mais
+- Gravar pelo clique no ícone ou pelo atalho é o caminho mais
   seguro: o `tabCapture` grava o som da aba, seja qual for o site.
-- O início automático no Chrome e toda gravação no Firefox saem de dentro da
-  página, e dependem de o Teams entregar o áudio do jeito que essas fontes
+- O início automático sai de dentro da página, e depende de o Teams entregar o áudio do jeito que essas fontes
   descrevem.
 - Os nomes vêm das legendas ao vivo do Teams. A extensão tenta ligá-las ao
   gravar e desligá-las ao parar. Se não conseguir (menu diferente, legendas
@@ -82,11 +80,6 @@ reunião real. O que se espera:
 - Sair do palco da reunião para o chat ou o calendário, com a call numa
   miniatura: a gravação deve seguir, segurada pela conexão de áudio da página.
   Nenhuma fonte descreve essa tela.
-- No Firefox, o painel de legendas que a extensão liga pode piscar na tela
-  antes de ser escondido, se a página barrar a folha de estilo da extensão.
-- No Firefox, quem atualiza a extensão (em vez de instalar do zero) pode ficar
-  sem a permissão para os sites do Teams, sem aviso. Confira em `about:addons`,
-  Dither, Permissões, e ligue os três endereços do Teams.
 
 Tudo que o Teams tem de próprio está em `extension/src/lib/teams.js`. Se algo
 não funcionar numa reunião, é lá que se conserta.
@@ -267,8 +260,8 @@ extension/
 │   ├── panel.js            o desenho do painel (Shadow DOM fechado)
 │   ├── capture-probe.js    captura na página do Meet (MAIN world): mix do WebRTC em chunks
 │   ├── capture-bridge.js   leva os chunks do probe ao background, com ack
-│   ├── capture/            o backend de captura por navegador: chrome.js (tabCapture) com
-│   │                       router.js (escolhe entre aba e página), firefox.js, page.js
+│   ├── capture/            a captura: chrome.js (tabCapture) com router.js (escolhe
+│   │                       entre aba e página) e page.js (a captura pela página)
 │   ├── popup.js            UI da extensão
 │   ├── viewer.js           página de leitura da transcrição
 │   ├── options.js          tela de configurações
@@ -276,7 +269,7 @@ extension/
 │   └── lib/
 │       ├── session.js      a Sessão: transições, watchdog de fim de reunião, estado da gravação
 │       ├── silence.js      a Gravação muda: legendas com fala × nível de cada ramo
-│       ├── recovery.js     o que retomar quando o background renasce (Firefox)
+│       ├── recovery.js     o que retomar quando o navegador reabre
 │       ├── settings.js     as Configurações: motor, modelo, credencial, idioma
 │       ├── platform.js     escolhe o adapter do site pela URL; o que é uma reunião em cada um
 │       ├── meet.js         adapter do DOM do Meet (seletores, nome de participante, falas)

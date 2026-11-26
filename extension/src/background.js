@@ -5,12 +5,10 @@
 // (Meet, Teams) em lib/platform.js.
 // O que sobra é efeito — captura, notificação, ícone.
 //
-// "mw-capture" é resolvido pelo build: capture/chrome.js (tabCapture +
-// offscreen, com a captura na página de reserva pra quando falta o gesto) ou
-// capture/firefox.js (captura na página + motor local). É o único seam onde os
-// navegadores divergem, e todo o resto deste arquivo é comum.
+// A captura é a de capture/chrome.js: tabCapture + offscreen, com a captura na
+// página de reserva pra quando falta o gesto.
 
-import capture from "mw-capture";
+import capture from "./capture/chrome.js";
 import { NOT_INVOKED_RE } from "./capture/router.js";
 import { beginRecord, markStopped, markFailed, createRecordingState } from "./lib/session.js";
 import { serve, callTab, BACKGROUND, HEARTBEAT_PORT } from "./lib/bus.js";
@@ -69,7 +67,6 @@ async function oneClickReady() {
 }
 
 function openMicPermissionTab() {
-  if (MW_BROWSER === "firefox") return; // lá o mic vem da página do Meet
   chrome.tabs.create({ url: chrome.runtime.getURL("mic-permission.html") });
 }
 
@@ -284,8 +281,9 @@ function restored() {
       if (rec.isRecording()) {
         startBadgeLoop();
         chrome.alarms.create(WATCHDOG_ALARM, { periodInMinutes: 1 });
-        // O background renasceu no meio da gravação. No Firefox a página segue
-        // gravando: a captura readota a sessão em vez de descartar os chunks.
+        // O background renasceu no meio da gravação. Se ela sai pela página, a
+        // página segue gravando: a captura readota a sessão em vez de descartar
+        // os chunks.
         capture.resume?.({ tabId: rec.tabId(), sessionId: rec.sessionId() });
       } else {
         // O texto do badge sobrevive ao restart do SW; os timers que o limpariam,
@@ -449,7 +447,7 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture
   // nesta aba), e aí o mic vem do offscreen, com a permissão da extensão. Sem
   // ela, vale o mesmo que no clique do ícone: gravar mudo seria pior do que
   // não gravar, então abre a aba de permissão. Pela página o mic é o do site.
-  if (micGate && captureMic && MW_BROWSER !== "firefox" && prep?.mode !== "page" && (await micPermissionFresh()) !== "granted") {
+  if (micGate && captureMic && prep?.mode !== "page" && (await micPermissionFresh()) !== "granted") {
     openMicPermissionTab();
     return { ok: false, error: "falta a permissão de microfone" };
   }
@@ -488,10 +486,9 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture
   // hora, sem esperar o próximo heartbeat reconciliar.
   syncActionPopup(tabId, false);
 
-  // No Firefox o mic vem de dentro da página do Meet — permissão da extensão
-  // não existe nem resolve; sem mic ali significa que o Meet não abriu device.
-  // O mesmo vale no Chrome quando a gravação saiu pela página.
-  const micFromPage = MW_BROWSER === "firefox" || prep?.mode === "page";
+  // Quando a gravação sai pela página, o mic vem de dentro do Meet: permissão da
+  // extensão não resolve; sem mic ali significa que o Meet não abriu device.
+  const micFromPage = prep?.mode === "page";
   const micNote = captureMic && !res.micOk
     ? (micFromPage
         ? "Sem a sua voz: a reunião não está usando o microfone."
@@ -707,9 +704,8 @@ function notify(title, message) {
 }
 
 // === Eventos da captura ===
-// No Chrome eles chegam por mensagem do offscreen (o serve() abaixo repassa);
-// no Firefox o backend de captura vive neste mesmo contexto e chama direto.
-// As duas rotas convergem nestas funções.
+// Eles chegam por mensagem do offscreen (o serve() abaixo repassa) ou da
+// captura na página, e as duas rotas convergem nestas funções.
 
 async function onCaptureLost() {
   await restored();

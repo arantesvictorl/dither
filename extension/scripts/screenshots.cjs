@@ -18,7 +18,6 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 const stub = (recording) => `
   const now = Date.now();
   const store = {};
-  window.MW_BROWSER = "chrome";
   const status = ${recording} ? { recording: true, sessionId: "live", startedAt: now - 754000, lastAck: now - 2000, activeSpeakers: ["Carla Nogueira"],
     knownSpeakers: [{ name: "Ana Ribeiro", lastSeen: now }, { name: "Carla Nogueira", lastSeen: now }, { name: "Bruno Tavares", lastSeen: now }], modelProgress: { status: "ready" } }
     : { recording: false, modelProgress: { status: "ready" } };

@@ -1,10 +1,9 @@
 // Executa a recuperação planejada em lib/recovery.js: transcrição interrompida
 // volta a rodar, gravação órfã vira arquivo e transcrição. Roda onde o motor
-// mora (a event page no Firefox, o offscreen no Chrome), porque as
-// transcrições vão uma por vez: decodificar várias reuniões longas juntas
+// mora (o offscreen), porque as transcrições vão uma por vez: decodificar várias reuniões longas juntas
 // estoura a memória.
 //
-// `autoTranscribe` vem de quem chama: o offscreen do Chrome não tem
+// `autoTranscribe` vem de quem chama: o offscreen não tem
 // chrome.storage para ler as configurações.
 
 import { updateSession, listSessions, getSession, appendCaptureEvent } from "./db.js";

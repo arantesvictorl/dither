@@ -4,9 +4,6 @@
 // o getUserMedia chamado de lá falha na hora, sem mostrar nada ao usuário —
 // parece a extensão quebrada. Numa aba da extensão o prompt aparece normalmente,
 // e a permissão vale pra origem inteira: concedida aqui, o offscreen grava.
-//
-// No Firefox esta página nem é empacotada — lá o mic vem de dentro da página do
-// Meet, com a permissão que o Meet já tem.
 
 import { permissionState } from "./lib/mic.js";
 

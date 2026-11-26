@@ -1,9 +1,6 @@
 // A ponte da captura na página: content script ISOLADO na aba do Meet.
 //
-// Vale pros dois navegadores: no Firefox é o único jeito de gravar, no Chrome é
-// o modo que dispensa o gesto do tabCapture (ver capture/router.js). Onde os
-// comentários dizem "event page", no Chrome leia "service worker": os dois
-// dormem e voltam do mesmo jeito, e o port reconecta igual.
+// É o modo que dispensa o gesto do tabCapture (ver capture/router.js).
 //
 // O probe (MAIN world) grava mas não tem chrome.runtime; o background persiste
 // mas não enxerga a página. Isto aqui é só o fio entre os dois:
@@ -12,11 +9,11 @@
 //   chunks    — probe → postMessage → port CAPTURE_PORT → background.
 //
 // Os chunks vão por port com ACK: o chunk só sai da fila local quando o
-// background confirmou a escrita no IndexedDB. A event page pode ser derrubada
-// e voltar no meio da gravação — o port cai, reconecta, e a fila reenvia o que
+// background confirmou a escrita no IndexedDB. O service worker pode ser
+// derrubado e voltar no meio da gravação — o port cai, reconecta, e a fila reenvia o que
 // ficou pendurado (a escrita é idempotente por índice, reenvio não duplica).
-// O port ainda tem um efeito colateral desejado: tráfego a cada 5s segura a
-// event page acordada enquanto se grava.
+// O port ainda tem um efeito colateral desejado: tráfego a cada 5s segura o
+// service worker acordado enquanto se grava.
 
 import { serve, post, alive, openPort, BACKGROUND } from "./lib/bus.js";
 import { CAPTURE_BRIDGE, CAPTURE_PORT, CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
@@ -44,7 +41,7 @@ function start() {
       onMessage: (msg) => {
         if (msg?.type === "ack") queue = queue.filter((c) => c.index !== msg.index);
       },
-      // Event page dormiu ou extensão recarregou: solta e deixa o próximo chunk
+      // Service worker dormiu ou extensão recarregou: solta e deixa o próximo chunk
       // (ou o flush do stop) reconectar — a fila segura o que não foi confirmado.
       onDisconnect: () => {
         port = null;

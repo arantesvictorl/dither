@@ -2,11 +2,8 @@
 // em document_start. O texto abaixo fala do Meet, onde ela nasceu; o que muda
 // no Teams está em `remotePolicy`.
 //
-// Vale pros dois navegadores. O Firefox não tem chrome.tabCapture nem documento
-// offscreen, então o áudio da reunião só é alcançável de dentro da página. O
-// Chrome tem os dois, mas o tabCapture exige um gesto na barra da extensão, e
-// gravar sozinho ao entrar na reunião não tem gesto: aí ele grava por aqui
-// também (ver capture/router.js). A fonte é a mesma verdade que o
+// O tabCapture exige um gesto na barra da extensão, e gravar sozinho ao entrar
+// na reunião não tem gesto: aí a gravação sai por aqui (ver capture/router.js). A fonte é a mesma verdade que o
 // mic-probe já usa: o RTCPeerConnection do Meet. Os RECEIVERS carregam o áudio
 // dos outros participantes (é o que a aba toca); o SENDER carrega a SUA voz como
 // os participantes ouvem (device escolhido pelo Meet, mudo do Meet aplicado).
@@ -182,13 +179,11 @@ import { platformFor } from "./lib/platform.js";
   // o áudio só corre quando algum elemento de mídia também puxa o track. O Meet
   // toca os dele em elementos <audio>, o que já resolveria, mas a gravação não
   // pode depender de como o Meet monta a página. Um <audio> mudo, fora do DOM,
-  // garante o consumo sem tocar nada. O Firefox não tem esse comportamento e
-  // segue exatamente como era.
-  const NEEDS_MEDIA_SINK = typeof MW_BROWSER !== "undefined" && MW_BROWSER !== "firefox";
+  // garante o consumo sem tocar nada.
   const remoteSinks = new Map(); // track.id → HTMLAudioElement
 
   function holdRemoteTrack(track) {
-    if (!NEEDS_MEDIA_SINK || remoteSinks.has(track.id)) return;
+    if (remoteSinks.has(track.id)) return;
     try {
       const el = new Audio();
       el.muted = true;
