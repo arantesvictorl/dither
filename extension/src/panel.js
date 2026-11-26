@@ -151,9 +151,25 @@ const CSS = `
 .docked .chip { flex: none; gap: 10px; padding: 9px 12px; border-radius: 14px; font-size: 13px; }
 
 /* Encaixado: no lugar do painel lateral do próprio site, do topo do palco até
-   a barra de controles. Com o fundo e o raio do painel lateral do Meet, para
-   parecer dele. */
-.docked.slot .card { background: #202124; border: 0; border-radius: 20px; }
+   a barra de controles. Com o raio do painel lateral do Meet e o fundo do
+   popup (o padrão escuro, girado como lá), recortado nos cantos. */
+.root.docked.slot {
+  /* Os tons do tema escuro do popup, valendo com o sistema claro ou escuro:
+     o fundo daqui é sempre o escuro. */
+  --ink: #0b0c0e; --surface: #2d2e31; --bg: #3c4043; --line-soft: #3c4043;
+  --text: #e8eaed; --text-2: #bdc1c6; --text-3: #9aa0a6; --accent: #8ab4f8;
+  --rec-text: #ff7a7e;
+}
+.docked.slot .card {
+  position: relative; overflow: hidden; isolation: isolate;
+  background: #313730; border: 0; border-radius: 20px;
+}
+.docked.slot .speakers { border-top: 0; }
+.docked.slot .card::before {
+  content: ""; position: absolute; inset: -50%; z-index: -1; pointer-events: none;
+  background: var(--mw-pattern, none) 0 0 / 3680px 3680px;
+  transform: rotate(-6deg);
+}
 
 .icon:focus-visible, .main:focus-visible, .pill:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
@@ -336,6 +352,9 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     if (!styled) shadow.append(el("style", null, CSS));
 
     const root = el("div", "root");
+    try {
+      root.style.setProperty("--mw-pattern", `url("${chrome.runtime.getURL("patterns/background-dark.svg")}")`);
+    } catch {}
 
     const pill = el("button", "pill");
     pill.type = "button";

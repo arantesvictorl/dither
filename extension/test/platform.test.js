@@ -145,9 +145,10 @@ test("o manifest injeta os scripts e pede permissão para todo site do seam", as
     assert.deepEqual([...entry.matches].sort(), [...expected].sort(), entry.js[0]);
     assert.equal(entry.all_frames, false, "a reunião roda no frame de cima nos dois sites");
   }
-  // As fontes do painel da página: liberadas para os sites do seam e só eles.
+  // As fontes e o fundo do painel da página: liberados para os sites do seam e
+  // só eles.
   assert.equal(manifest.web_accessible_resources.length, 1);
   const [fonts] = manifest.web_accessible_resources;
-  assert.deepEqual(fonts.resources, ["fonts/*.woff2"]);
+  assert.deepEqual(fonts.resources, ["fonts/*.woff2", "patterns/background-dark.svg"]);
   assert.deepEqual([...fonts.matches].sort(), [...TAB_URL_PATTERNS].sort());
 });
