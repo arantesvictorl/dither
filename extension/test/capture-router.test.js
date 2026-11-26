@@ -29,6 +29,7 @@ function harness({
   pageStart = { ok: true, micOk: true },
   pageStop = null, // promise que segura o page.stop, pra testar corrida
   storage = fakeStorage(),
+  engineAlive = true,
 } = {}) {
   const calls = []; // "lado.metodo", na ordem
   const seen = {}; // argumentos da última chamada de cada método
@@ -57,6 +58,7 @@ function harness({
     saveAudio: async (...a) => (note("tab.saveAudio", a), "audio.webm"),
     warm: async (...a) => note("tab.warm", a),
     micPermission: async (...a) => (note("tab.micPermission", a), "granted"),
+    recover: async (...a) => note("tab.recover", a),
   };
   const page = {
     init: (...a) => note("page.init", a),
@@ -88,6 +90,7 @@ function harness({
       recordMode: async (sessionId, mode) => {
         modes.push([sessionId, mode]);
       },
+      engineAlive: async () => engineAlive,
     });
   return { capture: make(), restart: make, calls, seen, modes, prepares, storage };
 }
@@ -355,8 +358,21 @@ test("init liga os dois lados com os mesmos handlers", () => {
   assert.deepEqual(h.seen["tab.init"], [handlers]);
 });
 
-test("o Chrome não expõe recover", () => {
-  assert.equal(harness().capture.recover, undefined);
+test("recover: com o offscreen de pé não mexe em nada (algo pode estar rodando)", async () => {
+  const h = harness({ engineAlive: true });
+  assert.equal(await h.capture.recover("s-ativa"), false);
+  assert.equal(h.calls.includes("tab.recover"), false);
+});
+
+test("recover: sem offscreen (navegador recém-aberto) manda recuperar, poupando a gravação ativa", async () => {
+  const h = harness({ engineAlive: false });
+  assert.equal(await h.capture.recover("s-ativa"), true);
+  assert.deepEqual(h.seen["tab.recover"], ["s-ativa"]);
+});
+
+test("recover: sem saber do offscreen, o padrão é não recuperar", async () => {
+  const capture = createChromeCapture({ tab: { recover: async () => assert.fail("não devia recuperar") }, page: {}, storage: fakeStorage(), pingBridge: async () => ({ ok: true }) });
+  assert.equal(await capture.recover(null), false);
 });
 
 // === A captura na página, com o motor injetado ===

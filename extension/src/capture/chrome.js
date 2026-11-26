@@ -12,15 +12,20 @@
 
 import { call, callTab, post, OFFSCREEN } from "../lib/bus.js";
 import { updateSession } from "../lib/db.js";
+import { getSettings } from "../lib/settings.js";
 import { createPageCapture } from "./page.js";
 import { createChromeCapture } from "./router.js";
 import { CAPTURE_BRIDGE } from "./protocol.js";
 
 const OFFSCREEN_URL = "offscreen.html";
 
-async function ensureOffscreen() {
+async function offscreenExists() {
   const contexts = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
-  if (contexts.length > 0) return;
+  return contexts.length > 0;
+}
+
+async function ensureOffscreen() {
+  if (await offscreenExists()) return;
   await chrome.offscreen.createDocument({
     url: OFFSCREEN_URL,
     reasons: ["USER_MEDIA"],
@@ -87,6 +92,14 @@ const tab = {
     return call(OFFSCREEN, "saveAudio", { id: sessionId });
   },
 
+  // A recuperação roda no offscreen, onde o motor transcreve uma sessão por
+  // vez. As configurações são lidas aqui: o offscreen não tem chrome.storage.
+  async recover(activeId) {
+    const { autoTranscribe } = await getSettings().catch(() => ({ autoTranscribe: true }));
+    await ensureOffscreen();
+    post(OFFSCREEN, "recover", { activeId, autoTranscribe });
+  },
+
   setMicMuted(muted) {
     return call(OFFSCREEN, "setMicMuted", { muted });
   },
@@ -147,4 +160,5 @@ export default createChromeCapture({
   recordMode: async (sessionId, mode) => {
     await updateSession(sessionId, { captureMode: mode });
   },
+  engineAlive: offscreenExists,
 });

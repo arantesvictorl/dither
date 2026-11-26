@@ -32,8 +32,9 @@ const CLEANUP_TIMEOUT_MS = 3000;
  * remove(key) } que sobrevive ao service worker dormir. `pingBridge(tabId)`:
  * resolve { ok: true } quando a ponte da captura está viva na aba.
  * `recordMode(sessionId, mode)`: anota o modo na Sessão, pra diagnóstico.
+ * `engineAlive()`: resolve true quando o offscreen (onde mora o motor) existe.
  */
-export function createChromeCapture({ tab, page, storage, pingBridge, recordMode = async () => {} }) {
+export function createChromeCapture({ tab, page, storage, pingBridge, recordMode = async () => {}, engineAlive = async () => true }) {
   // O modo da gravação em andamento: { mode, sessionId } ou null. Espelhado no
   // storage porque o service worker pode morrer no meio da gravação, e sem saber
   // o modo o stop iria pro offscreen com a gravação rodando na página.
@@ -232,8 +233,18 @@ export function createChromeCapture({ tab, page, storage, pingBridge, recordMode
     warm: () => tab.warm(),
     micPermission: () => tab.micPermission(),
 
-    // Sem `recover` de propósito: o background só recupera quando ele existe, e
-    // no Chrome o motor sobrevive ao service worker (ver Recuperação no
-    // CONTEXT.md). Retomar daqui duplicaria a transcrição.
+    /**
+     * O que ficou pela metade (ver lib/recover-sessions.js). No Chrome o motor
+     * mora no offscreen, que sobrevive ao service worker: com ele de pé, algo
+     * pode estar gravando ou transcrevendo, e retomar duplicaria o trabalho.
+     * Nada fecha o offscreen depois de criado, então ausente quer dizer
+     * navegador recém-aberto ou extensão recarregada, e aí nada está rodando.
+     * Devolve se recuperou.
+     */
+    async recover(activeId = null) {
+      if (await engineAlive()) return false;
+      await tab.recover(activeId);
+      return true;
+    },
   };
 }

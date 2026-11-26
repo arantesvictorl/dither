@@ -9,6 +9,7 @@ import { serve, call, post, BACKGROUND, OFFSCREEN } from "./lib/bus.js";
 import { markAudioStarted } from "./lib/session.js";
 import { createChunkSink } from "./lib/chunk-sink.js";
 import { createEngine, CHUNK_MS } from "./lib/engine.js";
+import { recoverSessions } from "./lib/recover-sessions.js";
 
 const emit = (type, payload = {}) => post(BACKGROUND, type, payload);
 const sink = createChunkSink({ emit });
@@ -170,6 +171,10 @@ serve(OFFSCREEN, {
     engine.runTranscription(msg.id); // roda solto: a resposta não espera a transcrição
   },
   saveAudio: (msg) => engine.saveAudio(msg.id),
+  recover: (msg) => {
+    // Roda solto, como o transcribe: a resposta não espera as transcrições.
+    recoverSessions({ engine, activeId: msg.activeId ?? null, autoTranscribe: msg.autoTranscribe !== false });
+  },
   appendSpeakers: (msg) => appendSpeakers(msg.sessionId, msg.events),
   warmModel: () => engine.warmModel(),
   micPermission: async () => ({ ok: true, state: await permissionState() }),

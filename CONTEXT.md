@@ -83,17 +83,20 @@ aconteceu com a captura durante a gravação. São eventos raros, com no máximo
 `silence`/`silenceWarned` (ver Gravação muda), `backgroundRestarted`,
 `recovered`.
 
-**Recuperação** (`lib/recovery.js`, só no Firefox, onde o motor mora no mesmo
-contexto que o background). Quando a event page renasce (navegador fechado logo
-depois da reunião, processo de extensões derrubado, extensão atualizada), o que
-ficou pela metade é retomado: Sessão em `transcribing` volta a transcrever, e
+**Recuperação** (`lib/recovery.js` decide, `lib/recover-sessions.js` executa,
+onde o motor mora). Quando o background renasce (navegador fechado logo depois
+da reunião ou no meio dela, processo de extensões derrubado, extensão
+atualizada), o que ficou pela metade é retomado: Sessão em `transcribing` volta a transcrever, e
 Sessão em `recording` que não é a gravação atual é encerrada, salva e
 transcrita. Duas regras impedem surpresas. Com mais de 24 h, a Sessão vira
 `failed` ou `stopped` e só é transcrita se o usuário pedir, porque uma
 atualização da extensão não pode disparar uma leva de envios pagos. E na
 terceira retomada vira `failed`, para não entrar num laço de morre-e-retoma. No
-Chrome o motor vive no offscreen, que sobrevive ao service worker, e retomar dali
-duplicaria a transcrição.
+Chrome o motor vive no offscreen, que sobrevive ao service worker: a recuperação
+só roda quando o offscreen NÃO existe (navegador recém-aberto ou extensão
+recarregada, porque nada o fecha depois de criado), e roda dentro dele. Com ele
+de pé, algo pode estar gravando ou transcrevendo, e retomar duplicaria o
+trabalho.
 
 Uma Sessão pronta pode ser **transcrita de novo** ("Transcrever de novo" no
 popup). Se a refeita falhar, a Sessão volta a `done` com a transcrição que já
