@@ -164,7 +164,24 @@ const CSS = `
   position: relative; overflow: hidden; isolation: isolate;
   background: #313730; border: 0; border-radius: 20px;
 }
-.docked.slot .speakers { border-top: 0; }
+/* Como no popup: estado, tempo, botão e quem falou num bloco só, com o
+   contorno e a sombra dos cartões de lá. Com muita gente, a lista rola dentro
+   do bloco. */
+.hero { display: contents; }
+.docked.slot .hero {
+  display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0;
+  margin-top: 14px; padding: 16px;
+  background: var(--surface); border: 2px solid var(--ink); border-radius: 18px;
+  box-shadow: 0 4px 0 var(--ink);
+}
+.docked.slot .hero .state { margin-top: 0; }
+.docked.slot .speakers { flex: 1 1 auto; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+/* O rótulo e as pílulas de quem falou, nas medidas do popup: pequenas e lado
+   a lado, em vez de uma faixa por pessoa. */
+.docked.slot .speakers-label { color: var(--text-3); letter-spacing: 0; font-size: 12px; margin-bottom: 8px; }
+.docked.slot .chips { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 8px; }
+.docked.slot .chip { gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+.docked.slot .chip b { width: 6px; height: 6px; border: 0; }
 .docked.slot .card::before {
   content: ""; position: absolute; inset: -50%; z-index: -1; pointer-events: none;
   background: var(--mw-pattern, none) 0 0 / 3680px 3680px;
@@ -391,7 +408,9 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     const chips = el("div", "chips");
     speakers.append(el("div", "speakers-label", "Quem já falou"), chips);
 
-    card.append(head, state, timer, bar, main, speakers);
+    const hero = el("div", "hero");
+    hero.append(state, timer, bar, main, speakers);
+    card.append(head, hero);
     root.append(pill, card);
     shadow.append(root);
 
