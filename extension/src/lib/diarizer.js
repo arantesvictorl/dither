@@ -26,7 +26,7 @@ if (typeof chrome !== "undefined" && chrome.runtime?.getURL) {
 }
 
 // Cache próprio, separado do `transformers-cache`: limpar um não pode levar o outro.
-const CACHE_NAME = "meet-whisper-diarization";
+const CACHE_NAME = "dither-diarization";
 
 const hfUrl = (repo, file) => `https://huggingface.co/${repo}/resolve/main/${file}`;
 
@@ -69,7 +69,7 @@ async function fetchModelFile(url, onBytes = () => {}) {
   try {
     await cache?.put(url, new Response(bytes, { headers: { "content-type": "application/octet-stream" } }));
   } catch (err) {
-    console.warn("[meet-whisper] não deu pra guardar o modelo de diarização no cache:", err);
+    console.warn("[dither] não deu pra guardar o modelo de diarização no cache:", err);
   }
   return bytes;
 }
@@ -128,7 +128,7 @@ export async function diarize(audio, local, { onProgress = () => {} } = {}) {
   const hasGpu = typeof navigator !== "undefined" && Boolean(navigator.gpu);
   const runtime = diarizerRuntime(local.precision, hasGpu);
   const file = SORTFORMER_FILES[runtime.weights];
-  console.log(`[meet-whisper] diarizing with ${repo}/${file} on ${runtime.device}`);
+  console.log(`[dither] diarizing with ${repo}/${file} on ${runtime.device}`);
 
   let model = null;
   try {
@@ -140,7 +140,7 @@ export async function diarize(audio, local, { onProgress = () => {} } = {}) {
     const segments = toVoiceSegments(probs, numFrames);
     const voices = new Set(segments.map((s) => s.voice)).size;
     const sec = audio.length / 16000;
-    console.log(`[meet-whisper] diarization: ${voices} vozes, ${segments.length} intervalos, ${(sec / ((Date.now() - t0) / 1000)).toFixed(1)}× tempo real`);
+    console.log(`[dither] diarization: ${voices} vozes, ${segments.length} intervalos, ${(sec / ((Date.now() - t0) / 1000)).toFixed(1)}× tempo real`);
     return { segments, voices, model: repo, device: runtime.device, file };
   } finally {
     await release(model?.embed);

@@ -1,4 +1,4 @@
-# API de diarização do Meet Whisper. Subir: `docker compose up -d --build`.
+# API de diarização do Dither. Subir: `docker compose up -d --build`.
 #
 # O container fica sempre no ar, mas parado ele não usa a placa de vídeo: o
 # modelo só é carregado na GPU quando chega um pedido e é descarregado depois de
@@ -6,8 +6,8 @@
 services:
   diarize:
     build: .
-    image: meet-whisper-diarize:local
-    container_name: meet-whisper-diarize
+    image: dither-diarize:local
+    container_name: dither-diarize
     restart: unless-stopped
     # Só na própria máquina. Pra outra máquina da rede usar, troque por
     # "8765:8765" e defina DIARIZE_API_KEY (a API não tem outra proteção).

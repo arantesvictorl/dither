@@ -13,8 +13,8 @@
 import { RESERVE_ATTR } from "./lib/dock.js";
 
 (() => {
-  if (window.__meetWhisperPageWidth) return;
-  window.__meetWhisperPageWidth = true;
+  if (window.__ditherPageWidth) return;
+  window.__ditherPageWidth = true;
 
   const root = document.documentElement;
   const innerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth")?.get;

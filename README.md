@@ -235,7 +235,7 @@ cd extension
 npm run package
 ```
 
-Gera `extension/meet-whisper-v<versao>.zip` pronto pra instalar via "Load
+Gera `extension/dither-v<versao>.zip` pronto pra instalar via "Load
 unpacked" em `chrome://extensions/`.
 
 ## Instalar localmente (dev)

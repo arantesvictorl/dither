@@ -283,7 +283,7 @@ export const DEFAULTS = {
     api: { provider: "openai", baseUrl: "", model: "", apiKey: "", format: "openai" },
   },
   api: { provider: "openai", baseUrl: "", model: "", apiKey: "", uploadLimitMb: 24, speakers: "auto" },
-  autoSave: { enabled: false, folder: "MeetWhisper", audio: true, transcript: true },
+  autoSave: { enabled: false, folder: "Dither", audio: true, transcript: true },
 };
 
 // === Pasta do salvamento automático ===

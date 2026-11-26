@@ -59,7 +59,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["fonts/*.woff2", "patterns/background-dark.svg", "icons/symbol.svg"],
+      "resources": ["fonts/*.woff2", "icons/symbol.svg"],
       "matches": [
         "https://meet.google.com/*",
         "https://teams.microsoft.com/*",

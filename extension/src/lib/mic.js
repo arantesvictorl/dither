@@ -108,7 +108,7 @@ export async function openMic(preferredId = null, meetLabel = null) {
       });
     } catch (e) {
       const which = id === preferredId ? `deviceId=${id}` : `deviceId=${id} (fallback)`;
-      console.warn(`[meet-whisper] mic capture failed for ${which}:`, e);
+      console.warn(`[dither] mic capture failed for ${which}:`, e);
     }
   }
 
@@ -117,7 +117,7 @@ export async function openMic(preferredId = null, meetLabel = null) {
   try {
     return await navigator.mediaDevices.getUserMedia({ audio: CONSTRAINTS, video: false });
   } catch (e) {
-    console.warn("[meet-whisper] mic capture failed (default do sistema):", e);
+    console.warn("[dither] mic capture failed (default do sistema):", e);
     return null;
   }
 }

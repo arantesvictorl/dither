@@ -86,7 +86,7 @@ function opusHead({ channels, preSkip, inputSampleRate }) {
 }
 
 function opusTags() {
-  const vendor = new TextEncoder().encode("meet-whisper");
+  const vendor = new TextEncoder().encode("dither");
   const b = new Uint8Array(8 + 4 + vendor.length + 4);
   const v = new DataView(b.buffer);
   b.set([0x4f, 0x70, 0x75, 0x73, 0x54, 0x61, 0x67, 0x73]); // "OpusTags"

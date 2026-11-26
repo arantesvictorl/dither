@@ -93,7 +93,7 @@ export function createPageCapture({ engine, keepAwake = noKeepAwake }) {
         if (port.name !== CAPTURE_PORT) return;
         const tabId = port.sender?.tab?.id;
         if (tabId == null) return;
-        console.log("[meet-whisper] capture: port da ponte conectado");
+        console.log("[dither] capture: port da ponte conectado");
         portsByTab.set(tabId, port);
         port.onMessage.addListener((msg) => {
           if (msg?.type === "chunk") {
@@ -104,21 +104,21 @@ export function createPageCapture({ engine, keepAwake = noKeepAwake }) {
             if (tabId !== activeTabId || msg.sessionId !== activeSessionId) return;
             // Primeiro chunk + um por minuto: prova de vida sem inundar o console.
             if (msg.index === 0 || msg.index % 12 === 0) {
-              console.log(`[meet-whisper] capture: chunk ${msg.index} recebido (${msg.b64?.length ?? 0} chars b64)`);
+              console.log(`[dither] capture: chunk ${msg.index} recebido (${msg.b64?.length ?? 0} chars b64)`);
             }
             sink.push(b64ToBlob(msg.b64, msg.mime), msg.index);
           } else if (msg?.type === "levels") {
             if (tabId !== activeTabId || msg.sessionId !== activeSessionId) return;
             handlers.onLevels?.(msg.samples || []);
           } else if (msg?.type === "captureLost") {
-            console.warn("[meet-whisper] capture: página reportou captura perdida");
+            console.warn("[dither] capture: página reportou captura perdida");
             handlers.onCaptureLost?.();
           } else if (msg?.type === "micLost") {
             handlers.onMicLost?.();
           }
         });
         port.onDisconnect.addListener(() => {
-          console.log("[meet-whisper] capture: port da ponte desconectou");
+          console.log("[dither] capture: port da ponte desconectou");
           if (portsByTab.get(tabId) === port) portsByTab.delete(tabId);
         });
       });
@@ -138,14 +138,14 @@ export function createPageCapture({ engine, keepAwake = noKeepAwake }) {
       activeTabId = tabId;
       activeSessionId = sessionId;
       sink.begin(sessionId);
-      console.log(`[meet-whisper] capture: enviando start pra ponte na aba ${tabId}`);
+      console.log(`[dither] capture: enviando start pra ponte na aba ${tabId}`);
       const res = await callTab(tabId, "start", {
         sessionId,
         captureMic,
         meetMicLabel: meetMic?.label ?? null,
         meetMicMuted: meetMic?.muted ?? false,
       }, CAPTURE_BRIDGE);
-      console.log("[meet-whisper] capture: resposta da ponte:", JSON.stringify(res));
+      console.log("[dither] capture: resposta da ponte:", JSON.stringify(res));
       if (!res?.ok) {
         activeTabId = null;
         activeSessionId = null;
@@ -198,7 +198,7 @@ export function createPageCapture({ engine, keepAwake = noKeepAwake }) {
      */
     resume({ tabId, sessionId }) {
       if (tabId == null || !sessionId || activeSessionId === sessionId) return;
-      console.warn(`[meet-whisper] capture: retomando a sessão ${sessionId} na aba ${tabId} depois de o background reiniciar`);
+      console.warn(`[dither] capture: retomando a sessão ${sessionId} na aba ${tabId} depois de o background reiniciar`);
       activeTabId = tabId;
       activeSessionId = sessionId;
       sink.begin(sessionId);

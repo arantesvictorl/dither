@@ -16,8 +16,8 @@
 // construtor preservando protótipo e instanceof, porque o Meet checa os dois.
 
 (() => {
-  if (window.__meetWhisperMicProbe) return;
-  window.__meetWhisperMicProbe = true;
+  if (window.__ditherMicProbe) return;
+  window.__ditherMicProbe = true;
 
   const OrigPC = window.RTCPeerConnection;
   if (typeof OrigPC !== "function") return;
@@ -73,6 +73,6 @@
     if (!state) return;
     if (last && last.label === state.label && last.muted === state.muted) return;
     last = state;
-    window.postMessage({ __meetWhisper: "micState", label: state.label, muted: state.muted }, "*");
+    window.postMessage({ __dither: "micState", label: state.label, muted: state.muted }, "*");
   }, SAMPLE_MS);
 })();

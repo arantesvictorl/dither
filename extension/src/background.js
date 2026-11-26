@@ -20,6 +20,7 @@ import { appendCaptureEvent, deleteSession, getSession } from "./lib/db.js";
 import { createSilenceWatch } from "./lib/silence.js";
 import { savedPathOf } from "./lib/download.js";
 import { BRAND_NAME } from "./lib/brand.js";
+import { removeLegacyData } from "./lib/legacy.js";
 
 // Backup do watchdog da Sessão: o setInterval dela morre com o service worker e
 // os heartbeats morrem com o content script. O alarm sobrevive aos dois.
@@ -336,7 +337,7 @@ function runRecovery() {
     return;
   }
   const activeId = rec.isRecording() ? rec.sessionId() : null;
-  capture.recover(activeId).catch((e) => console.error("[meet-whisper] recuperação falhou:", e));
+  capture.recover(activeId).catch((e) => console.error("[dither] recuperação falhou:", e));
 }
 
 // === Gravação muda ===
@@ -377,7 +378,7 @@ async function onLevels(samples) {
     }
     silenceStreak[kind]++;
     if (silenceStreak[kind] === 1) {
-      console.warn(`[meet-whisper] gravação muda (${kind}): legendas com fala e nível em silêncio`);
+      console.warn(`[dither] gravação muda (${kind}): legendas com fala e nível em silêncio`);
       appendCaptureEvent(sid, { type: "silence", kind }).catch(() => {});
       if (kind !== "remote") capture.rearmMic?.(rec.tabId());
     }
@@ -434,7 +435,7 @@ async function startRecording(tabId, meetUrl, captureMic = true, micDeviceId = n
 }
 
 async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture, micGate) {
-  console.log(`[meet-whisper] startRecording: tab=${tabId} captureMic=${captureMic} mic=${micDeviceId ?? "(auto)"}`);
+  console.log(`[dither] startRecording: tab=${tabId} captureMic=${captureMic} mic=${micDeviceId ?? "(auto)"}`);
   if (rec.isRecording()) return { ok: false, error: "já gravando" };
   if (tabId == null) return { ok: false, error: "aba da reunião não encontrada" };
   stopReadyBadge();
@@ -442,7 +443,7 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture
   // O que precisa vir antes da Sessão existir (no Chrome: foco + streamId do
   // tabCapture, que falha sem gesto — e aí nenhum registro é criado à toa).
   const prep = await capture.prepare(tabId, { gesture });
-  console.log("[meet-whisper] startRecording: prepare ok");
+  console.log("[dither] startRecording: prepare ok");
 
   // O clique no painel pode cair no tabCapture (a extensão já foi invocada
   // nesta aba), e aí o mic vem do offscreen, com a permissão da extensão. Sem
@@ -462,15 +463,15 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture
   resetSilenceWatch();
 
   const meetMic = meetMicByTab.get(tabId) || null;
-  console.log(`[meet-whisper] startRecording: sessão ${id}, chamando capture.start (meetMic=${JSON.stringify(meetMic)})`);
+  console.log(`[dither] startRecording: sessão ${id}, chamando capture.start (meetMic=${JSON.stringify(meetMic)})`);
   const res = await capture.start({ prep, tabId, sessionId: id, captureMic, micDeviceId, meetMic });
-  console.log("[meet-whisper] startRecording: capture.start →", JSON.stringify(res));
+  console.log("[dither] startRecording: capture.start →", JSON.stringify(res));
   if (!res?.ok) {
     // No descarte a Sessão some, então o id dela também: as falas que o content
     // script ainda mandar não podem virar linhas de um registro apagado.
     rec.abandon({ forget: Boolean(res?.discard) });
     const error = res?.error || "falha ao iniciar captura";
-    console.error(`[meet-whisper] startRecording FALHOU: ${error}`);
+    console.error(`[dither] startRecording FALHOU: ${error}`);
     // `discard` vem do roteador do Chrome quando a captura pela página não
     // iniciou: era uma tentativa sem gesto, que antes nem chegava a criar
     // registro. Apagar mantém isso, em vez de empilhar uma Sessão "falhou" a
@@ -509,7 +510,7 @@ async function stopRecording(reason = null, detail = null) {
   // Parou nesta reunião: o início automático não tenta de novo enquanto a aba
   // não for pra outra call. Vale pro stop manual e pro automático.
   markAutoStartDone(tabId);
-  console.log(`[meet-whisper] stopRecording: sessão ${sid} (motivo=${reason ?? "manual"})`);
+  console.log(`[dither] stopRecording: sessão ${sid} (motivo=${reason ?? "manual"})`);
 
   stopBadgeLoop();
   chrome.alarms.clear(WATCHDOG_ALARM);
@@ -524,13 +525,13 @@ async function stopRecording(reason = null, detail = null) {
   // O .webm sai aqui, não no fim da transcrição: é neste ponto que o áudio está
   // completo, e amarrá-lo à transcrição deixava o arquivo sem sair quando ela
   // está desligada. Só age se o salvamento automático estiver ligado.
-  await capture.saveAudio(sid).catch((e) => console.error("[meet-whisper] auto-save do áudio falhou:", e));
+  await capture.saveAudio(sid).catch((e) => console.error("[dither] auto-save do áudio falhou:", e));
 
   // Transcrever na hora é o padrão; desligado, a gravação fica esperando o
   // usuário mandar transcrever pelo popup — o áudio já está salvo.
   const { autoTranscribe } = await getSettings();
   if (panelSessions.get(tabId)?.id === sid) setPanelSession(tabId, sid, autoTranscribe ? "transcribing" : "stopped");
-  console.log(`[meet-whisper] stopRecording: captura parada (autoTranscribe=${autoTranscribe})`);
+  console.log(`[dither] stopRecording: captura parada (autoTranscribe=${autoTranscribe})`);
   if (autoTranscribe) {
     capture.transcribe(sid);
     notify("Gravação encerrada", "Transcrevendo. Avisamos quando terminar.");
@@ -545,7 +546,7 @@ async function stopRecording(reason = null, detail = null) {
 // título ao usuário, e depois é preciso saber qual deles parou a gravação.
 async function autoStop(title, detail = title) {
   notify(title, "A gravação foi encerrada.");
-  return stopRecording("auto", detail).catch((e) => console.error("[meet-whisper] auto-stop failed:", e));
+  return stopRecording("auto", detail).catch((e) => console.error("[dither] auto-stop failed:", e));
 }
 
 // === Início automático ===
@@ -595,7 +596,7 @@ async function tryAutoStart(tabId) {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!tab || !isRecordableTab(tab.url, inCallTabs.has(tabId))) return;
 
-  console.log(`[meet-whisper] início automático: gravando a aba ${tabId}`);
+  console.log(`[dither] início automático: gravando a aba ${tabId}`);
   const { captureMic = true, micDeviceId = null } = await chrome.storage.local.get(["captureMic", "micDeviceId"]);
   const res = await startRecording(tabId, tab.url, captureMic, micDeviceId, { gesture: false }).catch((e) => ({
     ok: false,
@@ -603,7 +604,7 @@ async function tryAutoStart(tabId) {
   }));
   if (res.ok) return;
 
-  console.warn(`[meet-whisper] início automático falhou: ${res.error}`);
+  console.warn(`[dither] início automático falhou: ${res.error}`);
   // A recusa do tabCapture tem um texto próprio e uma saída própria (um gesto),
   // então merece um aviso que diz isso em vez do erro cru — com o atalho no
   // centro da mensagem: é o gesto único que falta, e o modelo já está quente
@@ -735,7 +736,7 @@ async function onMicLost() {
 async function onMicSwitched(info = {}) {
   await restored();
   if (!rec.isRecording()) return;
-  console.log(`[meet-whisper] mic da gravação trocado: ${info.from ?? "?"} → ${info.label ?? "?"}`);
+  console.log(`[dither] mic da gravação trocado: ${info.from ?? "?"} → ${info.label ?? "?"}`);
   appendCaptureEvent(rec.sessionId(), { type: "micSwitched", label: info.label ?? null, from: info.from ?? null }).catch(() => {});
 }
 
@@ -813,7 +814,7 @@ serve(BACKGROUND, {
       return { ok: false, error: "essa gravação ainda está em andamento" };
     }
     if (await panelSessionGone(msg.id)) return { ok: false, error: "essa gravação foi apagada" };
-    console.log(`[meet-whisper] transcrição manual pedida: sessão ${msg.id}`);
+    console.log(`[dither] transcrição manual pedida: sessão ${msg.id}`);
     await capture.transcribe(msg.id);
     markPanelTranscribing(msg.id);
     return { ok: true };
@@ -841,7 +842,7 @@ serve(BACKGROUND, {
   meetingEnded: async (msg, sender) => {
     await restored();
     const tabId = sender.tab?.id;
-    console.log(`[meet-whisper] saída da call na aba ${tabId}`);
+    console.log(`[dither] saída da call na aba ${tabId}`);
     if (rec.isRecordingTab(tabId)) await autoStop("A reunião terminou", `a aba saiu da call (${msg?.why || "botão de sair sumiu"})`);
     // Saiu da call: entrar de novo (pela tela de fim ou reabrindo o link na
     // mesma aba, que tem o mesmo código) é outra participação, e o início
@@ -915,7 +916,7 @@ serve(BACKGROUND, {
       });
       return { ok: true, path: await savedPathOf(downloadId, msg.filename) };
     } catch (err) {
-      console.error(`[meet-whisper] auto-save: download de ${msg.filename} falhou:`, err);
+      console.error(`[dither] auto-save: download de ${msg.filename} falhou:`, err);
       return { ok: false, error: String(err) };
     }
   },
@@ -1071,5 +1072,9 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 chrome.runtime.onInstalled.addListener(() => {
   chrome.action.setBadgeText({ text: "" });
 });
+
+// A cada início, e não só na instalação: recarregar a extensão nem sempre
+// dispara o onInstalled, e apagar o que já não existe não custa nada.
+removeLegacyData().catch((err) => console.warn("[dither] não deu pra apagar os dados do nome antigo:", err));
 
 restored();

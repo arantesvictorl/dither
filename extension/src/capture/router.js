@@ -104,7 +104,7 @@ export function createChromeCapture({ tab, page, storage, pingBridge, recordMode
         return alive;
       };
       const pagePrep = (message) => {
-        console.log("[meet-whisper] capture: tabCapture sem gesto, gravando pela página");
+        console.log("[dither] capture: tabCapture sem gesto, gravando pela página");
         return { mode: "page", gestureError: message };
       };
 
@@ -156,7 +156,7 @@ export function createChromeCapture({ tab, page, storage, pingBridge, recordMode
         // mesmo de antes, clicar no ícone, então o erro que sobe é o do
         // tabCapture, que vira aquele aviso. `discard` pede ao background que
         // apague o registro em vez de deixar uma Sessão "falhou" a cada reunião.
-        console.warn(`[meet-whisper] capture: a captura pela página não iniciou: ${res?.error || "sem resposta"}`);
+        console.warn(`[dither] capture: a captura pela página não iniciou: ${res?.error || "sem resposta"}`);
         // O início pode ter falhado DEPOIS de o probe começar a gravar (a
         // resposta se perdeu, a escrita no banco falhou). Sem mandar parar, ele
         // seguiria gravando pra uma Sessão que vai ser apagada, e todo início

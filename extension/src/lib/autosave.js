@@ -34,7 +34,7 @@ export async function autoSaveAudio(session, saveFile, deps = {}) {
 
   const blobs = await loadChunks(session.id).catch(() => []);
   if (blobs.length === 0) {
-    console.warn("[meet-whisper] auto-save: sem áudio pra salvar");
+    console.warn("[dither] auto-save: sem áudio pra salvar");
     return;
   }
   const blob = new Blob(blobs, { type: blobs[0].type || "audio/webm" });
@@ -73,7 +73,7 @@ async function config(saveFile, session, loadSettings) {
     const cfg = (await loadSettings()).autoSave;
     return cfg.enabled ? cfg : null;
   } catch (err) {
-    console.error("[meet-whisper] auto-save: não deu pra ler as configurações:", err);
+    console.error("[dither] auto-save: não deu pra ler as configurações:", err);
     return null;
   }
 }
@@ -82,10 +82,10 @@ async function config(saveFile, session, loadSettings) {
 async function save(saveFile, blob, path, opts = {}) {
   try {
     const saved = await saveFile(blob, path, opts);
-    console.log(`[meet-whisper] auto-save: ${saved || path}${opts.replace ? " (substituindo)" : ""}`);
+    console.log(`[dither] auto-save: ${saved || path}${opts.replace ? " (substituindo)" : ""}`);
     return typeof saved === "string" && saved ? saved : true;
   } catch (err) {
-    console.error(`[meet-whisper] auto-save: falhou ao salvar ${path}:`, err);
+    console.error(`[dither] auto-save: falhou ao salvar ${path}:`, err);
     return false;
   }
 }

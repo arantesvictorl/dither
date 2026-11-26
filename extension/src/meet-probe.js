@@ -20,8 +20,8 @@
 // isso é `lib/diarize.js`. E nenhum áudio atravessa: só números (CSRC + nível).
 
 (() => {
-  if (window.__meetWhisperProbe) return;
-  window.__meetWhisperProbe = true;
+  if (window.__ditherProbe) return;
+  window.__ditherProbe = true;
 
   const OrigPC = window.RTCPeerConnection;
   if (typeof OrigPC !== "function") return;
@@ -75,11 +75,11 @@
     // isto ainda aparece). Depois disso fica quieto.
     if (!debugLogged && active.length > 0) {
       debugLogged = true;
-      console.log(`[meet-whisper] probe de áudio ativo: ${receivers.size} receivers, ${active.length} vozes vistas.`);
+      console.log(`[dither] probe de áudio ativo: ${receivers.size} receivers, ${active.length} vozes vistas.`);
     }
 
     if (active.length > 0) {
-      window.postMessage({ __meetWhisper: "audioLevels", active }, "*");
+      window.postMessage({ __dither: "audioLevels", active }, "*");
     }
   }, SAMPLE_MS);
 })();

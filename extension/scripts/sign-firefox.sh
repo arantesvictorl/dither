@@ -53,7 +53,7 @@ if [ -z "$XPI" ] || [ ! -f "$XPI" ]; then
   exit 1
 fi
 
-LATEST="$PWD/meet-whisper-firefox-latest.xpi"
+LATEST="$PWD/dither-firefox-latest.xpi"
 cp -f "$XPI" "$LATEST"
 
 echo

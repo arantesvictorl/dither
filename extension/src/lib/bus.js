@@ -20,7 +20,7 @@ export function alive() {
 }
 
 function seamFailed(target, type, err) {
-  console.warn(`[meet-whisper] mensagem ${type} → ${target} não chegou:`, err?.message || err);
+  console.warn(`[dither] mensagem ${type} → ${target} não chegou:`, err?.message || err);
 }
 
 /**
@@ -40,7 +40,7 @@ export function serve(target, handlers) {
       .then(() => handler(msg, sender))
       .then((res) => sendResponse(res === undefined ? { ok: true } : res))
       .catch((err) => {
-        console.error(`[meet-whisper] handler ${target}/${msg.type} falhou:`, err);
+        console.error(`[dither] handler ${target}/${msg.type} falhou:`, err);
         sendResponse({ ok: false, error: String(err) });
       });
     return true; // mantém o canal aberto pra resposta assíncrona

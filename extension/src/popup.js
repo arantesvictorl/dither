@@ -178,7 +178,7 @@ async function onAction() {
       // daqui falha SEM mostrar nada — pro usuário, a extensão só "piscou".
       // A saída é pedir numa aba da extensão, onde o prompt aparece; concedida
       // lá, vale pra origem inteira (o offscreen grava).
-      console.warn("[meet-whisper] popup: permissão de mic indisponível aqui:", mic.error);
+      console.warn("[dither] popup: permissão de mic indisponível aqui:", mic.error);
       openMicPermissionTab();
       return;
     }
@@ -188,9 +188,9 @@ async function onAction() {
     micDeviceId = micSelect.value || null; // vazio = automático (mesmo mic do Meet)
   }
   btn.textContent = "Começando…";
-  console.log(`[meet-whisper] popup: start → tab ${tab.id} (captureMic=${captureMic}, micDeviceId=${micDeviceId})`);
+  console.log(`[dither] popup: start → tab ${tab.id} (captureMic=${captureMic}, micDeviceId=${micDeviceId})`);
   const res = await call(BACKGROUND, "start", { tabId: tab.id, meetUrl: tab.url, captureMic, micDeviceId });
-  console.log("[meet-whisper] popup: resposta do start:", JSON.stringify(res));
+  console.log("[dither] popup: resposta do start:", JSON.stringify(res));
   if (!res?.ok) {
     hint.textContent = res?.error ? `Não deu para começar: ${res.error}` : "Não deu para começar a gravação. Tente de novo.";
     btn.disabled = false;

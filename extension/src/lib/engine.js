@@ -54,15 +54,15 @@ export function createEngine({ emit, saveFile = null }) {
   async function runEngine(sid, audio, sampleRate, settings) {
     if (settings.engine === API) {
       const api = resolveApi(settings);
-      console.log(`[meet-whisper] transcribing via API: ${api.provider} / ${api.model}`);
+      console.log(`[dither] transcribing via API: ${api.provider} / ${api.model}`);
       await updateSession(sid, { engine: API, engineModel: api.model, engineProvider: api.provider });
       // O modelo de transcrição já diz quem falou (Scribe v2, MAI Transcribe…):
       // a reunião vai comprimida, inteira ou em poucos pedaços grandes. Sem o
       // compressor (navegador sem WebCodecs), vai nas janelas de WAV de sempre.
       if (builtInSpeakers(settings)) {
         const compress = await oggOpusAvailable(sampleRate);
-        if (!compress) console.warn("[meet-whisper] sem compressor Opus neste navegador: mandando em janelas de WAV");
-        else console.log("[meet-whisper] o modelo já diz quem falou: reunião comprimida (Opus), inteira ou em pedaços grandes");
+        if (!compress) console.warn("[dither] sem compressor Opus neste navegador: mandando em janelas de WAV");
+        else console.log("[dither] o modelo já diz quem falou: reunião comprimida (Opus), inteira ou em pedaços grandes");
         return transcribeViaApi(audio, sampleRate, settings, {
           diarize: "builtin",
           encode: compress ? encodeOggOpus : null,
@@ -76,7 +76,7 @@ export function createEngine({ emit, saveFile = null }) {
       });
     }
 
-    console.log(`[meet-whisper] transcribing locally: ${settings.local.model} (${settings.local.precision})`);
+    console.log(`[dither] transcribing locally: ${settings.local.model} (${settings.local.precision})`);
     await updateSession(sid, { engine: "local", engineModel: settings.local.model, engineProvider: null });
     await ensureModel(settings.local);
     return transcribe(audio, { language: settings.language, local: settings.local });
@@ -126,7 +126,7 @@ export function createEngine({ emit, saveFile = null }) {
     const method = settings.diarization.method;
     const inTranscription = Boolean(raw.voices?.length);
     if (builtInSpeakers(settings) && !inTranscription) {
-      console.warn("[meet-whisper] a transcrição veio sem quem falou; usando a diarização das Configurações");
+      console.warn("[dither] a transcrição veio sem quem falou; usando a diarização das Configurações");
     }
     if (method === MEET_DIARIZATION && !inTranscription) {
       await updateSession(sid, { diarization: MEET_DIARIZATION });
@@ -139,7 +139,7 @@ export function createEngine({ emit, saveFile = null }) {
       if (!segments.length) throw new Error("a diarização não devolveu nenhuma voz");
       const { names, lagSec } = nameVoices(segments, fromCaptions, { durationSec });
       const voiceCount = new Set(segments.map((v) => v.voice)).size;
-      console.log(`[meet-whisper] ${voiceCount} vozes → nomes (legenda ${lagSec}s atrasada):`, Object.fromEntries(names));
+      console.log(`[dither] ${voiceCount} vozes → nomes (legenda ${lagSec}s atrasada):`, Object.fromEntries(names));
       await updateSession(sid, {
         diarization: source || method,
         ...info,
@@ -149,7 +149,7 @@ export function createEngine({ emit, saveFile = null }) {
       });
       return { intervals: turnIntervals(segments, fromCaptions, { names, lagSec }), perWord: true };
     } catch (err) {
-      console.error("[meet-whisper] diarização falhou, usando as legendas:", err);
+      console.error("[dither] diarização falhou, usando as legendas:", err);
       await updateSession(sid, { diarization: MEET_DIARIZATION, diarizationError: String(err) });
       return { intervals: fromCaptions, perWord: false };
     }
@@ -162,7 +162,7 @@ export function createEngine({ emit, saveFile = null }) {
 
   async function runTranscription(sid) {
     if (running.has(sid)) {
-      console.warn(`[meet-whisper] transcrição da sessão ${sid} já está rodando; pedido ignorado`);
+      console.warn(`[dither] transcrição da sessão ${sid} já está rodando; pedido ignorado`);
       return;
     }
     running.add(sid);
@@ -184,7 +184,7 @@ export function createEngine({ emit, saveFile = null }) {
       if (blobs.length === 0) throw new Error("nenhum áudio gravado");
       const fullBlob = new Blob(blobs, { type: blobs[0].type || "audio/webm" });
       const totalBytes = blobs.reduce((s, b) => s + b.size, 0);
-      console.log(`[meet-whisper] decoding ${blobs.length} chunks, ${(totalBytes / 1024).toFixed(1)}KB`);
+      console.log(`[dither] decoding ${blobs.length} chunks, ${(totalBytes / 1024).toFixed(1)}KB`);
 
       const { audio, durationSec, sampleRate } = await blobToMonoFloat32(fullBlob, 16000);
 
@@ -195,9 +195,9 @@ export function createEngine({ emit, saveFile = null }) {
         if (v > peak) peak = v;
       }
       const rms = Math.sqrt(sumSq / audio.length);
-      console.log(`[meet-whisper] audio decoded: ${durationSec.toFixed(1)}s, sampleRate=${sampleRate}Hz, samples=${audio.length}, RMS=${rms.toFixed(4)}, peak=${peak.toFixed(3)}`);
+      console.log(`[dither] audio decoded: ${durationSec.toFixed(1)}s, sampleRate=${sampleRate}Hz, samples=${audio.length}, RMS=${rms.toFixed(4)}, peak=${peak.toFixed(3)}`);
       if (rms < 0.005) {
-        console.warn(`[meet-whisper] AUDIO QUASE SILENCIOSO (RMS<0.005). Pode ser que o microfone não foi capturado.`);
+        console.warn(`[dither] AUDIO QUASE SILENCIOSO (RMS<0.005). Pode ser que o microfone não foi capturado.`);
       }
 
       await updateSession(sid, { audioDurationSec: durationSec, audioRMS: rms, audioPeak: peak });
@@ -213,9 +213,9 @@ export function createEngine({ emit, saveFile = null }) {
         type: e.type,
       }));
       const uniqueSpeakers = new Set(speakerEvents.map((e) => e.speaker));
-      console.log(`[meet-whisper] speaker events captured: ${speakerEvents.length}, unique speakers: ${[...uniqueSpeakers].join(", ") || "(none)"}`);
+      console.log(`[dither] speaker events captured: ${speakerEvents.length}, unique speakers: ${[...uniqueSpeakers].join(", ") || "(none)"}`);
       if (speakerEvents.length === 0) {
-        console.warn("[meet-whisper] ZERO speaker events. Provável causa: legendas desligadas ou seletor do Meet mudou. Sem elas, o modelo de diarização ainda separa as vozes, mas sem nome.");
+        console.warn("[dither] ZERO speaker events. Provável causa: legendas desligadas ou seletor do Meet mudou. Sem elas, o modelo de diarização ainda separa as vozes, mas sem nome.");
       }
       await updateSession(sid, { speakerEventCount: speakerEvents.length, uniqueSpeakerCount: uniqueSpeakers.size });
       const { intervals, perWord } = await speakerIntervals(sid, audio, sampleRate, settings, raw, speakerEvents, startMs, durationSec);
@@ -233,7 +233,7 @@ export function createEngine({ emit, saveFile = null }) {
         await updateSession(sid, patch).catch(() => {});
       }
     } catch (err) {
-      console.error("[meet-whisper] transcription failed:", err);
+      console.error("[dither] transcription failed:", err);
       if (hadTranscript) await markRetranscribeFailed(sid, err);
       else await markFailed(sid, err);
       emit("transcriptionFailed", { id: sid, error: String(err) });
@@ -246,7 +246,7 @@ export function createEngine({ emit, saveFile = null }) {
   async function warmModel() {
     const settings = await getSettings();
     if (settings.engine === API) return;
-    ensureModel(settings.local).catch((e) => console.error("[meet-whisper] model warm error:", e));
+    ensureModel(settings.local).catch((e) => console.error("[dither] model warm error:", e));
   }
 
   // Chamado quando a gravação para, antes (e independente) de qualquer

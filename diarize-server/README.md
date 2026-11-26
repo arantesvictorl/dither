@@ -1,4 +1,4 @@
-# API de diarização do Meet Whisper
+# API de diarização do Dither
 
 Um servidor que só diz **quem falou quando** (não transcreve), para a extensão
 usar no lugar do modelo que roda dentro do navegador. Usa o
@@ -116,4 +116,4 @@ antes de o áudio ser lido. Passam a extensão (`moz-extension://`,
 `chrome-extension://`), quem não manda `Origin` (curl, scripts) e as origens de
 `DIARIZE_ALLOWED_ORIGINS`.
 
-Log: `docker logs -f meet-whisper-diarize` (carga, cada pedido, descarga).
+Log: `docker logs -f dither-diarize` (carga, cada pedido, descarga).

@@ -1,4 +1,4 @@
-const DB_NAME = "meet-whisper";
+const DB_NAME = "dither";
 const DB_VERSION = 2;
 
 let dbPromise = null;

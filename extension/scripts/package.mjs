@@ -7,7 +7,7 @@ const root = process.cwd();
 const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
 const version = manifest.version;
 const stagingDir = join(root, ".pkg-staging");
-const zipPath = join(root, `meet-whisper-v${version}.zip`);
+const zipPath = join(root, `dither-v${version}.zip`);
 
 console.log(`==> Building dist/ (minified)`);
 execSync("node build.mjs --minify", { stdio: "inherit", cwd: root });

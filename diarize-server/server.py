@@ -1,4 +1,4 @@
-"""API de diarização do Meet Whisper: quem falou quando, sem transcrever.
+"""API de diarização do Dither: quem falou quando, sem transcrever.
 
 Fala o dialeto que a extensão já conhece ("Together / WhisperX"): recebe o áudio em
 `POST /v1/audio/transcriptions` (multipart, `diarize=true`) e devolve
@@ -147,7 +147,7 @@ def reaper():
 
 threading.Thread(target=reaper, daemon=True, name="idle-reaper").start()
 
-app = FastAPI(title="Meet Whisper diarization", version="1.0")
+app = FastAPI(title="Dither diarization", version="1.0")
 # Escutar só em 127.0.0.1 não basta: qualquer site aberto no navegador consegue
 # mandar um POST pra localhost, e sem chave ele carregaria o modelo na GPU e
 # encheria o disco de uploads. Navegador sempre manda `Origin` num POST de

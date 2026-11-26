@@ -44,7 +44,7 @@ export function createChunkSink({
         await persist(sessionId, idx, blob);
         return true;
       } catch (err) {
-        console.error(`[meet-whisper] chunk ${idx} não persistiu (tentativa ${attempt}/${MAX_CHUNK_RETRIES}):`, err);
+        console.error(`[dither] chunk ${idx} não persistiu (tentativa ${attempt}/${MAX_CHUNK_RETRIES}):`, err);
         if (attempt < MAX_CHUNK_RETRIES) await new Promise((r) => setTimeout(r, retryDelayMs));
       }
     }

@@ -407,7 +407,7 @@ uma SPA de terceiros. Três regras a contêm:
   reduzida, e a raiz que o site dimensiona por JS (`#yDmH0d` no Meet, `#app` no
   Teams) passa a seguir o body.
 - Tudo que entra na página é **uma** folha de estilo marcada
-  (`data-meet-whisper-dock`), seguida de um evento `resize` para o site refazer
+  (`data-dither-dock`), seguida de um evento `resize` para o site refazer
   as contas. Tirar a folha desfaz tudo. Ela sai quando o painel é recolhido ou
   fechado, quando ele some com o fim da call, quando a opção muda, em tela
   cheia e quando a extensão é recarregada.
@@ -473,7 +473,7 @@ técnicas vêm do código de outras extensões e de um retrato do DOM, e não se
 sabe se o Meet calcula os quadros pela largura do palco ou pela da janela, nem
 como é o palco de uma call no Teams. Se o empurrão não servir num dos sites, o
 que se vê lá é a coluna por cima da borda direita da call, e o console da
-página diz qual medida reprovou cada técnica (`[meet-whisper] painel ao lado:`). Também não foi
+página diz qual medida reprovou cada técnica (`[dither] painel ao lado:`). Também não foi
 rodado no Firefox.
 
 ## Seam

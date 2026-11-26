@@ -312,14 +312,14 @@ export function observeSpeakers({ onEvent, doc = document, now = () => Date.now(
       noMicWarned.add(id);
       const nm = extractName(tile, doc);
       console.warn(
-        `[meet-whisper] "${nm || id.slice(-6)}" sem indicador de mic observável — a fala dele não será atribuída.`
+        `[dither] "${nm || id.slice(-6)}" sem indicador de mic observável — a fala dele não será atribuída.`
       );
     }
 
     if (tiles.length > 0 && tilesWithMic === 0 && !warnedNoMicIndicator) {
       warnedNoMicIndicator = true;
       console.warn(
-        `[meet-whisper] ${tiles.length} tiles encontrados mas nenhum com mic indicator (${MIC_INDICATOR_SELECTOR}). Seletor pode ter mudado.`
+        `[dither] ${tiles.length} tiles encontrados mas nenhum com mic indicator (${MIC_INDICATOR_SELECTOR}). Seletor pode ter mudado.`
       );
     }
   }
@@ -503,7 +503,7 @@ export function observeCaptions({ onEvent, doc = document, now = () => Date.now(
     const blocks = parseCaptions(doc).map((b) => ({ ...b, speaker: resolveCaptionSpeaker(b.speaker, cachedSelf) }));
     if (!loggedFound && blocks.length > 0) {
       loggedFound = true;
-      console.log(`[meet-whisper] legendas sendo lidas (${blocks.length} bloco(s)) — fonte de "quem falou".`);
+      console.log(`[dither] legendas sendo lidas (${blocks.length} bloco(s)) — fonte de "quem falou".`);
     }
     tracker.update(blocks, now(), onEvent);
   }

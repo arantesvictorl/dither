@@ -1,4 +1,4 @@
-# API de diarização do Meet Whisper (pyannote community-1). Ver README.md.
+# API de diarização do Dither (pyannote community-1). Ver README.md.
 FROM python:3.12-slim
 
 RUN apt-get update \

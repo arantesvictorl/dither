@@ -29,7 +29,7 @@ export function downloadBlob(blob, filename, { replace = false } = {}) {
         })
     )
     .catch((err) => {
-      console.error("[meet-whisper] download falhou:", err);
+      console.error("[dither] download falhou:", err);
       URL.revokeObjectURL(url);
       throw err;
     });

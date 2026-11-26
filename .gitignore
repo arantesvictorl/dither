@@ -2,9 +2,12 @@
 node_modules/
 extension/dist/
 extension/dist-firefox/
-extension/meet-whisper-v*.zip
+extension/dither-v*.zip
 extension/.pkg-staging/
 extension/web-ext-artifacts/
 extension/*.xpi
 .env
 .env.*
+
+# Pacotes com o nome antigo, de antes da troca para Dither.
+extension/meet-whisper-v*.zip

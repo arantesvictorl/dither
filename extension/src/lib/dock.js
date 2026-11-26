@@ -17,10 +17,10 @@ export const DOCK_WIDTH = 320;
 // inteiras. A largura é a do painel nativo do Meet, e o vão é a margem dele.
 export const SLOT_WIDTH = 360;
 export const SLOT_GAP = 16;
-export const STAGE_ATTR = "data-meet-whisper-stage";
+export const STAGE_ATTR = "data-dither-stage";
 // A largura reservada ao painel, no <html>, para o script do mundo da página
 // (src/page-width.js) descontar da janela que o site enxerga.
-export const RESERVE_ATTR = "data-meet-whisper-reserve";
+export const RESERVE_ATTR = "data-dither-reserve";
 // O site precisa ficar com pelo menos isto de largura depois de empurrado.
 export const MIN_SITE_WIDTH = 480;
 // Arredondamento de subpixel e bordas: quanto um elemento pode passar do limite.
@@ -291,7 +291,7 @@ export function createDock({ techniques, env, width = DOCK_WIDTH, onChange = () 
 
 // === A página ===
 
-export const PAGE_STYLE_ATTR = "data-meet-whisper-dock";
+export const PAGE_STYLE_ATTR = "data-dither-dock";
 
 /** Tira da página qualquer folha do dock, inclusive a de um content script que
  *  morreu (extensão recarregada) e não pôde limpar. */

@@ -33,7 +33,7 @@ function harness(autoSave, { chunks = [new Blob(["audio"], { type: "audio/webm" 
   };
 }
 
-const ON = { enabled: true, folder: "MeetWhisper", audio: true, transcript: true };
+const ON = { enabled: true, folder: "Dither", audio: true, transcript: true };
 
 test("desligado, nada é salvo — nem áudio nem texto", async () => {
   const h = harness({ ...ON, enabled: false });
@@ -47,7 +47,7 @@ test("o stop salva o áudio — exatamente um .webm, na pasta escolhida", async 
   await autoSaveAudio(SESSION, h.saveFile, h.deps);
 
   assert.equal(h.saved.length, 1);
-  assert.equal(h.saved[0].path, `MeetWhisper/${filenameFor(SESSION, "webm")}`);
+  assert.equal(h.saved[0].path, `Dither/${filenameFor(SESSION, "webm")}`);
 });
 
 test("o fim da transcrição salva o texto — exatamente um .txt, com o conteúdo formatado", async () => {
@@ -55,7 +55,7 @@ test("o fim da transcrição salva o texto — exatamente um .txt, com o conteú
   await autoSaveTranscript(SESSION, TRANSCRIPT, h.saveFile, h.deps);
 
   assert.equal(h.saved.length, 1);
-  assert.equal(h.saved[0].path, `MeetWhisper/${filenameFor(SESSION, "txt")}`);
+  assert.equal(h.saved[0].path, `Dither/${filenameFor(SESSION, "txt")}`);
   const text = await h.saved[0].blob.text();
   assert.match(text, /Planejamento/);
   assert.match(text, /Ana: olá/);
@@ -129,10 +129,10 @@ test("loadSettings que falha vira no-op silencioso", async () => {
 });
 
 test("transcrição refeita sobrescreve o .txt que a mesma sessão salvou; a primeira não", async () => {
-  const cfg = { enabled: true, folder: "MeetWhisper", audio: true, transcript: true };
+  const cfg = { enabled: true, folder: "Dither", audio: true, transcript: true };
   // O navegador salvou como "nome (1).txt": outra sessão do mesmo minuto e
   // título já tinha o nome calculado.
-  const uniquified = `MeetWhisper/${filenameFor(SESSION, "txt").replace(/\.txt$/, " (1).txt")}`;
+  const uniquified = `Dither/${filenameFor(SESSION, "txt").replace(/\.txt$/, " (1).txt")}`;
   const first = harness(cfg);
   const saveAs = async (blob, path, opts) => {
     await first.saveFile(blob, path, opts);
@@ -155,7 +155,7 @@ test("transcrição refeita sobrescreve o .txt que a mesma sessão salvou; a pri
 });
 
 test("falha ao escrever o .txt devolve false (e não estoura)", async () => {
-  const cfg = { enabled: true, folder: "MeetWhisper", audio: true, transcript: true };
+  const cfg = { enabled: true, folder: "Dither", audio: true, transcript: true };
   const h = harness(cfg);
   const failing = async () => {
     throw new Error("disco cheio");

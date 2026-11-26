@@ -179,7 +179,7 @@ test("oneClickStart é true por padrão, inclusive pra storage antigo", () => {
 test("autoSave é desligado por padrão, com a pasta padrão", () => {
   const a = normalize().autoSave;
   assert.equal(a.enabled, false);
-  assert.equal(a.folder, "MeetWhisper");
+  assert.equal(a.folder, "Dither");
   assert.equal(a.audio, true);
   assert.equal(a.transcript, true);
 });
@@ -207,7 +207,7 @@ test("autoSave respeita desmarcar só um dos dois", () => {
 // gravação sai, mesmo quando o usuário digita um caminho do Windows.
 
 test("sanitizeFolder aceita subpastas normais", () => {
-  assert.equal(sanitizeFolder("MeetWhisper"), "MeetWhisper");
+  assert.equal(sanitizeFolder("Dither"), "Dither");
   assert.equal(sanitizeFolder("Trabalho/Reuniões"), "Trabalho/Reuniões");
   assert.equal(sanitizeFolder("com espaço e acento é ok"), "com espaço e acento é ok");
 });
@@ -247,7 +247,7 @@ test("sanitizeFolder corta no separador ao estourar o limite — sem segmento pe
 });
 
 test("downloadPath junta pasta e arquivo — e sem pasta vai direto pra Downloads", () => {
-  assert.equal(downloadPath("MeetWhisper", "a.webm"), "MeetWhisper/a.webm");
+  assert.equal(downloadPath("Dither", "a.webm"), "Dither/a.webm");
   assert.equal(downloadPath("", "a.webm"), "a.webm");
   assert.equal(downloadPath("../x", "a.webm"), "x/a.webm");
 });

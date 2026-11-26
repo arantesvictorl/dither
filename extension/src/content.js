@@ -11,8 +11,8 @@ import { createPanel } from "./panel.js";
 // O site não muda enquanto a página vive: o adapter é escolhido uma vez.
 const site = platformFor(location.href);
 
-if (site && !window.__meetWhisperInjected) {
-  window.__meetWhisperInjected = true;
+if (site && !window.__ditherInjected) {
+  window.__ditherInjected = true;
   start(site);
 }
 
@@ -60,7 +60,7 @@ function start(site) {
   }
 
   window.addEventListener("message", (e) => {
-    if (e.source !== window || e.data?.__meetWhisper !== "micState") return;
+    if (e.source !== window || e.data?.__dither !== "micState") return;
     probeMic = { label: String(e.data.label || ""), muted: Boolean(e.data.muted) };
     applyMic();
   });
@@ -73,7 +73,7 @@ function start(site) {
   let pageCallAt = 0;
   if (site.pageProvesCall) {
     window.addEventListener("message", (e) => {
-      if (e.source !== window || e.data?.__meetWhisper !== "callState") return;
+      if (e.source !== window || e.data?.__dither !== "callState") return;
       pageCallAt = e.data.live ? Date.now() : 0;
     });
   }

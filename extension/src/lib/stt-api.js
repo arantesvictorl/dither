@@ -496,7 +496,7 @@ async function postNegotiated(url, api, blob, filename, diarize, caps, headers, 
       return await postAudio(url, formFor(api, blob, filename, diarize, caps), headers, opts);
     } catch (err) {
       if (!learnFromRejection(err, caps)) throw err;
-      console.warn(`[meet-whisper] ${api.model} recusou parte do pedido (${err.message}); refazendo sem ela`);
+      console.warn(`[dither] ${api.model} recusou parte do pedido (${err.message}); refazendo sem ela`);
     }
   }
 }
@@ -572,7 +572,7 @@ async function runWindows(api, audio, sampleRate, { diarize = null, onProgress, 
       const winSec = w.end - w.start;
       if (err?.status !== 413 || winSec / 2 < MIN_SPLIT_SEC) throw err;
       maxBytes = WAV_HEADER_BYTES + Math.floor(winSec / 2) * sampleRate * BYTES_PER_SAMPLE;
-      console.warn(`[meet-whisper] o serviço recusou ${Math.round(blob.size / 1024 / 1024)} MB; mandando em pedaços de ${Math.floor(winSec / 2)} s`);
+      console.warn(`[dither] o serviço recusou ${Math.round(blob.size / 1024 / 1024)} MB; mandando em pedaços de ${Math.floor(winSec / 2)} s`);
       queue = planWindows(durationSec - w.start, { maxBytes, sampleRate }).map((x) => ({
         start: x.start + w.start,
         end: x.end + w.start,
@@ -669,7 +669,7 @@ async function runOneShot(api, audio, sampleRate, { encode, onProgress, fetchImp
       // Não coube ou não deu tempo: o resto da reunião vai em pedaços com a metade
       // do tamanho (o que não passou agora não vai passar depois).
       maxSec = Math.ceil(pieceSec / 2) + ONE_SHOT_OVERLAP_SEC;
-      console.warn(`[meet-whisper] o serviço não aguentou ${Math.round(pieceSec / 60)} min numa chamada; mandando em pedaços de até ${Math.round(maxSec / 60)} min`);
+      console.warn(`[dither] o serviço não aguentou ${Math.round(pieceSec / 60)} min numa chamada; mandando em pedaços de até ${Math.round(maxSec / 60)} min`);
       queue = planPieces(durationSec - w.start, { maxSec }).map((x) => ({ start: x.start + w.start, end: x.end + w.start }));
       continue;
     }

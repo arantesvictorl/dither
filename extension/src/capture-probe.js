@@ -29,9 +29,9 @@ import { CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
 import { platformFor } from "./lib/platform.js";
 
 (() => {
-  if (window.__meetWhisperCaptureProbe) return;
-  window.__meetWhisperCaptureProbe = true;
-  console.log("[meet-whisper] probe de captura injetado (MAIN world)");
+  if (window.__ditherCaptureProbe) return;
+  window.__ditherCaptureProbe = true;
+  console.log("[dither] probe de captura injetado (MAIN world)");
 
   // O que o site tem de próprio no áudio que chega. No Meet é null, e todo
   // track remoto entra no mix, como sempre. No Teams existe um mix principal
@@ -107,7 +107,7 @@ import { platformFor } from "./lib/platform.js";
   let spareLoudSamples = 0;
 
   function send(payload) {
-    window.postMessage({ __meetWhisper: EVENT_TAG, ...payload }, "*");
+    window.postMessage({ __dither: EVENT_TAG, ...payload }, "*");
   }
 
   function livePCs() {
@@ -132,7 +132,7 @@ import { platformFor } from "./lib/platform.js";
             pc.getReceivers().some((r) => r.track?.kind === "audio" && r.track.readyState === "live")
         );
       } catch {}
-      if (live || wasLive) window.postMessage({ __meetWhisper: "callState", live }, "*");
+      if (live || wasLive) window.postMessage({ __dither: "callState", live }, "*");
       wasLive = live;
     }, 2000);
   }
@@ -247,7 +247,7 @@ import { platformFor } from "./lib/platform.js";
     if (meterDb(spareMeter) > remotePolicy.loudDb) spareLoudSamples++;
     if (remotePolicy.looksDead({ mainSilentMs: Date.now() - mainSilentSince, spareLoudSamples })) {
       mixAll = true;
-      console.warn("[meet-whisper] probe: o mix principal está mudo e os outros tracks têm som; gravando todos");
+      console.warn("[dither] probe: o mix principal está mudo e os outros tracks têm som; gravando todos");
       applyRemotePolicy();
     }
   }
@@ -283,7 +283,7 @@ import { platformFor } from "./lib/platform.js";
             releaseRemoteTrack(t.id);
           });
         } catch (e) {
-          console.warn("[meet-whisper] não conectou track remoto ao mix:", e);
+          console.warn("[dither] não conectou track remoto ao mix:", e);
         }
       }
     }
@@ -322,7 +322,7 @@ import { platformFor } from "./lib/platform.js";
     mic = { track, own, nodes: [src, highpass] };
     track.addEventListener("ended", () => {
       if (mic?.track !== track) return; // já trocado: o fim do antigo é esperado
-      console.warn("[meet-whisper] o track do mic terminou; procurando o novo");
+      console.warn("[dither] o track do mic terminou; procurando o novo");
       followMic(true);
     });
   }
@@ -340,7 +340,7 @@ import { platformFor } from "./lib/platform.js";
       const from = mic ? (mic.own ? "mic próprio" : mic.track.label || "track anterior") : "nenhum";
       attachMic(cur, false);
       if (micSwitches++ > 0 || from !== "nenhum") {
-        console.log(`[meet-whisper] probe: mic agora segue o track do Meet (${cur.label || "sem nome"}; antes: ${from})`);
+        console.log(`[dither] probe: mic agora segue o track do Meet (${cur.label || "sem nome"}; antes: ${from})`);
         send({ type: "micSwitched", label: cur.label || null, from });
       }
       return;
@@ -397,7 +397,7 @@ import { platformFor } from "./lib/platform.js";
       attachMic(track, true);
       return { micOk: true, micLabel: track.label || null };
     } catch (e) {
-      console.warn("[meet-whisper] mic da página não abriu:", e);
+      console.warn("[dither] mic da página não abriu:", e);
       return { micOk: false, micLabel: null };
     }
   }
@@ -439,7 +439,7 @@ import { platformFor } from "./lib/platform.js";
   function reportLost(reason) {
     if (lossReported) return;
     lossReported = true;
-    console.error(`[meet-whisper] captura perdida: ${reason}`);
+    console.error(`[dither] captura perdida: ${reason}`);
     send({ type: "lost", reason });
   }
 
@@ -495,10 +495,10 @@ import { platformFor } from "./lib/platform.js";
       sending++;
       try {
         const buf = await e.data.arrayBuffer();
-        if (idx === 0) console.log(`[meet-whisper] probe: primeiro chunk (${buf.byteLength} bytes)`);
+        if (idx === 0) console.log(`[dither] probe: primeiro chunk (${buf.byteLength} bytes)`);
         send({ type: "chunk", index: idx, b64: toB64(buf), mime: mimeUsed || e.data.type || "" });
       } catch (err) {
-        console.error(`[meet-whisper] chunk ${idx} não serializou:`, err);
+        console.error(`[dither] chunk ${idx} não serializou:`, err);
       } finally {
         sending--;
       }
@@ -506,7 +506,7 @@ import { platformFor } from "./lib/platform.js";
     recorder.onerror = (e) => reportLost(String(e.error || "erro no MediaRecorder"));
     recorder.start(CHUNK_MS);
     console.log(
-      `[meet-whisper] probe: gravando (pcs=${pcs.size}, tracks remotos=${connected.size}, ` +
+      `[dither] probe: gravando (pcs=${pcs.size}, tracks remotos=${connected.size}, ` +
         `mic=${micRes.micOk ? micRes.micLabel || "ok" : "NÃO"}${mic?.own ? " (getUserMedia próprio)" : ""}, mime=${mimeUsed || "(default)"})`
     );
     // O t=0 do áudio — mesmo relógio de parede da extensão (mesma máquina).
@@ -555,13 +555,13 @@ import { platformFor } from "./lib/platform.js";
     ctx = null;
     dest = null;
     recorder = null;
-    console.log(`[meet-whisper] probe: captura parada (${chunkIndex} chunks no total)`);
+    console.log(`[dither] probe: captura parada (${chunkIndex} chunks no total)`);
   }
 
   let pendingStart = null;
 
   window.addEventListener("message", async (e) => {
-    if (e.source !== window || e.data?.__meetWhisper !== CONTROL_TAG) return;
+    if (e.source !== window || e.data?.__dither !== CONTROL_TAG) return;
     const { action, reqId } = e.data;
     if (action === "start") {
       let res;
@@ -587,7 +587,7 @@ import { platformFor } from "./lib/platform.js";
       // novo o que o Meet estiver transmitindo agora.
       if (ctx && wantMic) {
         const cur = senderAudioTrack();
-        console.warn(`[meet-whisper] probe: religando o mic (${cur ? cur.label || "track do Meet" : "sem track do Meet"})`);
+        console.warn(`[dither] probe: religando o mic (${cur ? cur.label || "track do Meet" : "sem track do Meet"})`);
         if (cur) attachMic(cur, false);
         else followMic(true);
       }
@@ -599,7 +599,7 @@ import { platformFor } from "./lib/platform.js";
       try {
         await stop();
       } catch (err) {
-        console.warn("[meet-whisper] stop da captura falhou:", err);
+        console.warn("[dither] stop da captura falhou:", err);
       }
       send({ type: "stopped", reqId, ok: true });
     }

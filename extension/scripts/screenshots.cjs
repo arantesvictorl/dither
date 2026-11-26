@@ -50,7 +50,7 @@ const seed = async () => {
     { id: "s3", meetName: "Entrevista com cliente", meetUrl: "https://meet.google.com/jkl-mnop-qrs", startedAt: now - 50 * H, status: "transcribing", audioDurationSec: 3300 },
   ];
   await new Promise((resolve, reject) => {
-    const req = indexedDB.open("meet-whisper", 2);
+    const req = indexedDB.open("dither", 2);
     req.onupgradeneeded = () => {
       const db = req.result;
       db.createObjectStore("sessions", { keyPath: "id" });
@@ -226,7 +226,7 @@ const speak = () => {
     }
     // Nas fotos do painel ao lado, nenhum quadro pode ficar atrás dele.
     const under = byWindow ? 0 : await p.evaluate(() => {
-      const edge = document.getElementById("meet-whisper-panel").getBoundingClientRect().left;
+      const edge = document.getElementById("dither-panel").getBoundingClientRect().left;
       // A barra de baixo e o relógio ficam inteiros: só os quadros têm de sair de trás do painel.
       return [...document.querySelectorAll(".tile")].filter((el) => el.getBoundingClientRect().right > edge + 1).length;
     });

@@ -19,12 +19,12 @@ export async function recoverSessions({ engine, activeId = null, autoTranscribe 
   try {
     sessions = await listSessions();
   } catch (err) {
-    console.error("[meet-whisper] recuperação: não deu pra listar as sessões:", err);
+    console.error("[dither] recuperação: não deu pra listar as sessões:", err);
     return [];
   }
   const plan = planRecovery(sessions, activeId);
   if (plan.length === 0) return plan;
-  console.warn(`[meet-whisper] recuperação: ${plan.length} sessão(ões) interrompida(s)`, plan);
+  console.warn(`[dither] recuperação: ${plan.length} sessão(ões) interrompida(s)`, plan);
   for (const item of plan) {
     try {
       await appendCaptureEvent(item.id, { type: "recovered", action: item.action });
@@ -43,14 +43,14 @@ export async function recoverSessions({ engine, activeId = null, autoTranscribe 
         const s = await getSession(item.id);
         await updateSession(item.id, { resumes: item.resumes + 1 });
         await markStopped(item.id, "auto", INTERRUPTED);
-        await engine.saveAudio(item.id).catch((e) => console.error("[meet-whisper] recuperação: áudio não salvou:", e));
+        await engine.saveAudio(item.id).catch((e) => console.error("[dither] recuperação: áudio não salvou:", e));
         if (autoTranscribe && s) await engine.runTranscription(item.id);
         continue;
       }
       await updateSession(item.id, { resumes: item.resumes + 1 });
       await engine.runTranscription(item.id);
     } catch (err) {
-      console.error(`[meet-whisper] recuperação da sessão ${item.id} falhou:`, err);
+      console.error(`[dither] recuperação da sessão ${item.id} falhou:`, err);
     }
   }
   return plan;

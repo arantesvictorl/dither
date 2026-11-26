@@ -126,7 +126,7 @@ function watchCaptureLoss() {
   }
   for (const track of micStream?.getTracks() || []) {
     track.addEventListener("ended", () => {
-      console.warn("[meet-whisper] mic desconectado durante a gravação");
+      console.warn("[dither] mic desconectado durante a gravação");
       post(BACKGROUND, "micLost");
     });
   }
@@ -135,7 +135,7 @@ function watchCaptureLoss() {
 function reportCaptureLost(reason) {
   if (captureLossReported) return;
   captureLossReported = true;
-  console.error(`[meet-whisper] captura perdida: ${reason}`);
+  console.error(`[dither] captura perdida: ${reason}`);
   post(BACKGROUND, "captureLost", { reason });
 }
 

@@ -21,9 +21,9 @@
 import { serve, post, alive, openPort, BACKGROUND } from "./lib/bus.js";
 import { CAPTURE_BRIDGE, CAPTURE_PORT, CONTROL_TAG, EVENT_TAG } from "./capture/protocol.js";
 
-if (!window.__meetWhisperCaptureBridge) {
-  window.__meetWhisperCaptureBridge = true;
-  console.log("[meet-whisper] ponte de captura injetada");
+if (!window.__ditherCaptureBridge) {
+  window.__ditherCaptureBridge = true;
+  console.log("[dither] ponte de captura injetada");
   start();
 }
 
@@ -81,7 +81,7 @@ function start() {
         waiters.delete(reqId);
         resolve(res);
       });
-      window.postMessage({ __meetWhisper: CONTROL_TAG, action, reqId, ...payload }, "*");
+      window.postMessage({ __dither: CONTROL_TAG, action, reqId, ...payload }, "*");
     });
   }
 
@@ -92,12 +92,12 @@ function start() {
       await new Promise((r) => setTimeout(r, 100));
     }
     if (queue.length > 0) {
-      console.warn(`[meet-whisper] ${queue.length} chunks sem ack no stop (background inalcançável?)`);
+      console.warn(`[dither] ${queue.length} chunks sem ack no stop (background inalcançável?)`);
     }
   }
 
   window.addEventListener("message", (e) => {
-    if (e.source !== window || e.data?.__meetWhisper !== EVENT_TAG) return;
+    if (e.source !== window || e.data?.__dither !== EVENT_TAG) return;
     const d = e.data;
     if (d.type === "chunk") {
       queue.push({ index: d.index, b64: d.b64, mime: d.mime });
@@ -129,7 +129,7 @@ function start() {
     // antes de a extensão ser instalada ou recarregada não tem quem atenda.
     ping: async () => ({ ok: true }),
     start: async (msg) => {
-      console.log(`[meet-whisper] ponte: start recebido (sessão ${msg.sessionId}), repassando pro probe`);
+      console.log(`[dither] ponte: start recebido (sessão ${msg.sessionId}), repassando pro probe`);
       sessionId = msg.sessionId;
       queue = [];
       ensurePort();
@@ -138,7 +138,7 @@ function start() {
         meetMicLabel: msg.meetMicLabel ?? null,
         meetMicMuted: Boolean(msg.meetMicMuted),
       });
-      console.log("[meet-whisper] ponte: resposta do probe:", JSON.stringify(res));
+      console.log("[dither] ponte: resposta do probe:", JSON.stringify(res));
       if (!res) {
         // Sem resposta não dá pra saber se o probe chegou a gravar: manda parar
         // pra não deixar um recorder órfão rodando na página.
@@ -149,18 +149,18 @@ function start() {
     },
     // Comandos que só repassam pro probe, sem resposta.
     micMuted: async (msg) => {
-      window.postMessage({ __meetWhisper: CONTROL_TAG, action: "micMuted", muted: Boolean(msg.muted), reqId: -1 }, "*");
+      window.postMessage({ __dither: CONTROL_TAG, action: "micMuted", muted: Boolean(msg.muted), reqId: -1 }, "*");
       return { ok: true };
     },
     rearmMic: async () => {
-      window.postMessage({ __meetWhisper: CONTROL_TAG, action: "rearmMic", reqId: -1 }, "*");
+      window.postMessage({ __dither: CONTROL_TAG, action: "rearmMic", reqId: -1 }, "*");
       return { ok: true };
     },
     stop: async () => {
-      console.log(`[meet-whisper] ponte: stop recebido (${queue.length} chunks na fila)`);
+      console.log(`[dither] ponte: stop recebido (${queue.length} chunks na fila)`);
       await pageRequest("stop");
       await waitQueueDrained();
-      console.log("[meet-whisper] ponte: fila drenada, stop concluído");
+      console.log("[dither] ponte: fila drenada, stop concluído");
       return { ok: true };
     },
   });
@@ -172,6 +172,6 @@ function start() {
     if (alive()) return;
     clearInterval(orphanTimer);
     queue = [];
-    window.postMessage({ __meetWhisper: CONTROL_TAG, action: "stop", reqId: -1 }, "*");
+    window.postMessage({ __dither: CONTROL_TAG, action: "stop", reqId: -1 }, "*");
   }, ORPHAN_CHECK_MS);
 }

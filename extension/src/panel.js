@@ -15,7 +15,7 @@ import { clampTop, fitMode, fmtTimer, normalizeUi, sideFor, viewKey, UI_KEY, PAN
 import { createDock, createPageEnv, presentation, removeDockStyles, techniquesFor, DOCK_WIDTH, SLOT_WIDTH, SLOT_GAP } from "./lib/dock.js";
 import { brandSymbol, BRAND_NAME } from "./lib/brand.js";
 
-const HOST_ID = "meet-whisper-panel";
+const HOST_ID = "dither-panel";
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 // Nomes próprios de família: "Fredoka" e "Nunito" poderiam esbarrar numa fonte
@@ -277,7 +277,7 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     try {
       return fn(...args);
     } catch (err) {
-      console.warn("[meet-whisper] painel:", err);
+      console.warn("[dither] painel:", err);
     }
   };
 
@@ -289,7 +289,7 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     site: siteDock || {},
     ignore: (node) => node === host,
     log: (text) => {
-      console.debug("[meet-whisper] painel ao lado:", text);
+      console.debug("[dither] painel ao lado:", text);
     },
   });
   const pusher = createDock({
@@ -503,7 +503,7 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     if (stageWatch || typeof ResizeObserver !== "function") return;
     // O palco marcado pelo encaixe, quando há: é ele que o site move ao abrir
     // o chat, e o painel vai atrás.
-    let target = document.querySelector("[data-meet-whisper-stage]");
+    let target = document.querySelector("[data-dither-stage]");
     for (const selector of target ? [] : siteDock?.stage || []) {
       target = document.querySelector(selector);
       if (target) break;

@@ -543,7 +543,7 @@ export function observeCaptions({ onEvent, doc = document, now = () => Date.now(
     } catch {}
     if (!logged && blocks.length) {
       logged = true;
-      console.log(`[meet-whisper] legendas do Teams sendo lidas (${blocks.length} falante(s)).`);
+      console.log(`[dither] legendas do Teams sendo lidas (${blocks.length} falante(s)).`);
     }
     tracker.update(blocks, now(), onEvent);
   }
@@ -940,7 +940,7 @@ export function observeSpeakers({
         onEvent({ ts_ms: ts, speaker: name, type: "stop" });
       } else if (ts - since >= RING_STUCK_MS) {
         broken = true;
-        console.warn("[meet-whisper] indicador de fala do Teams aceso sem parar: ignorado nesta gravação.");
+        console.warn("[dither] indicador de fala do Teams aceso sem parar: ignorado nesta gravação.");
         closeAll();
         return;
       }

@@ -17,6 +17,6 @@ export const CAPTURE_BRIDGE = "capture-bridge";
 export const CAPTURE_PORT = "capture-audio";
 
 // Tags do window.postMessage entre ponte e probe (mesmo padrão do "micState"
-// do mic-probe.js — o campo __meetWhisper distingue nossos envelopes).
+// do mic-probe.js — o campo __dither distingue nossos envelopes).
 export const CONTROL_TAG = "capControl"; // ponte → probe: { action, reqId, ... }
 export const EVENT_TAG = "capEvent"; // probe → ponte: { type, ... }
