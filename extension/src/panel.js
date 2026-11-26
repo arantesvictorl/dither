@@ -14,6 +14,7 @@
 import { clampTop, fitMode, fmtTimer, normalizeUi, sideFor, viewKey, UI_KEY, PANEL_WIDTH, EDGE_MARGIN } from "./lib/panel-model.js";
 import { createDock, createPageEnv, presentation, removeDockStyles, techniquesFor, DOCK_WIDTH, SLOT_WIDTH, SLOT_GAP } from "./lib/dock.js";
 import { brandSymbol, BRAND_NAME } from "./lib/brand.js";
+import { mountDitherBackground } from "./lib/dither-bg.js";
 
 const HOST_ID = "dither-panel";
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -157,8 +158,11 @@ const CSS = `
 }
 .docked.slot .card {
   position: relative; overflow: hidden; isolation: isolate;
-  background: #313730; border: 0; border-radius: 20px;
+  background: #22232a; border: 0; border-radius: 20px;
 }
+/* O fundo do Dither (lib/dither-bg.js), só no encaixe. */
+.card > canvas { display: none; }
+.docked.slot .card > canvas { display: block; }
 /* Como no popup: estado, tempo, botão e quem falou num bloco só, com o
    contorno e a sombra dos cartões de lá. Com muita gente, a lista rola dentro
    do bloco. */
@@ -177,11 +181,6 @@ const CSS = `
 .docked.slot .chips { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 8px; }
 .docked.slot .chip { gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
 .docked.slot .chip b { width: 6px; height: 6px; border: 0; }
-.docked.slot .card::before {
-  content: ""; position: absolute; inset: -50%; z-index: -1; pointer-events: none;
-  background: var(--mw-pattern, none) 0 0 / 3680px 3680px;
-  transform: rotate(-6deg);
-}
 
 .icon:focus-visible, .main:focus-visible, .pill:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
@@ -272,6 +271,7 @@ export function createPanel({ onAction, dock: siteDock = null }) {
   let arranged = "";
   let recheckTimer = null;
   let stageWatch = null;
+  let unmountBackground = null;
 
   const safely = (fn) => (...args) => {
     try {
@@ -355,9 +355,6 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     if (!styled) shadow.append(el("style", null, CSS));
 
     const root = el("div", "root");
-    try {
-      root.style.setProperty("--mw-pattern", `url("${chrome.runtime.getURL("patterns/background-dark.svg")}")`);
-    } catch {}
 
     const pill = el("button", "pill");
     pill.type = "button";
@@ -373,6 +370,8 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     const close = iconButton("Fechar", "M6 6l12 12M18 6L6 18");
     const collapse = iconButton("Recolher", "M9 5l7 7-7 7");
     head.append(mark(), el("span", "name", BRAND_NAME), close, collapse);
+    // A reunião é sempre escura: o fundo também.
+    unmountBackground = safely(mountDitherBackground)(card, { theme: () => "dark" }) || null;
 
     const state = el("div", "state");
     const label = el("span", "label");
@@ -632,6 +631,8 @@ export function createPanel({ onAction, dock: siteDock = null }) {
     if (!host) return;
     window.removeEventListener("resize", onResize);
     document.removeEventListener("fullscreenchange", onFullscreen);
+    unmountBackground?.();
+    unmountBackground = null;
     host.remove();
     host = null;
     parts = null;

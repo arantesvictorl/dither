@@ -25,7 +25,7 @@ const filesToCopy = [
   "options.html",
   "theme.css",
   "skin.css",
-  "patterns",
+  "dither.css",
   "dist",
   "icons",
   "fonts",

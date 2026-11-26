@@ -3,6 +3,7 @@ import { formatTranscript, filenameFor } from "./lib/transcript.js";
 import { downloadBlob } from "./lib/download.js";
 import { STATUS } from "./lib/session.js";
 import { initThemeToggle } from "./lib/theme.js";
+import { mountDitherBackground } from "./lib/dither-bg.js";
 import { listMics, permissionState, ensurePermission } from "./lib/mic.js";
 import { call, BACKGROUND } from "./lib/bus.js";
 import { meetingLabel, displayUrl } from "./lib/platform.js";
@@ -544,6 +545,7 @@ chrome.commands?.getAll?.().then((commands) => {
 }).catch(() => {});
 
 initThemeToggle($("theme-btn"));
+mountDitherBackground(document.body);
 initMicUI();
 
 (async () => {

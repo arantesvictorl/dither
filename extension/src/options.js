@@ -24,6 +24,7 @@ import {
 import { probe } from "./lib/stt-api.js";
 import { TRANSCRIPTION, DIARIZATION, checkRepo, searchModels, describeCheck } from "./lib/hub.js";
 import { initThemeToggle } from "./lib/theme.js";
+import { mountDitherBackground } from "./lib/dither-bg.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -369,10 +370,26 @@ async function onSave() {
   // campo evita o usuário achar que o que ele digitou é o que vai valer.
   $("autosave-folder").value = current.autoSave.folder;
   render();
-  setStatus(
-    granted ? "Salvo." : "Salvo, mas sem permissão para esse endereço.",
-    granted ? "ok" : "err"
-  );
+  if (granted) {
+    setStatus("");
+    flashSaved();
+  } else {
+    setStatus("Salvo, mas sem permissão para esse endereço.", "err");
+  }
+}
+
+// O "salvo" aparece no próprio botão por um instante: um aviso à parte só
+// para o que precisa ser lido (erro, resultado do teste da API).
+let savedTimer = null;
+function flashSaved() {
+  const btn = $("save-btn");
+  btn.textContent = "Salvo";
+  btn.classList.add("saved");
+  clearTimeout(savedTimer);
+  savedTimer = setTimeout(() => {
+    btn.textContent = "Salvar";
+    btn.classList.remove("saved");
+  }, 2000);
 }
 
 async function onTest(target = "transcription") {
@@ -399,6 +416,7 @@ async function onTest(target = "transcription") {
 
 fillSelects();
 initThemeToggle($("theme-btn"));
+mountDitherBackground(document.body);
 
 for (const id of [
   "engine-local", "engine-api", "model-select", "precision", "provider",

@@ -134,14 +134,24 @@
       /* === BOTÕES E RODAPÉ === */
       button.primary, button.secondary { height: 40px; padding: 0 18px; font-size: 14px; cursor: pointer; white-space: nowrap; }
       button.primary { padding: 0 28px; }
-      .footer {
-        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-        padding: 12px 12px 12px 20px; margin-bottom: 0; position: sticky; bottom: 16px;
+      /* Só o botão flutua no rodapé, sem um bloco em volta cobrindo os
+         cartões ao rolar. O aviso de salvo ou de erro vira uma pílula ao lado
+         dele; o espaço vazio entre os dois deixa o clique passar. */
+      .page .footer {
+        display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap;
+        padding: 0; margin-bottom: 0; position: sticky; bottom: 16px; pointer-events: none;
+        background: transparent !important; border: 0 !important;
       }
-      .page .footer.card { border-color: var(--ink) !important; }
+      .footer > * { pointer-events: auto; }
       .footer button.primary { min-width: 144px; }
+      .footer button.primary.saved { background: var(--fill-ok) !important; }
       .row > button.secondary { flex-shrink: 0; min-width: 96px; }
-      .footer .status { flex: 1 1 160px; min-width: 0; font-size: 13px; font-weight: 700; color: var(--text-2); }
+      .footer .status {
+        min-width: 0; font-size: 13px; font-weight: 700; color: var(--text-2);
+        padding: 8px 14px; border-radius: 999px; background: var(--surface);
+        border: 2px solid var(--ink); box-shadow: 0 3px 0 var(--ink);
+      }
+      .footer .status:empty { display: none; }
       .footer .status.ok { color: var(--ok); }
       .footer .status.err { color: var(--rec); }
       .footer .status.busy { color: var(--accent); }
@@ -150,13 +160,12 @@
         .engines, .engines.three { grid-template-columns: 1fr; }
         .row:not(label):has(.ctl) { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 0; }
         .ctl, .ctl.narrow { flex: none; width: 100%; }
-        .footer { padding: 12px; }
-        .footer .status { flex-basis: 100%; }
-        .footer .status:empty { display: none; }
+        .footer .status { flex-basis: 100%; text-align: center; }
         .footer button.primary { flex: 1; height: 44px; }
       }
     </style>
     <link rel="stylesheet" href="skin.css" />
+    <link rel="stylesheet" href="dither.css" />
   </head>
   <body>
     <div class="page">
@@ -461,7 +470,7 @@
         </div>
       </section>
 
-      <div class="footer card">
+      <div class="footer">
         <span class="status" id="status" role="status"></span>
         <button type="button" class="primary" id="save-btn">Salvar</button>
       </div>
