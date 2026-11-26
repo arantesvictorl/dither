@@ -161,7 +161,7 @@ const BACKGROUND_HTML = `<!doctype html>
 async function assembleFirefoxTree() {
   const staticFiles = ["popup.html", "viewer.html", "options.html", "theme.css", "skin.css"];
   for (const f of staticFiles) await copyFile(f, join(FIREFOX_ROOT, f));
-  for (const dir of ["icons", "fonts"]) {
+  for (const dir of ["icons", "fonts", "patterns"]) {
     await rm(join(FIREFOX_ROOT, dir), { recursive: true, force: true });
     await cp(dir, join(FIREFOX_ROOT, dir), { recursive: true });
   }

@@ -181,6 +181,73 @@
       .empty-state { font-size: 13px; padding: 12px 4px; text-align: center; }
     </style>
     <link rel="stylesheet" href="skin.css" />
+    <style>
+      /* O popup usa os cinzas do Meet, como o painel na reunião: fundo liso
+         com um xadrez de pixels em dois tons, cartões um tom acima. Os seletores
+         do tema claro repetem os de theme.css e, vindo depois, ganham deles. */
+      :root {
+        --backdrop-a: #313730;
+        --backdrop-b: #313730;
+        --pattern: url("patterns/popup-dark.svg");
+        --ink: #0b0c0e;
+        --line: #0b0c0e;
+        --bg: #3c4043;
+        --surface: #2d2e31;
+        --surface-2: #2d2e31;
+        --line-soft: #3c4043;
+        --select-bg: #3c4043;
+        --text: #e8eaed;
+        --text-2: #bdc1c6;
+        --text-3: #9aa0a6;
+        --accent: #8ab4f8;
+        --accent-weak: rgba(138, 180, 248, 0.24);
+      }
+      @media (prefers-color-scheme: light) {
+        :root:not([data-theme]) {
+          --backdrop-a: #edede1;
+          --backdrop-b: #edede1;
+          --pattern: url("patterns/popup-light.svg");
+          --on-backdrop: #202124;
+          --ink: #202124;
+          --line: #202124;
+          --bg: #f1f3f4;
+          --surface: #ffffff;
+          --surface-2: #ffffff;
+          --line-soft: #e8eaed;
+          --text: #202124;
+          --text-2: #5f6368;
+          --text-3: #80868b;
+          --accent: #1a73e8;
+          --accent-weak: rgba(26, 115, 232, 0.2);
+        }
+      }
+      :root[data-theme="light"] {
+        --backdrop-a: #edede1;
+        --backdrop-b: #edede1;
+        --pattern: url("patterns/popup-light.svg");
+        --on-backdrop: #202124;
+        --ink: #202124;
+        --line: #202124;
+        --bg: #f1f3f4;
+        --surface: #ffffff;
+        --surface-2: #ffffff;
+        --line-soft: #e8eaed;
+        --text: #202124;
+        --text-2: #5f6368;
+        --text-3: #80868b;
+        --accent: #1a73e8;
+        --accent-weak: rgba(26, 115, 232, 0.2);
+      }
+      /* O fundo: um ladrilho de casas lisas e de xadrez em três tamanhos
+         (patterns/, gerados por scripts/gen-pattern.mjs), levemente girado. O giro fica numa camada atrás de tudo, maior que a
+         janela para as bordas não aparecerem. */
+      body { background: var(--backdrop-a) !important; }
+      body::before {
+        content: ""; position: fixed; inset: -50%; z-index: -1; pointer-events: none;
+        background: var(--pattern) 0 0 / 320px 320px;
+        transform: rotate(-5deg);
+      }
+    </style>
   </head>
   <body>
     <div class="container">
