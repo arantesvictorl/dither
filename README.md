@@ -10,6 +10,11 @@
   Chrome · WebGPU · Manifest V3
 </p>
 
+<p align="center">
+  <img src="extension/docs/painel-gravando.png" alt="Dither side panel beside a simulated Google Meet call while recording" width="760">
+</p>
+<p align="center"><sub>Recording controls beside the call, without covering the video tiles (simulated meeting).</sub></p>
+
 ## Features
 
 - Record meeting audio and your microphone in Google Meet and Microsoft Teams on the web.
@@ -54,31 +59,21 @@ See [Configuration and compatibility](docs/CONFIGURATION.md) for model choices, 
 
 The interface uses rounded typography, solid shadows and a deterministic geometric background made of large blocks and localized pixel fragments. Both themes share the same symbol and component language.
 
-The [art direction](docs/ART_DIRECTION.md) documents the visual identity. The screenshots below show the real interface with a simulated meeting and sample data; see [screenshot instructions](docs/SCREENSHOTS.md) to regenerate them.
+The [art direction](docs/ART_DIRECTION.md) documents the visual identity. The screenshots on this page show the real interface with a simulated meeting and sample data; see [screenshot instructions](docs/SCREENSHOTS.md) to regenerate them.
 
 <p align="center">
-  <img src="extension/docs/popup.png" alt="Dither popup in the light theme, with the recordings list" width="240">
-  &nbsp;
   <img src="extension/docs/popup-escuro.png" alt="Dither popup in the dark theme" width="240">
   &nbsp;
   <img src="extension/docs/popup-gravando.png" alt="Dither popup while recording, with timer and active speakers" width="240">
 </p>
-<p align="center"><sub>Popup in the light and dark themes, and while recording.</sub></p>
-
-<p align="center">
-  <img src="extension/docs/painel-gravando.png" alt="Dither side panel beside a simulated Google Meet call while recording" width="760">
-</p>
-<p align="center"><sub>Recording controls beside the call, without covering the video tiles.</sub></p>
+<p align="center"><sub>Recording in the light theme and recording history in the dark theme.</sub></p>
 
 <p align="center">
   <img src="extension/docs/transcricao.png" alt="Transcript page with speakers, search and talk-time summary" width="760">
 </p>
 <p align="center"><sub>Transcript with speakers, search and a talk-time summary.</sub></p>
 
-<p align="center">
-  <img src="extension/docs/configuracoes.png" alt="Dither settings for transcription, diarization and recording" width="480">
-</p>
-<p align="center"><sub>Settings for transcription, speaker separation and recording.</sub></p>
+See the settings interface in [light mode](extension/docs/configuracoes.png) and [dark mode](extension/docs/configuracoes-escuro.png).
 
 ## Development
 
