@@ -14,7 +14,7 @@ const { chromium } = require("playwright");
 const ROOT = path.join(__dirname, "..");
 const filter = process.argv[2] || "";
 const out = path.resolve(process.argv[3] || path.join(ROOT, "docs")) + path.sep;
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".woff2": "font/woff2", ".map": "application/json", ".wasm": "application/wasm", ".mjs": "text/javascript" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".map": "application/json", ".wasm": "application/wasm", ".mjs": "text/javascript" };
 const stub = (recording) => `
   const now = Date.now();
   const store = {};
