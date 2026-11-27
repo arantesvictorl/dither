@@ -234,6 +234,28 @@ const speak = () => {
     console.log(`${out}${name}.png`);
     await ctx.close();
   }
+  // O cabeçalho do README: o símbolo e o nome sobre o fundo claro em blocos.
+  if ("banner".includes(filter)) {
+    const ctx = await browser.newContext({ viewport: { width: 880, height: 240 }, deviceScaleFactor: 2 });
+    const p = await ctx.newPage();
+    p.on("pageerror", (e) => console.log("banner pageerror:", e.message));
+    await p.goto(root + "theme.css");
+    await p.setContent(`<!doctype html><html><head><link rel="stylesheet" href="${root}theme.css"><style>
+      html, body { margin: 0; height: 100%; }
+      body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #eeeee3; }
+      img { width: 96px; height: 96px; }
+      h1 { margin: 0; font: 700 44px/1 var(--font-display); color: #202124; }
+    </style></head><body><img src="${root}icons/symbol.svg" alt=""><h1>Dither</h1>
+      <script type="module">
+        import { mountDitherBackground } from "${root}src/lib/dither-bg.js";
+        mountDitherBackground(document.body, { theme: () => "light" });
+      </script></body></html>`);
+    await p.evaluate(() => document.fonts.ready);
+    await p.waitForTimeout(800);
+    await p.screenshot({ path: `${out}banner.png` });
+    console.log(`${out}banner.png`);
+    await ctx.close();
+  }
   await browser.close();
   server.close();
 })();

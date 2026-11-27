@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="extension/icons/symbol.svg" alt="Dither icon" width="88">
+  <img src="extension/docs/banner.png" alt="Dither" width="880">
 </p>
-
-<h1 align="center">Dither</h1>
 
 <p align="center">
   A browser extension for recording, transcribing and managing meetings, with local audio processing and configurable AI models.
@@ -17,8 +15,8 @@
 - Record meeting audio and your microphone in Google Meet and Microsoft Teams on the web.
 - Start and stop recordings automatically, or use the extension controls and keyboard shortcut.
 - Keep recording controls beside the call without covering the meeting.
-- Transcribe locally with Whisper large-v3-turbo via WebGPU, or configure a compatible API.
-- Separate speakers with NVIDIA Nemotron 3 Diarization, a compatible API or meeting captions.
+- Transcribe locally via WebGPU, or configure a compatible API.
+- Separate speakers locally, with a compatible API or from meeting captions.
 - Review recordings, search transcripts, play audio and export text or audio.
 - Recover interrupted sessions and retry transcription without discarding the previous result.
 - Switch between light and dark themes.
