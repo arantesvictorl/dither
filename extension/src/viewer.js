@@ -4,6 +4,7 @@ import { formatTranscript, filenameFor, fmtClock, segmentSpeakers, speakerLabel,
 import { downloadBlob } from "./lib/download.js";
 import { getSettings, downloadPath } from "./lib/settings.js";
 import { initThemeToggle } from "./lib/theme.js";
+import { mountDitherBackground } from "./lib/dither-bg.js";
 
 const $ = (id) => document.getElementById(id);
 const sid = new URLSearchParams(location.search).get("sid");
@@ -19,6 +20,7 @@ let player = null;
 
 async function main() {
   initThemeToggle($("theme-btn"));
+  mountDitherBackground(document.body);
   const session = sid ? await getSession(sid) : null;
   if (!session) {
     $("app").classList.add("blank");

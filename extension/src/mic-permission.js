@@ -6,8 +6,11 @@
 // e a permissão vale pra origem inteira: concedida aqui, o offscreen grava.
 
 import { permissionState } from "./lib/mic.js";
+import { mountDitherBackground } from "./lib/dither-bg.js";
 
 const $ = (id) => document.getElementById(id);
+
+mountDitherBackground(document.body);
 
 function show(text, kind = "") {
   const el = $("status");
