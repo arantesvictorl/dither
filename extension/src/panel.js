@@ -32,8 +32,8 @@ const CSS = `
 [hidden] { display: none !important; }
 * { box-sizing: border-box; }
 .root {
-  --ink: #05071a; --surface: #1c2148; --bg: #282e60; --line-soft: #30376e;
-  --text: #f4f5ff; --text-2: #a9aedd; --text-3: #7479ac; --accent: #9db1ff;
+  --ink: #0b0c0e; --surface: #2d2e31; --bg: #3c4043; --line-soft: #3c4043;
+  --text: #e8eaed; --text-2: #bdc1c6; --text-3: #9aa0a6; --accent: #8ab4f8;
   --sun: #ffd43b; --sun-ink: #141b4d; --rec: #ff5a5f; --ok: #2fcb71; --warn: #ffa726;
   --rec-text: #ff7a7e;
   --display: 'MW Fredoka', ui-rounded, 'SF Pro Rounded', 'Segoe UI', system-ui, sans-serif;
@@ -45,8 +45,8 @@ const CSS = `
 }
 @media (prefers-color-scheme: light) {
   .root {
-    --ink: #141b4d; --surface: #fffdf5; --bg: #f0edff; --line-soft: #e4e0f5;
-    --text: #141b4d; --text-2: #5a6199; --text-3: #8a90bf; --accent: #2447e0;
+    --ink: #202124; --surface: #ffffff; --bg: #f1f3f4; --line-soft: #e8eaed;
+    --text: #202124; --text-2: #5f6368; --text-3: #80868b; --accent: #1a73e8;
     --rec-text: #e8323c;
   }
 }
@@ -146,41 +146,42 @@ const CSS = `
 .docked .chips { flex: 1; min-height: 0; flex-direction: column; flex-wrap: nowrap; gap: 8px; max-height: none; }
 .docked .chip { flex: none; gap: 10px; padding: 9px 12px; border-radius: 14px; font-size: 13px; }
 
-/* Encaixado: no lugar do painel lateral do próprio site, do topo do palco até
-   a barra de controles. Com o raio do painel lateral do Meet e o fundo do
-   popup (o padrão escuro, girado como lá), recortado nos cantos. */
-.root.docked.slot {
+/* Ao lado (a coluna inteira, como na sala de espera, ou encaixado no lugar
+   do painel lateral do site): o fundo e o bloco do popup. Encaixado, ainda
+   ganha o raio do painel lateral do Meet, recortado nos cantos. */
+.root.docked {
   /* Os tons do tema escuro do popup, valendo com o sistema claro ou escuro:
      o fundo daqui é sempre o escuro. */
   --ink: #0b0c0e; --surface: #2d2e31; --bg: #3c4043; --line-soft: #3c4043;
   --text: #e8eaed; --text-2: #bdc1c6; --text-3: #9aa0a6; --accent: #8ab4f8;
   --rec-text: #ff7a7e;
 }
-.docked.slot .card {
+.docked .card {
   position: relative; overflow: hidden; isolation: isolate;
-  background: #22232a; border: 0; border-radius: 20px;
+  background: #22232a;
 }
-/* O fundo do Dither (lib/dither-bg.js), só no encaixe. */
+.docked.slot .card { border: 0; border-radius: 20px; }
+/* O fundo do Dither (lib/dither-bg.js), na coluna ao lado, encaixada ou não. */
 .card > canvas { display: none; }
-.docked.slot .card > canvas { display: block; }
+.docked .card > canvas { display: block; }
 /* Como no popup: estado, tempo, botão e quem falou num bloco só, com o
    contorno e a sombra dos cartões de lá. Com muita gente, a lista rola dentro
    do bloco. */
 .hero { display: contents; }
-.docked.slot .hero {
+.docked .hero {
   display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0;
   margin-top: 14px; padding: 16px;
   background: var(--surface); border: 2px solid var(--ink); border-radius: 18px;
   box-shadow: 0 4px 0 var(--ink);
 }
-.docked.slot .hero .state { margin-top: 0; }
-.docked.slot .speakers { flex: 1 1 auto; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.docked .hero .state { margin-top: 0; }
+.docked .speakers { flex: 1 1 auto; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
 /* O rótulo e as pílulas de quem falou, nas medidas do popup: pequenas e lado
    a lado, em vez de uma faixa por pessoa. */
-.docked.slot .speakers-label { color: var(--text-3); letter-spacing: 0; font-size: 12px; margin-bottom: 8px; }
-.docked.slot .chips { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 8px; }
-.docked.slot .chip { gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
-.docked.slot .chip b { width: 6px; height: 6px; border: 0; }
+.docked .speakers-label { color: var(--text-3); letter-spacing: 0; font-size: 12px; margin-bottom: 8px; }
+.docked .chips { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 8px; }
+.docked .chip { gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+.docked .chip b { width: 6px; height: 6px; border: 0; }
 
 .icon:focus-visible, .main:focus-visible, .pill:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
