@@ -41,6 +41,8 @@ npm run build
 
 Open `chrome://extensions/`, enable **Developer mode**, select **Load unpacked**, and choose the `extension/` directory.
 
+The manifest includes a public key, so the extension ID is always `gdmhnfdnaoejegingmmeepmblbammhfc`, wherever the folder lives. Chrome keeps recordings, settings and permissions by extension ID, so they survive moving or re-cloning the repository. An install loaded from a manifest without this key had an ID derived from its folder path; after reloading with the key, the extension uses the fixed ID and recordings made under the old one no longer appear in it. Download the recordings you need before updating such an install. Every checkout shares this ID, so test other branches in a separate Chrome profile (`--user-data-dir`) to keep your everyday install untouched.
+
 To build a distributable ZIP, run `npm run package` in that directory.
 
 ## Usage

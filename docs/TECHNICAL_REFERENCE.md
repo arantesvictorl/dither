@@ -237,6 +237,19 @@ unpacked" em `chrome://extensions/`.
 2. `chrome://extensions/` → Modo desenvolvedor → Load unpacked
 3. Aponta pra pasta `extension/`
 
+O `manifest.json` tem uma chave pública (`key`), então o ID da extensão é sempre
+`gdmhnfdnaoejegingmmeepmblbammhfc`, em qualquer pasta. O Chrome guarda as
+gravações, as configurações e as permissões pelo ID; sem a chave, o ID sairia
+do caminho da pasta, e mover ou clonar de novo o repositório esconderia tudo o
+que já foi gravado. A chave privada que corresponde a ela fica com os
+mantenedores, fora do repositório; só é necessária para assinar um pacote `.crx`.
+
+Uma instalação carregada de um manifest sem essa chave tinha o ID do caminho da
+pasta. Ao recarregar com a chave, a extensão passa a usar o ID fixo, e as
+gravações feitas com o ID antigo deixam de aparecer nela: baixe antes o que
+precisar. Como todo checkout tem o mesmo ID, teste outras branches num perfil
+separado do Chrome (`--user-data-dir`), para não mexer na instalação do dia a dia.
+
 ## Instalar (colega)
 
 1. Baixa o zip da release

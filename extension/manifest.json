@@ -3,6 +3,7 @@
   "name": "Dither",
   "version": "0.5.0",
   "description": "Grava e transcreve reuniões do Google Meet e do Microsoft Teams.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwGIb5EuCqNMsoW/MdHHBUBP1JYz9Z8E1yr8CcZcrvzE2huoXJY+kKAMBw3m/g3WY2qqVpn3dtghniht9D27EpPjV4k62OlWHajxTbR5Zrib+WsiGMHir6jwP7kMSAcpg3hQoB485sgp6EvB3F2UtNvpPaI+/N63iJxTTsFNmEGdXYXGX0hdNmjP4xAOX1HeNEtDG/QYG1Fb8Yk8pIVdUGzudErzCxz7/FdNS/IidoJ41Ci6PXEplfPQlY7DtFR923Kdf2o38sljXjg/AD0pfHLvFF3hc6GC6Nc5vMZE3K6o9NzGeBlpuT1liu+dMiNq3dRfnvqfnU8XjXUxosVVWwwIDAQAB",
   "permissions": [
     "tabCapture",
     "offscreen",
