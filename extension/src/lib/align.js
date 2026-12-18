@@ -1,3 +1,5 @@
+import { resolveSpeakers } from "./transcript.js";
+
 export function buildIntervals(speakerEvents, sessionStartMs) {
   const opens = new Map();
   const intervals = [];
@@ -142,6 +144,33 @@ export function nameVoices(voiceSegments, nameIntervals, { durationSec = null } 
   return { names, lagSec: best.lagSec };
 }
 
+/** As Falas das legendas no relógio do áudio, descontado o atraso da legenda. */
+export function shiftIntervals(intervals, lagSec = 0) {
+  return intervals.map((it) => ({ ...it, start: Math.max(0, it.start - lagSec), end: it.end - lagSec }));
+}
+
+/**
+ * Quem fala quando, pronto para `attachSpeakers`: as vozes do modelo nomeadas
+ * pelas legendas, ou só as legendas quando não há vozes.
+ *
+ * `fallbackIntervals` são as legendas (com o atraso compensado), para os trechos
+ * em que o modelo não ouviu voz nenhuma.
+ */
+export function speakerTimeline(speakerEvents, audioStartMs, { voiceSegments = null, durationSec = null } = {}) {
+  const fromCaptions = buildIntervals(speakerEvents, audioStartMs);
+  if (!voiceSegments?.length) {
+    return { intervals: fromCaptions, perWord: false, fallbackIntervals: null, names: null, lagSec: null };
+  }
+  const { names, lagSec } = nameVoices(voiceSegments, fromCaptions, { durationSec });
+  return {
+    intervals: turnIntervals(voiceSegments, fromCaptions, { names, lagSec }),
+    perWord: true,
+    fallbackIntervals: shiftIntervals(fromCaptions, lagSec),
+    names,
+    lagSec,
+  };
+}
+
 /** Os intervalos do modelo no formato que `assignSpeakers` consome. */
 export function voiceIntervals(voiceSegments, names) {
   return voiceSegments.map((s) => ({ start: s.start, end: s.end, speaker: names.get(s.voice) }));
@@ -227,6 +256,42 @@ function splitByWords(seg, intervals) {
     }
   });
   return out.map(({ parts, ...rest }) => ({ ...rest, text: parts.join(" ").replace(/\s+/g, " ").trim() }));
+}
+
+// Acima disto ninguém fala: o Whisper espremeu o horário do trecho (visto em
+// reunião real: 39 palavras com início e fim no mesmo segundo).
+const MAX_WORDS_PER_SEC = 6;
+// Ritmo de fala usado para estimar quanto tempo o trecho espremido ocupou.
+const TYPICAL_WORDS_PER_SEC = 3;
+
+/**
+ * O intervalo em que as palavras do trecho cabem: o do próprio trecho, ou, se o
+ * horário veio espremido, estendido sobre o silêncio seguinte e depois o anterior.
+ */
+export function speakingSpan(seg, { prevEnd = 0, nextStart = Infinity } = {}) {
+  const count = words(seg.text).length;
+  if (count <= MAX_WORDS_PER_SEC * Math.max(seg.end - seg.start, 0)) return { start: seg.start, end: seg.end };
+  const needed = count / TYPICAL_WORDS_PER_SEC;
+  // Avança primeiro: o início é o horário mais confiável do trecho, como no fim
+  // que falta, fechado pelo início do seguinte.
+  const end = Math.max(seg.end, Math.min(seg.start + needed, nextStart));
+  const missing = needed - (end - seg.start);
+  const start = missing > 0 ? Math.min(seg.start, Math.max(seg.start - missing, prevEnd)) : seg.start;
+  return { start, end };
+}
+
+// Dá nome aos trechos que sairiam "Não identificado": sem voz e sem vizinho do
+// mesmo turno de quem herdar (`resolveSpeakers`). Para eles valem o horário
+// reconstruído e, por último, as legendas. Os demais trechos não mudam.
+function nameOrphanSegments(segments, intervals, fallbackIntervals) {
+  const resolved = resolveSpeakers(segments);
+  return segments.map((seg, i) => {
+    if (resolved[i].length) return seg;
+    const span = speakingSpan(seg, { prevEnd: segments[i - 1]?.end ?? 0, nextStart: segments[i + 1]?.start ?? Infinity });
+    let speakers = assignSpeakers(span.start, span.end, intervals).slice(0, 1);
+    if (!speakers.length && fallbackIntervals) speakers = assignSpeakers(span.start, span.end, fallbackIntervals).slice(0, 1);
+    return speakers.length ? { ...seg, speakers } : seg;
+  });
 }
 
 const SECONDARY_SPEAKER_MIN_RATIO = 0.2;
@@ -353,7 +418,16 @@ function dedupNearby(segments, { windowSec = STRIDE_SEC, threshold = DUP_MIN_RAT
 // horário por palavra → o trecho é partido onde quem fala muda (97,5% no mesmo
 // benchmark). Com intervalos só das legendas, não: o horário delas é grosseiro
 // demais pra decidir palavra a palavra (70–84%).
-export function attachSpeakers(transcript, speakerEvents, sessionStartMs, { durationSec = null, intervals = null, perWord = false } = {}) {
+//
+// `fallbackIntervals`: as legendas, para o trecho que sairia "Não identificado"
+// (nenhuma voz sobre ele e nenhum vizinho do turno com nome), mesmo com a
+// legenda dizendo quem falava.
+export function attachSpeakers(
+  transcript,
+  speakerEvents,
+  sessionStartMs,
+  { durationSec = null, intervals = null, perWord = false, fallbackIntervals = null } = {},
+) {
   intervals ??= buildIntervals(speakerEvents, sessionStartMs);
 
   // O Whisper entrega o último trecho com `timestamp: [start, null]` quando não
@@ -378,12 +452,13 @@ export function attachSpeakers(transcript, speakerEvents, sessionStartMs, { dura
   // Dedup ANTES de atribuir: fundir dois trechos estende o intervalo, e o locutor
   // precisa ser calculado sobre o intervalo final — não sobre o trecho original,
   // mais curto.
-  const segments = dedupNearby(raw)
+  const assigned = dedupNearby(raw)
     .sort((a, b) => a.start - b.start) // a fusão pode ter puxado um `start` pra trás
     .flatMap(({ words: segWords, ...s }) => {
       const parts = perWord ? splitByWords({ ...s, words: segWords }, intervals) : null;
       return parts ?? [{ ...s, speakers: assignSpeakers(s.start, s.end, intervals).slice(0, 1) }];
     });
+  const segments = nameOrphanSegments(assigned, intervals, fallbackIntervals);
 
   const cleanText = segments.map((s) => s.text).join(" ");
   return { text: cleanText || transcript.text, segments };

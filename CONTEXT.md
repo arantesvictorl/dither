@@ -167,7 +167,10 @@ plano** (é por isso que transcritores como o Tactiq continuam quando você sai 
 aba). Ligamos as legendas ao gravar (`turnOnCaptions`, clica no botão por você) e
 escondemos o painel com `opacity:0` (o "Hidden Captions" do Tactiq: o DOM segue
 vivo e legível, mas a tela fica limpa). Lemos os blocos que aparecem; um falante
-"fala" enquanto o texto da legenda dele cresce. `parseCaptions` tenta dois layouts
+"fala" enquanto surge texto novo nos blocos dele. A mesma pessoa pode ter vários
+blocos na tela ("Pode passar" acima da fala anterior), e os que só continuam
+visíveis não contam: senão ela "falaria" por cima de quem fala depois dela.
+`parseCaptions` tenta dois layouts
 de seletor (Recall.ai e TranscripTonic) porque as classes ofuscadas mudam.
 
 No **Teams** a fonte é a mesma, as legendas ao vivo, lidas por `lib/teams.js`.
@@ -280,10 +283,43 @@ O resultado substitui os intervalos das legendas em `attachSpeakers`. Se a
 diarização falhar (ou não devolver nenhuma voz), a Sessão registra o erro (`diarizationError`) e o alinhamento volta a usar
 só as legendas. A transcrição nunca se perde por causa da diarização.
 
+Um Trecho sem voz do modelo sobre ele herda, ao ser exibido, o nome do vizinho
+mais próximo do mesmo turno (`resolveSpeakers`, em `lib/transcript.js`). Se o
+turno inteiro ficou sem voz, não há de quem herdar, e o Trecho sairia "Não
+identificado", mesmo com a legenda dizendo quem falava; uma apresentação inteira
+pode sair assim. Para esses Trechos, as legendas, com o atraso descontado, são a
+reserva (`fallbackIntervals`).
+
+Antes da reserva, o horário do Trecho é conferido. O motor local às vezes devolve
+um Trecho com o horário espremido (dezenas de palavras com início e fim no mesmo
+segundo), e esse instante pode cair num silêncio entre turnos. Com mais de 6
+palavras por segundo, o horário é reconstruído a 3 palavras por segundo, sobre o
+silêncio seguinte e depois o anterior (`speakingSpan`).
+
+As duas regras só valem para o Trecho que sairia "Não identificado". Todo Trecho
+que já saía com um nome, próprio ou herdado do turno, continua com ele, e o
+benchmark acima continua valendo.
+
 O caminho por **áudio WebRTC** (`src/meet-probe.js` + `lib/diarize.js`) foi
 investigado e implementado, mas é **plano B**: as legendas o tornaram desnecessário
 (dão o nome certo e já resolvem o segundo plano). Ficou no repo, fora do build. Ver
 [[meet-whisper-constraints]] e `docs/research/microfone-meet.md`.
+
+### Registro do alinhamento
+
+As entradas de "quem falou" de uma transcrição formam o **registro do
+alinhamento** (`lib/alignment-record.js`): os eventos de fala das legendas, as
+vozes do modelo e os trechos crus do motor. A extensão dá nome aos Trechos a
+partir dele (`alignRecord`). Com **Arquivos → Dados de quem falou** ligado, ele é
+salvo como `.alignment.json` ao lado do `.txt`. Fica desligado por padrão porque
+repete o texto e os nomes da reunião e só serve para investigar nome trocado; o
+`.gitignore` ignora esses arquivos para que não entrem no repositório por engano.
+
+`npm run -s replay -- reuniao.alignment.json --out reuniao.txt` refaz a
+transcrição com o `align.js` do checkout, pela mesma `alignRecord`, sem navegador
+e sem rodar modelo. Sem mudança no código, a saída é igual ao `.txt` salvo,
+inclusive o horário de início, que usa o fuso guardado no registro. Com uma
+mudança, a diferença entre os dois mostra o efeito dela naquela reunião.
 
 ## Trecho
 
