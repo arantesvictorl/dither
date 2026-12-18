@@ -305,6 +305,22 @@ investigado e implementado, mas é **plano B**: as legendas o tornaram desnecess
 (dão o nome certo e já resolvem o segundo plano). Ficou no repo, fora do build. Ver
 [[meet-whisper-constraints]] e `docs/research/microfone-meet.md`.
 
+### Registro do alinhamento
+
+As entradas de "quem falou" de uma transcrição formam o **registro do
+alinhamento** (`lib/alignment-record.js`): os eventos de fala das legendas, as
+vozes do modelo e os trechos crus do motor. A extensão dá nome aos Trechos a
+partir dele (`alignRecord`). Com **Arquivos → Dados de quem falou** ligado, ele é
+salvo como `.alignment.json` ao lado do `.txt`. Fica desligado por padrão porque
+repete o texto e os nomes da reunião e só serve para investigar nome trocado; o
+`.gitignore` ignora esses arquivos para que não entrem no repositório por engano.
+
+`npm run -s replay -- reuniao.alignment.json --out reuniao.txt` refaz a
+transcrição com o `align.js` do checkout, pela mesma `alignRecord`, sem navegador
+e sem rodar modelo. Sem mudança no código, a saída é igual ao `.txt` salvo,
+inclusive o horário de início, que usa o fuso guardado no registro. Com uma
+mudança, a diferença entre os dois mostra o efeito dela naquela reunião.
+
 ## Trecho
 
 Um pedaço da transcrição com início, fim, texto e quem fala nele

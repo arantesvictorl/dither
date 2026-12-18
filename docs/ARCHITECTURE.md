@@ -49,6 +49,7 @@ extension/
 │       ├── diarize-client.js  roda a diarização num Web Worker (src/diarize-worker.js)
 │       ├── hub.js          busca no Hugging Face e confere os arquivos de um repo
 │       ├── align.js        cruza trechos com falas; dá nome às vozes do modelo
+│       ├── alignment-record.js  o .alignment.json: as entradas de "quem falou" de uma reunião
 │       └── transcript.js   rótulo de fala, formatação, nome de arquivo
 ├── test/                   node --test, sem dependências
 ├── dist/                   bundles do esbuild (gerado)

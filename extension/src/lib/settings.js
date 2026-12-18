@@ -283,7 +283,9 @@ export const DEFAULTS = {
     api: { provider: "openai", baseUrl: "", model: "", apiKey: "", format: "openai" },
   },
   api: { provider: "openai", baseUrl: "", model: "", apiKey: "", uploadLimitMb: 24, speakers: "auto" },
-  autoSave: { enabled: false, folder: "Dither", audio: true, transcript: true },
+  // `alignment`: o .json com as entradas de "quem falou", para diagnosticar nome
+  // trocado. Desligado: é arquivo de quem desenvolve, não de quem lê a reunião.
+  autoSave: { enabled: false, folder: "Dither", audio: true, transcript: true, alignment: false },
 };
 
 // === Pasta do salvamento automático ===
@@ -441,6 +443,7 @@ function normalizeAutoSave(raw = {}) {
     // Ligado sem salvar nada seria um botão que não faz nada: desmarcando os
     // dois, volta o texto — o arquivo barato e o que se procura depois.
     transcript: !audio && !transcript ? true : transcript,
+    alignment: Boolean(raw?.alignment ?? DEFAULTS.autoSave.alignment),
   };
 }
 

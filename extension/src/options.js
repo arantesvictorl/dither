@@ -100,6 +100,7 @@ function toForm(s) {
   $("autosave-folder").value = s.autoSave.folder;
   $("autosave-transcript").checked = s.autoSave.transcript;
   $("autosave-audio").checked = s.autoSave.audio;
+  $("autosave-alignment").checked = s.autoSave.alignment;
 
   render();
 }
@@ -144,6 +145,7 @@ function fromForm() {
       folder: $("autosave-folder").value,
       transcript: $("autosave-transcript").checked,
       audio: $("autosave-audio").checked,
+      alignment: $("autosave-alignment").checked,
     },
   });
 }
@@ -421,7 +423,7 @@ mountDitherBackground(document.body);
 for (const id of [
   "engine-local", "engine-api", "model-select", "precision", "provider",
   "diarize-local", "diarize-api", "diarize-meet", "diarize-model-select", "diarize-precision", "diarize-provider",
-  "autosave-enabled", "autosave-transcript", "autosave-audio",
+  "autosave-enabled", "autosave-transcript", "autosave-audio", "autosave-alignment",
 ]) {
   $(id).addEventListener("change", render);
 }

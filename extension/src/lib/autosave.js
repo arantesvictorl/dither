@@ -66,6 +66,20 @@ export async function autoSaveTranscript(session, transcript, saveFile, deps = {
   return save(saveFile, blob, target, { replace: Boolean(session.transcriptFile) });
 }
 
+/**
+ * O registro do alinhamento (.json), quando pedido nas Configurações. Mesma regra
+ * do .txt: transcrever de novo sobrescreve o arquivo salvo antes (`alignmentFile`).
+ */
+export async function autoSaveAlignment(session, record, saveFile, deps = {}) {
+  const { loadSettings = getSettings } = deps;
+  const cfg = await config(saveFile, session, loadSettings);
+  if (!cfg?.alignment) return false;
+
+  const blob = new Blob([JSON.stringify(record)], { type: "application/json" });
+  const target = session.alignmentFile || downloadPath(cfg.folder, filenameFor(session, "alignment.json"));
+  return save(saveFile, blob, target, { replace: Boolean(session.alignmentFile) });
+}
+
 async function config(saveFile, session, loadSettings) {
   if (!session || typeof saveFile !== "function") return null;
   try {

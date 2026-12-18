@@ -132,6 +132,14 @@ Dois avisos que a tela dá e valem repetir aqui:
   `gpt-4o-transcribe` respondem só com o texto corrido, e sem timestamp a extensão
   não consegue dizer quem falou o quê.
 
+**Arquivos.** Com **Baixar ao terminar a reunião** ligado, os arquivos saem numa
+subpasta de Downloads: o áudio (`.webm`) quando a gravação para e a transcrição
+(`.txt`) quando ela fica pronta. **Dados de quem falou** acrescenta um
+`.alignment.json` com as legendas, as vozes e os trechos usados para dar nome às
+falas. Ele vem desligado, repete o texto da reunião e serve para investigar nome
+trocado: `npm run -s replay` refaz a atribuição a partir dele (ver
+[CONTEXT.md](../CONTEXT.md)).
+
 A API key fica em `chrome.storage.local`, fora da sincronização da conta Google.
 Quem tem acesso ao seu perfil do Chrome consegue lê-la — use uma chave com escopo
 restrito.
