@@ -13,7 +13,7 @@ import { NOT_INVOKED_RE } from "./capture/router.js";
 import { beginRecord, markStopped, markFailed, createRecordingState } from "./lib/session.js";
 import { serve, callTab, BACKGROUND, HEARTBEAT_PORT } from "./lib/bus.js";
 import { isRecordableTab, meetingKey, keyOutlivesCall, pickMeetingTab, TAB_URL_PATTERNS } from "./lib/platform.js";
-import { getSettings, onSettingsChanged } from "./lib/settings.js";
+import { SETTINGS_REQUEST, getSettings, onSettingsChanged, settingsForExtensionPage } from "./lib/settings.js";
 import { appendCaptureEvent, deleteSession, getSession } from "./lib/db.js";
 import { createSilenceWatch } from "./lib/silence.js";
 import { savedPathOf } from "./lib/download.js";
@@ -918,6 +918,9 @@ serve(BACKGROUND, {
   },
 
   findMeetTab: () => findMeetTab(),
+
+  // O offscreen não tem chrome.storage: pede as configurações por aqui.
+  [SETTINGS_REQUEST]: (msg, sender) => settingsForExtensionPage(sender),
 });
 
 // === Heartbeat (port) ===

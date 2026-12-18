@@ -322,6 +322,14 @@ O que o usuário escolhe e o sistema obedece (`lib/settings.js`): o Motor, o mod
 a credencial e o idioma. Ficam em `chrome.storage.local`, nunca em `sync` — uma API
 key sincronizada subiria pra conta Google e desceria em toda máquina onde ele logar.
 
+O offscreen, onde a transcrição e o salvamento automático rodam, só tem
+`chrome.runtime`. Lá, `getSettings` pede as configurações ao service worker
+(mensagem `getSettings`), que só as entrega a páginas da extensão. Essa checagem é
+uma camada a mais: os content scripts leem o `chrome.storage.local` direto, então a
+API key continua ao alcance deles. Se o pedido falhar, ou se o service worker não
+conseguir ler o storage, a leitura falha: cair no padrão faria a transcrição
+ignorar, sem aviso, o Motor, o modelo e o salvamento automático escolhidos.
+
 O idioma é um campo só, com duas traduções: o transformers.js quer o nome por
 extenso (`portuguese`), a API quer ISO-639-1 (`pt`) e responde 400 se receber o nome.
 

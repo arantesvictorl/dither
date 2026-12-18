@@ -1,3 +1,5 @@
+import { BACKGROUND, call } from "./bus.js";
+
 // As Configurações: o que o usuário escolhe e o resto do sistema obedece.
 //
 // A escolha que importa é o **motor de transcrição**: quem transforma áudio em
@@ -13,7 +15,9 @@
 // `local` e a UI diz isso com todas as letras — a troca é do usuário, consciente.
 //
 // Nada aqui fala com a rede nem com o DOM: é regra. Quem chama a API é
-// `lib/stt-api.js`, quem roda o modelo local é `lib/whisper.js`.
+// `lib/stt-api.js`, quem roda o modelo local é `lib/whisper.js`. A única
+// mensagem que sai daqui é o pedido das configurações ao service worker, feito
+// no offscreen (ver `getSettings`).
 
 export const LOCAL = "local";
 export const API = "api";
@@ -600,13 +604,41 @@ export function isUsable(settings) {
 // chrome.storage.local, nunca `sync`: a API key sincronizada subiria pra conta
 // Google do usuário e desceria em toda máquina onde ele logar no Chrome.
 
+// O offscreen, onde a transcrição roda, só tem `chrome.runtime`: lá as
+// configurações vêm do service worker. Sem elas, falha; cair no padrão faria a
+// transcrição ignorar em silêncio tudo o que o usuário escolheu.
+export const SETTINGS_REQUEST = "getSettings";
+
 export async function getSettings() {
+  if (typeof chrome !== "undefined" && chrome.runtime?.id && !chrome.storage?.local) return settingsFromBackground();
   try {
-    const stored = await chrome.storage.local.get(KEY);
-    return normalize(stored?.[KEY]);
+    return await readStoredSettings();
   } catch {
     return normalize({});
   }
+}
+
+async function readStoredSettings() {
+  const stored = await chrome.storage.local.get(KEY);
+  return normalize(stored?.[KEY]);
+}
+
+async function settingsFromBackground() {
+  const answer = await call(BACKGROUND, SETTINGS_REQUEST);
+  if (!answer || answer.ok === false) {
+    throw new Error(`não deu para ler as configurações pelo service worker${answer?.error ? `: ${answer.error}` : ""}`);
+  }
+  return normalize(answer);
+}
+
+/**
+ * A resposta do service worker ao pedido do offscreen. Só para páginas da extensão,
+ * e sem cair no padrão: uma leitura que falhou chega ao offscreen como erro.
+ */
+export async function settingsForExtensionPage(sender) {
+  const fromExtensionPage = typeof sender?.url === "string" && sender.url.startsWith(chrome.runtime.getURL(""));
+  if (!fromExtensionPage) throw new Error("as configurações só vão para páginas da extensão");
+  return readStoredSettings();
 }
 
 export async function saveSettings(settings) {
