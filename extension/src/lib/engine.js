@@ -7,7 +7,7 @@
 import { getChunkBlobs, getFirstChunkTs, getSession, updateSession, getSpeakers, getTranscript } from "./db.js";
 import { transcribe, blobToMonoFloat32, ensureModel, onProgress } from "./whisper.js";
 import { transcribeViaApi, diarizeViaApi } from "./stt-api.js";
-import { attachSpeakers, buildIntervals, nameVoices, turnIntervals } from "./align.js";
+import { attachSpeakers, speakerTimeline } from "./align.js";
 import { diarizeInWorker } from "./diarize-client.js";
 import { markTranscribing, markTranscribed, markFailed, markRetranscribeFailed } from "./session.js";
 import {
@@ -115,10 +115,10 @@ export function createEngine({ emit, saveFile = null }) {
   // sempre fizeram. Falha na diarização NUNCA derruba a transcrição: o texto já
   // está pronto a essa altura, e perder a reunião por causa de rótulo seria absurdo.
   //
-  // Devolve `{ intervals, perWord }`: `perWord` diz que os intervalos vêm do áudio
+  // Devolve o `speakerTimeline`: `perWord` diz que os intervalos vêm do áudio
   // (tempo preciso), e aí a atribuição pode ser palavra a palavra.
   async function speakerIntervals(sid, audio, sampleRate, settings, raw, speakerEvents, startMs, durationSec) {
-    const fromCaptions = buildIntervals(speakerEvents, startMs);
+    const captionsOnly = () => speakerTimeline(speakerEvents, startMs);
     const method = settings.diarization.method;
     const inTranscription = Boolean(raw.voices?.length);
     if (builtInSpeakers(settings) && !inTranscription) {
@@ -126,28 +126,28 @@ export function createEngine({ emit, saveFile = null }) {
     }
     if (method === MEET_DIARIZATION && !inTranscription) {
       await updateSession(sid, { diarization: MEET_DIARIZATION });
-      return { intervals: fromCaptions, perWord: false };
+      return captionsOnly();
     }
     try {
       const { segments, info, source } = await findVoices(audio, sampleRate, settings, raw);
       // Resposta sem nenhuma voz (serviço que ignorou o pedido de diarização) não
       // é "ninguém falou": é falta de informação, e as legendas ainda sabem algo.
       if (!segments.length) throw new Error("a diarização não devolveu nenhuma voz");
-      const { names, lagSec } = nameVoices(segments, fromCaptions, { durationSec });
+      const timeline = speakerTimeline(speakerEvents, startMs, { voiceSegments: segments, durationSec });
       const voiceCount = new Set(segments.map((v) => v.voice)).size;
-      console.log(`[dither] ${voiceCount} vozes → nomes (legenda ${lagSec}s atrasada):`, Object.fromEntries(names));
+      console.log(`[dither] ${voiceCount} vozes → nomes (legenda ${timeline.lagSec}s atrasada):`, Object.fromEntries(timeline.names));
       await updateSession(sid, {
         diarization: source || method,
         ...info,
         voiceCount,
-        voiceNames: Object.fromEntries(names),
-        captionLagSec: lagSec,
+        voiceNames: Object.fromEntries(timeline.names),
+        captionLagSec: timeline.lagSec,
       });
-      return { intervals: turnIntervals(segments, fromCaptions, { names, lagSec }), perWord: true };
+      return timeline;
     } catch (err) {
       console.error("[dither] diarização falhou, usando as legendas:", err);
       await updateSession(sid, { diarization: MEET_DIARIZATION, diarizationError: String(err) });
-      return { intervals: fromCaptions, perWord: false };
+      return captionsOnly();
     }
   }
 
@@ -214,8 +214,9 @@ export function createEngine({ emit, saveFile = null }) {
         console.warn("[dither] ZERO speaker events. Provável causa: legendas desligadas ou seletor do Meet mudou. Sem elas, o modelo de diarização ainda separa as vozes, mas sem nome.");
       }
       await updateSession(sid, { speakerEventCount: speakerEvents.length, uniqueSpeakerCount: uniqueSpeakers.size });
-      const { intervals, perWord } = await speakerIntervals(sid, audio, sampleRate, settings, raw, speakerEvents, startMs, durationSec);
-      const aligned = attachSpeakers(raw, speakerEvents, startMs, { durationSec, intervals, perWord });
+      const timeline = await speakerIntervals(sid, audio, sampleRate, settings, raw, speakerEvents, startMs, durationSec);
+      const { intervals, perWord, fallbackIntervals } = timeline;
+      const aligned = attachSpeakers(raw, speakerEvents, startMs, { durationSec, intervals, perWord, fallbackIntervals });
 
       await markTranscribed(sid, aligned);
       emit("transcriptionDone", { id: sid });
