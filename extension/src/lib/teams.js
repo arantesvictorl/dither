@@ -449,9 +449,8 @@ const SEEN_TEXTS_PER_SPEAKER = 40;
  * a que ele está dizendo agora.
  *
  * O Meet mostra um bloco por pessoa. O Teams mostra uma lista: várias linhas
- * já terminadas da mesma pessoa ficam na tela, e a regra "o texto do falante
- * mudou, então ele está falando" enxergaria fala em toda releitura. Vale a
- * ÚLTIMA linha de cada um.
+ * já terminadas da mesma pessoa ficam na tela, e só a última diz o que ela
+ * está falando agora. Vale a ÚLTIMA linha de cada um.
  *
  * E a lista é virtualizada: rolar o painel tira do DOM as linhas novas e deixa
  * uma antiga por último, que passaria por fala nova. A diferença está no que

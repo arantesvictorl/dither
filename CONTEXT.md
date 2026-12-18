@@ -167,7 +167,10 @@ plano** (é por isso que transcritores como o Tactiq continuam quando você sai 
 aba). Ligamos as legendas ao gravar (`turnOnCaptions`, clica no botão por você) e
 escondemos o painel com `opacity:0` (o "Hidden Captions" do Tactiq: o DOM segue
 vivo e legível, mas a tela fica limpa). Lemos os blocos que aparecem; um falante
-"fala" enquanto o texto da legenda dele cresce. `parseCaptions` tenta dois layouts
+"fala" enquanto surge texto novo nos blocos dele. A mesma pessoa pode ter vários
+blocos na tela ("Pode passar" acima da fala anterior), e os que só continuam
+visíveis não contam: senão ela "falaria" por cima de quem fala depois dela.
+`parseCaptions` tenta dois layouts
 de seletor (Recall.ai e TranscripTonic) porque as classes ofuscadas mudam.
 
 No **Teams** a fonte é a mesma, as legendas ao vivo, lidas por `lib/teams.js`.
