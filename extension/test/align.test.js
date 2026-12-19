@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildIntervals, assignSpeakers, attachSpeakers, textOverlap, nameVoices, voiceIntervals, turnIntervals,
+  shiftIntervals, speakerTimeline, speakingSpan,
 } from "../src/lib/align.js";
+import { resolveSpeakers } from "../src/lib/transcript.js";
 
 const T0 = 1_000_000; // início da sessão, em ms
 const ev = (sec, speaker, type) => ({ ts_ms: T0 + sec * 1000, speaker, type });
@@ -305,4 +307,104 @@ test("attachSpeakers usa os intervalos do modelo quando eles vêm", () => {
   const events = [ev(0, "Bruno", "start"), ev(10, "Bruno", "stop")];
   const out = attachSpeakers(transcript, events, T0, { intervals: voiceIntervals(voices, names) });
   assert.deepEqual(out.segments.map((s) => s.speakers), [["Ana"], ["Pessoa 1"]]);
+});
+
+// === Legendas como reserva e horário espremido ===
+
+const chunk = (start, end, text) => ({ timestamp: [start, end], text });
+
+test("attachSpeakers usa a legenda no trecho em que o modelo não ouviu voz", () => {
+  const transcript = { chunks: [chunk(10, 20, "minha pergunta é sobre reflexão")] };
+  const intervals = [{ start: 0, end: 5, speaker: "Ana" }];
+  const fallbackIntervals = [{ start: 9, end: 21, speaker: "Bruno" }];
+  const { segments } = attachSpeakers(transcript, [], T0, { intervals, fallbackIntervals });
+  assert.deepEqual(segments[0].speakers, ["Bruno"]);
+});
+
+test("attachSpeakers ignora a legenda onde o modelo já achou alguém", () => {
+  const transcript = { chunks: [chunk(10, 20, "minha pergunta é sobre reflexão")] };
+  const intervals = [{ start: 9, end: 21, speaker: "Ana" }];
+  const fallbackIntervals = [{ start: 9, end: 21, speaker: "Bruno" }];
+  const { segments } = attachSpeakers(transcript, [], T0, { intervals, fallbackIntervals });
+  assert.deepEqual(segments[0].speakers, ["Ana"]);
+});
+
+test("speakingSpan mantém o horário de um trecho com ritmo de fala normal", () => {
+  assert.deepEqual(speakingSpan({ start: 10, end: 14, text: "um dois três quatro cinco seis" }), { start: 10, end: 14 });
+});
+
+test("speakingSpan estende o trecho espremido sobre o silêncio seguinte, até o próximo trecho", () => {
+  const text = Array.from({ length: 30 }, (_, i) => `p${i}`).join(" ");
+  assert.deepEqual(speakingSpan({ start: 10, end: 10, text }, { prevEnd: 2, nextStart: 50 }), { start: 10, end: 20 });
+  assert.deepEqual(speakingSpan({ start: 10, end: 10, text }, { prevEnd: 2, nextStart: 14 }), { start: 4, end: 14 });
+});
+
+test("attachSpeakers acha a voz de um trecho espremido que caiu num silêncio", () => {
+  const text = Array.from({ length: 20 }, (_, i) => `p${i}`).join(" ");
+  const transcript = { chunks: [chunk(5, 5, "oi"), chunk(10, 10, text), chunk(40, 42, "obrigado")] };
+  const intervals = [
+    { start: 4, end: 6, speaker: "Ana" },
+    { start: 11, end: 16, speaker: "Bruno" },
+    { start: 39, end: 43, speaker: "Ana" },
+  ];
+  const { segments } = attachSpeakers(transcript, [], T0, { intervals });
+  assert.deepEqual(segments.map((s) => s.speakers[0]), ["Ana", "Bruno", "Ana"]);
+});
+
+test("attachSpeakers mantém o nome de um trecho espremido cujo instante já cai numa voz", () => {
+  const text = Array.from({ length: 20 }, (_, i) => `p${i}`).join(" ");
+  const transcript = { chunks: [chunk(10, 10, text), chunk(30, 32, "obrigado")] };
+  const intervals = [
+    { start: 9, end: 10.5, speaker: "Ana" },
+    { start: 10.5, end: 25, speaker: "Bruno" },
+  ];
+  const { segments } = attachSpeakers(transcript, [], T0, { intervals });
+  assert.deepEqual(segments[0].speakers, ["Ana"]);
+});
+
+test("speakerTimeline sem vozes devolve só as legendas, sem reserva", () => {
+  const events = [ev(1, "Ana", "start"), ev(4, "Ana", "stop")];
+  const timeline = speakerTimeline(events, T0);
+  assert.deepEqual(timeline.intervals, [{ start: 1, end: 4, speaker: "Ana" }]);
+  assert.equal(timeline.perWord, false);
+  assert.equal(timeline.fallbackIntervals, null);
+});
+
+test("speakerTimeline com vozes devolve as legendas de reserva no relógio do áudio", () => {
+  const events = [ev(2, "Ana", "start"), ev(12, "Ana", "stop")];
+  const voiceSegments = [{ start: 1, end: 11, voice: 0 }];
+  const timeline = speakerTimeline(events, T0, { voiceSegments, durationSec: 20 });
+  assert.equal(timeline.perWord, true);
+  assert.equal(timeline.names.get(0), "Ana");
+  assert.deepEqual(timeline.fallbackIntervals, shiftIntervals(buildIntervals(events, T0), timeline.lagSec));
+});
+
+// O trecho sem voz no meio de um turno já herdava o nome do vizinho ao exibir
+// (`resolveSpeakers`); a legenda de quem disse "uhum" não pode tomar o lugar dele.
+test("attachSpeakers não usa a legenda num trecho que herdaria o nome do turno", () => {
+  const transcript = {
+    chunks: [chunk(0, 5, "começo da apresentação"), chunk(5.4, 6.4, "e aqui"), chunk(6.6, 12, "continua a explicação")],
+  };
+  const intervals = [
+    { start: 0, end: 5.2, speaker: "Ana" },
+    { start: 6.6, end: 12, speaker: "Ana" },
+  ];
+  const fallbackIntervals = [
+    { start: 0, end: 12, speaker: "Ana" },
+    { start: 5, end: 7, speaker: "Bruno" },
+  ];
+  const { segments } = attachSpeakers(transcript, [], T0, { intervals, fallbackIntervals });
+  assert.deepEqual(segments[1].speakers, []);
+  assert.deepEqual(resolveSpeakers(segments).map((s) => s[0]), ["Ana", "Ana", "Ana"]);
+});
+
+test("speakingSpan só reconstrói acima de 6 palavras por segundo", () => {
+  const text = (count) => Array.from({ length: count }, (_, i) => `p${i}`).join(" ");
+  assert.deepEqual(speakingSpan({ start: 10, end: 12, text: text(12) }), { start: 10, end: 12 });
+  assert.deepEqual(speakingSpan({ start: 10, end: 12, text: text(13) }, { nextStart: 50 }), { start: 10, end: 10 + 13 / 3 });
+});
+
+test("speakingSpan não invade vizinhos sobrepostos ao trecho", () => {
+  const text = Array.from({ length: 30 }, (_, i) => `p${i}`).join(" ");
+  assert.deepEqual(speakingSpan({ start: 10, end: 10, text }, { prevEnd: 12, nextStart: 9 }), { start: 10, end: 10 });
 });

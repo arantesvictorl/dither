@@ -7,14 +7,14 @@
 import { getChunkBlobs, getFirstChunkTs, getSession, updateSession, getSpeakers, getTranscript } from "./db.js";
 import { transcribe, blobToMonoFloat32, ensureModel, onProgress } from "./whisper.js";
 import { transcribeViaApi, diarizeViaApi } from "./stt-api.js";
-import { attachSpeakers, buildIntervals, nameVoices, turnIntervals } from "./align.js";
+import { alignRecord, buildAlignmentRecord } from "./alignment-record.js";
 import { diarizeInWorker } from "./diarize-client.js";
 import { markTranscribing, markTranscribed, markFailed, markRetranscribeFailed } from "./session.js";
 import {
   API, LOCAL, MEET_DIARIZATION, getSettings, resolveApi, resolveDiarizeApi, diarizesInTranscription, builtInSpeakers,
 } from "./settings.js";
 import { encodeOggOpus, oggOpusAvailable } from "./opus-ogg.js";
-import { autoSaveAudio, autoSaveTranscript } from "./autosave.js";
+import { autoSaveAlignment, autoSaveAudio, autoSaveTranscript } from "./autosave.js";
 
 export const CHUNK_MS = 5000;
 
@@ -110,15 +110,16 @@ export function createEngine({ emit, saveFile = null }) {
     return { segments: r.segments, info: { diarizationModel: r.model, diarizationProvider: r.provider } };
   }
 
-  // Quem falou quando. Com o modelo ou a API, as vozes vêm do áudio e as legendas
-  // só emprestam os nomes; sem eles (ou se falharem), as legendas fazem tudo, como
-  // sempre fizeram. Falha na diarização NUNCA derruba a transcrição: o texto já
-  // está pronto a essa altura, e perder a reunião por causa de rótulo seria absurdo.
+  // As vozes de quem falou. Com o modelo ou a API, elas vêm do áudio e as legendas
+  // só emprestam os nomes (`alignRecord`); sem eles (ou se falharem), as legendas
+  // fazem tudo, como sempre fizeram. Falha na diarização NUNCA derruba a
+  // transcrição: o texto já está pronto a essa altura, e perder a reunião por
+  // causa de rótulo seria absurdo.
   //
-  // Devolve `{ intervals, perWord }`: `perWord` diz que os intervalos vêm do áudio
-  // (tempo preciso), e aí a atribuição pode ser palavra a palavra.
-  async function speakerIntervals(sid, audio, sampleRate, settings, raw, speakerEvents, startMs, durationSec) {
-    const fromCaptions = buildIntervals(speakerEvents, startMs);
+  // Devolve `{ voiceSegments, diarization, model }`, com `voiceSegments` null
+  // quando valem só as legendas.
+  async function speakerVoices(sid, audio, sampleRate, settings, raw) {
+    const captionsOnly = { voiceSegments: null, diarization: MEET_DIARIZATION, model: null };
     const method = settings.diarization.method;
     const inTranscription = Boolean(raw.voices?.length);
     if (builtInSpeakers(settings) && !inTranscription) {
@@ -126,28 +127,38 @@ export function createEngine({ emit, saveFile = null }) {
     }
     if (method === MEET_DIARIZATION && !inTranscription) {
       await updateSession(sid, { diarization: MEET_DIARIZATION });
-      return { intervals: fromCaptions, perWord: false };
+      return captionsOnly;
     }
     try {
       const { segments, info, source } = await findVoices(audio, sampleRate, settings, raw);
       // Resposta sem nenhuma voz (serviço que ignorou o pedido de diarização) não
       // é "ninguém falou": é falta de informação, e as legendas ainda sabem algo.
       if (!segments.length) throw new Error("a diarização não devolveu nenhuma voz");
-      const { names, lagSec } = nameVoices(segments, fromCaptions, { durationSec });
-      const voiceCount = new Set(segments.map((v) => v.voice)).size;
-      console.log(`[dither] ${voiceCount} vozes → nomes (legenda ${lagSec}s atrasada):`, Object.fromEntries(names));
-      await updateSession(sid, {
-        diarization: source || method,
-        ...info,
-        voiceCount,
-        voiceNames: Object.fromEntries(names),
-        captionLagSec: lagSec,
-      });
-      return { intervals: turnIntervals(segments, fromCaptions, { names, lagSec }), perWord: true };
+      await updateSession(sid, { diarization: source || method, ...info });
+      return { voiceSegments: segments, diarization: source || method, model: info?.diarizationModel ?? null };
     } catch (err) {
       console.error("[dither] diarização falhou, usando as legendas:", err);
       await updateSession(sid, { diarization: MEET_DIARIZATION, diarizationError: String(err) });
-      return { intervals: fromCaptions, perWord: false };
+      return captionsOnly;
+    }
+  }
+
+  // Os nomes que as legendas deram às vozes, para a Sessão.
+  async function recordVoiceNames(sid, voiceSegments, timeline) {
+    if (!timeline.names) return;
+    const voiceCount = new Set(voiceSegments.map((v) => v.voice)).size;
+    const voiceNames = Object.fromEntries(timeline.names);
+    console.log(`[dither] ${voiceCount} vozes → nomes (legenda ${timeline.lagSec}s atrasada):`, voiceNames);
+    await updateSession(sid, { voiceCount, voiceNames, captionLagSec: timeline.lagSec });
+  }
+
+  // O .alignment.json é cópia de diagnóstico: falha aqui só vai pro console.
+  async function saveAlignment(sid, session, record) {
+    try {
+      const saved = await autoSaveAlignment(session, record, saveFile);
+      if (typeof saved === "string") await updateSession(sid, { alignmentFile: saved });
+    } catch (err) {
+      console.error("[dither] auto-save: falhou ao salvar os dados de quem falou:", err);
     }
   }
 
@@ -214,8 +225,10 @@ export function createEngine({ emit, saveFile = null }) {
         console.warn("[dither] ZERO speaker events. Provável causa: legendas desligadas ou seletor do Meet mudou. Sem elas, o modelo de diarização ainda separa as vozes, mas sem nome.");
       }
       await updateSession(sid, { speakerEventCount: speakerEvents.length, uniqueSpeakerCount: uniqueSpeakers.size });
-      const { intervals, perWord } = await speakerIntervals(sid, audio, sampleRate, settings, raw, speakerEvents, startMs, durationSec);
-      const aligned = attachSpeakers(raw, speakerEvents, startMs, { durationSec, intervals, perWord });
+      const voices = await speakerVoices(sid, audio, sampleRate, settings, raw);
+      const record = buildAlignmentRecord({ session, raw, speakerEvents, audioStartMs: startMs, durationSec, ...voices });
+      const { transcript: aligned, timeline } = alignRecord(record);
+      await recordVoiceNames(sid, voices.voiceSegments, timeline);
 
       await markTranscribed(sid, aligned);
       emit("transcriptionDone", { id: sid });
@@ -228,6 +241,7 @@ export function createEngine({ emit, saveFile = null }) {
         if (typeof saved === "string") patch.transcriptFile = saved;
         await updateSession(sid, patch).catch(() => {});
       }
+      await saveAlignment(sid, session, record);
     } catch (err) {
       console.error("[dither] transcription failed:", err);
       if (hadTranscript) await markRetranscribeFailed(sid, err);

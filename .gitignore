@@ -10,3 +10,6 @@ extension/*.xpi
 
 # Pacotes com o nome antigo, de antes da troca para Dither.
 extension/meet-whisper-v*.zip
+
+# Dados de quem falou de reuniões reais: têm o texto e os nomes da reunião.
+*.alignment.json

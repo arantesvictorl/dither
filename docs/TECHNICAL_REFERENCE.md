@@ -45,7 +45,9 @@ se você preferir, apontando pra uma API de transcrição da sua escolha.
   97,9% das palavras saíram com o nome certo, contra 87% antes (ver
   [CONTEXT.md](../CONTEXT.md))
 - Sessões persistidas em IndexedDB, com página de leitura + player de áudio
-- Exporta transcrição em `.txt` e áudio em `.webm`
+- Exporta transcrição em `.txt` e áudio em `.webm`; opcionalmente, os dados de
+  quem falou em `.alignment.json`, que `npm run -s replay` reprocessa fora do
+  navegador
 - "Transcrever de novo" refaz a transcrição de uma reunião já pronta (depois de
   trocar de modelo ou de API) e substitui o `.txt`; se a refeita falhar, a
   transcrição anterior continua valendo

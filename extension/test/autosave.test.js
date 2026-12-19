@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { autoSaveAudio, autoSaveTranscript } from "../src/lib/autosave.js";
+import { autoSaveAlignment, autoSaveAudio, autoSaveTranscript } from "../src/lib/autosave.js";
 import { filenameFor } from "../src/lib/transcript.js";
 
 // O bug que motivou este arquivo: o .webm amarrado ao fim da transcrição nunca
@@ -161,4 +161,25 @@ test("falha ao escrever o .txt devolve false (e não estoura)", async () => {
     throw new Error("disco cheio");
   };
   assert.equal(await autoSaveTranscript(SESSION, TRANSCRIPT, failing, h.deps), false);
+});
+
+const RECORD = { format: "dither-alignment", version: 1 };
+
+test("o registro do alinhamento só sai quando pedido", async () => {
+  const off = harness(ON);
+  assert.equal(await autoSaveAlignment(SESSION, RECORD, off.saveFile, off.deps), false);
+  assert.deepEqual(off.saved, []);
+
+  const on = harness({ ...ON, alignment: true });
+  await autoSaveAlignment(SESSION, RECORD, on.saveFile, on.deps);
+  assert.equal(on.saved.length, 1);
+  assert.equal(on.saved[0].path, `Dither/${filenameFor(SESSION, "alignment.json")}`);
+  assert.deepEqual(JSON.parse(await on.saved[0].blob.text()), RECORD);
+});
+
+test("transcrever de novo sobrescreve o registro do alinhamento salvo antes", async () => {
+  const h = harness({ ...ON, alignment: true });
+  await autoSaveAlignment({ ...SESSION, alignmentFile: "Dither/antigo.alignment.json" }, RECORD, h.saveFile, h.deps);
+  assert.equal(h.saved[0].path, "Dither/antigo.alignment.json");
+  assert.equal(h.saved[0].replace, true);
 });

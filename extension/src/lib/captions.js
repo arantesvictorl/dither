@@ -20,8 +20,34 @@
 // congela. ~2,5 s cobre uma pausa natural sem cortar a fala no meio.
 const DEFAULT_SILENCE_MS = 2500;
 
+// Os textos visíveis de cada falante, contados: a mesma pessoa pode ter vários
+// blocos na tela ("Pode passar" acima, a fala nova abaixo).
+function visibleTextsBySpeaker(blocks) {
+  const bySpeaker = new Map(); // speaker -> Map(texto -> quantos blocos)
+  for (const block of blocks) {
+    const speaker = (block?.speaker || "").trim();
+    const text = (block?.text || "").trim();
+    if (!speaker || !text) continue;
+    const counts = bySpeaker.get(speaker) ?? new Map();
+    counts.set(text, (counts.get(text) ?? 0) + 1);
+    bySpeaker.set(speaker, counts);
+  }
+  return bySpeaker;
+}
+
+// Fala nova = um texto que não estava na tela antes (ou mais um bloco igual).
+// Comparar só com o último bloco visto tratava dois blocos antigos da mesma
+// pessoa como texto mudando a cada atualização, e ela "falava" por cima de quem
+// falou depois.
+function hasNewText(current, previous) {
+  for (const [text, count] of current) {
+    if (count > (previous?.get(text) ?? 0)) return true;
+  }
+  return false;
+}
+
 export function createCaptionTracker({ silenceMs = DEFAULT_SILENCE_MS } = {}) {
-  const lastText = new Map(); // speaker -> último texto visto
+  const visible = new Map(); // speaker -> Map(texto -> quantos blocos), da última leitura em que apareceu
   const lastGrow = new Map(); // speaker -> ts da última vez que o texto mudou
   const speaking = new Set(); // speakers atualmente "falando"
 
@@ -41,18 +67,18 @@ export function createCaptionTracker({ silenceMs = DEFAULT_SILENCE_MS } = {}) {
   return {
     // `blocks`: [{ speaker, text }] das legendas visíveis agora. `ts`: relógio de parede.
     update(blocks, ts, emit) {
-      for (const block of blocks) {
-        const speaker = (block?.speaker || "").trim();
-        const text = (block?.text || "").trim();
-        if (!speaker || !text) continue;
-        if (text === lastText.get(speaker)) continue; // não cresceu: ignora
-        lastText.set(speaker, text);
+      const current = visibleTextsBySpeaker(blocks);
+      for (const [speaker, counts] of current) {
+        if (!hasNewText(counts, visible.get(speaker))) continue;
         lastGrow.set(speaker, ts);
         if (!speaking.has(speaker)) {
           speaking.add(speaker);
           emit({ ts_ms: ts, speaker, type: "start" });
         }
       }
+      // Só quem aparece nesta leitura é atualizado: blocos que somem e voltam
+      // (região recriada, lista virtualizada) não contam como fala nova.
+      for (const [speaker, counts] of current) visible.set(speaker, counts);
       expire(ts, emit);
     },
 

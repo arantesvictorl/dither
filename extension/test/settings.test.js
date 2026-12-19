@@ -182,6 +182,11 @@ test("autoSave é desligado por padrão, com a pasta padrão", () => {
   assert.equal(a.folder, "Dither");
   assert.equal(a.audio, true);
   assert.equal(a.transcript, true);
+  assert.equal(a.alignment, false);
+});
+
+test("autoSave guarda o pedido do registro do alinhamento", () => {
+  assert.equal(normalize({ autoSave: { alignment: true } }).autoSave.alignment, true);
 });
 
 // Ligado sem nenhum arquivo marcado seria um botão que não faz nada: o texto
