@@ -1,10 +1,25 @@
 import * as esbuild from "esbuild";
-import { mkdir, rm, readdir, copyFile, readFile } from "node:fs/promises";
+import { mkdir, rm, readdir, copyFile, readFile, writeFile, cp } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { firefoxManifest } from "./src/lib/firefox-manifest.js";
 
 const watch = process.argv.includes("--watch");
 const minify = process.argv.includes("--minify");
+
+// Alvos: `npm run build` continua sendo SÓ o Chrome, com o mesmo layout de
+// sempre (dist/ dentro da raiz carregável). O Firefox é opt-in (--firefox) e
+// sai como árvore completa em dist-firefox/ — manifest próprio, sem offscreen,
+// com a captura via página. --all constrói os dois.
+const targets = process.argv.includes("--all")
+  ? ["chrome", "firefox"]
+  : process.argv.includes("--firefox")
+    ? ["firefox"]
+    : ["chrome"];
+
+// DITHER_FIREFOX_OUT: outra pasta de saída pro build do Firefox — pra testar um
+// build sem tocar na pasta que um Firefox pode estar usando como add-on temporário.
+const FIREFOX_ROOT = process.env.DITHER_FIREFOX_OUT || "dist-firefox";
 
 async function copyOrtRuntime(dst) {
   const src = "node_modules/onnxruntime-web/dist";
@@ -21,6 +36,20 @@ async function copyOrtRuntime(dst) {
   const files = (await readdir(src)).filter((f) => f.startsWith("ort-wasm-"));
   for (const f of files) await copyFile(join(src, f), join(dst, f));
   console.log(`[build] copied ORT runtime (${files.length} arquivos) → ${dst}`);
+}
+
+// "dither-capture" é o único import que diverge por navegador: o background
+// pede o backend de captura e o build decide qual entregar. Assim o bundle do
+// Chrome nunca carrega o código do Firefox (e vice-versa).
+function capturePlugin(impl) {
+  return {
+    name: "dither-capture",
+    setup(build) {
+      build.onResolve({ filter: /^dither-capture$/ }, () => ({
+        path: join(process.cwd(), "src", "capture", `${impl}.js`),
+      }));
+    },
+  };
 }
 
 const common = {
@@ -41,7 +70,7 @@ const sharedEntries = {
   "diarize-worker": "src/diarize-worker.js",
 };
 
-// O que é injetado na página do Meet. Sai como IIFE, não como módulo: content
+// O que é injetado na página da reunião. Sai como IIFE, não como módulo: content
 // script roda como script clássico, e os de um mesmo mundo dividem UM escopo
 // global. Sem o invólucro, as funções de topo de content.js e capture-bridge.js
 // caem no mesmo lugar e a que carrega depois sobrescreve a outra (no build
@@ -50,8 +79,8 @@ const sharedEntries = {
 const contentEntries = {
   content: "src/content.js",
   "mic-probe": "src/mic-probe.js",
-  // A captura na página do Meet (probe no MAIN world + ponte isolada): grava
-  // sem o gesto que o tabCapture exige (ver src/capture/router.js).
+  // A captura na página da reunião (probe no MAIN world + ponte isolada): única
+  // captura no Firefox e modo sem gesto no Chrome (ver src/capture/router.js).
   "capture-bridge": "src/capture-bridge.js",
   "capture-probe": "src/capture-probe.js",
   // A largura da janela que o Meet enxerga, para o painel ao lado.
@@ -72,37 +101,96 @@ async function assertContentScriptsWrapped(outdir) {
   }
 }
 
-// O Dither é só para o Chrome: dist/ fica dentro da raiz carregável.
-const OUTDIR = "dist";
-const TARGET = "chrome120";
-// mic-permission é a aba que ancora o prompt de mic que o popup não consegue mostrar.
-const entryPoints = { ...sharedEntries, offscreen: "src/offscreen.js", "mic-permission": "src/mic-permission.js" };
+const targetConfig = {
+  chrome: {
+    outdir: "dist",
+    target: "chrome120",
+    plugins: [capturePlugin("chrome")],
+    // DITHER_BROWSER: pro código compartilhado de UI desviar por navegador em
+    // build time — o ramo morto sai do bundle, então o Chrome nunca carrega
+    // código de Firefox (e vice-versa).
+    define: { DITHER_BROWSER: '"chrome"' },
+    // mic-permission só existe no Chrome: é a aba que ancora o prompt de mic
+    // que o popup não consegue mostrar. No Firefox o mic vem da página da reunião.
+    entryPoints: { ...sharedEntries, offscreen: "src/offscreen.js", "mic-permission": "src/mic-permission.js" },
+  },
+  firefox: {
+    outdir: join(FIREFOX_ROOT, "dist"),
+    target: "firefox128", // world MAIN em content_scripts exige 128+
+    plugins: [capturePlugin("firefox")],
+    define: { DITHER_BROWSER: '"firefox"' },
+    entryPoints: { ...sharedEntries },
+  },
+};
 
-async function finish() {
-  await assertContentScriptsWrapped(OUTDIR);
-  await copyOrtRuntime(join(OUTDIR, "ort"));
+const BACKGROUND_HTML = `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Dither Background</title>
+  </head>
+  <body>
+    <script type="module" src="dist/background.js"></script>
+  </body>
+</html>
+`;
+
+// Monta a árvore carregável do Firefox: tudo que o package.mjs empacota pro
+// Chrome, menos o offscreen e mic-permission, mais o background.html e o manifest derivado.
+async function assembleFirefoxTree() {
+  const staticFiles = ["popup.html", "viewer.html", "options.html", "theme.css", "skin.css", "dither.css"];
+  for (const f of staticFiles) await copyFile(f, join(FIREFOX_ROOT, f));
+  for (const dir of ["icons", "fonts"]) {
+    await rm(join(FIREFOX_ROOT, dir), { recursive: true, force: true });
+    await cp(dir, join(FIREFOX_ROOT, dir), { recursive: true });
+  }
+  await writeFile(join(FIREFOX_ROOT, "background.html"), BACKGROUND_HTML);
+  const manifest = JSON.parse(await readFile("manifest.json", "utf8"));
+  await writeFile(join(FIREFOX_ROOT, "manifest.json"), JSON.stringify(firefoxManifest(manifest), null, 2) + "\n");
+  console.log(`[build] assembled ${FIREFOX_ROOT}/ (manifest + html + assets)`);
 }
 
-const perTarget = { target: TARGET, outdir: OUTDIR };
-const ctxs = [
-  await esbuild.context({ ...common, ...perTarget, entryPoints }),
-  await esbuild.context({ ...common, ...perTarget, format: "iife", entryPoints: contentEntries }),
-];
+async function finishTarget(name) {
+  await assertContentScriptsWrapped(targetConfig[name].outdir);
+  if (name === "firefox") {
+    await copyOrtRuntime(join(FIREFOX_ROOT, "dist", "ort"));
+    await assembleFirefoxTree();
+  } else {
+    await copyOrtRuntime("dist/ort");
+  }
+}
+
+const contexts = [];
+for (const name of targets) {
+  const cfg = targetConfig[name];
+  const perTarget = { target: cfg.target, outdir: cfg.outdir, plugins: cfg.plugins, define: cfg.define };
+  contexts.push({
+    name,
+    ctxs: [
+      await esbuild.context({ ...common, ...perTarget, entryPoints: cfg.entryPoints }),
+      await esbuild.context({ ...common, ...perTarget, format: "iife", entryPoints: contentEntries }),
+    ],
+  });
+}
 
 if (watch) {
-  for (const ctx of ctxs) {
-    // O watch não espera o primeiro build; o rebuild garante os arquivos em
-    // disco antes da conferência do finish.
-    await ctx.rebuild();
-    await ctx.watch();
+  for (const { name, ctxs } of contexts) {
+    for (const ctx of ctxs) {
+      // O watch não espera o primeiro build; o rebuild garante os arquivos em
+      // disco antes da conferência do finishTarget.
+      await ctx.rebuild();
+      await ctx.watch();
+    }
+    await finishTarget(name);
   }
-  await finish();
-  console.log("watching for changes...");
+  console.log(`watching for changes (${targets.join(", ")})...`);
 } else {
-  for (const ctx of ctxs) {
-    await ctx.rebuild();
-    await ctx.dispose();
+  for (const { name, ctxs } of contexts) {
+    for (const ctx of ctxs) {
+      await ctx.rebuild();
+      await ctx.dispose();
+    }
+    await finishTarget(name);
   }
-  await finish();
-  console.log("build done.");
+  console.log(`build done (${targets.join(", ")}).`);
 }

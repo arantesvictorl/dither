@@ -14,6 +14,7 @@
 // impedido de salvar uma configuração que ia funcionar seria um jeito bobo de
 // travar o usuário.
 
+import { requestHostPermissions } from "./lib/host-permission.js";
 import {
   LOCAL, API, LOCAL_MODELS, PRECISIONS, PROVIDERS, DEFAULTS,
   LOCAL_DIARIZE_MODELS, DIARIZE_PRECISIONS, DIARIZE_PROVIDERS, DIARIZE_FORMATS,
@@ -22,6 +23,7 @@ import {
   builtInSpeakers,
 } from "./lib/settings.js";
 import { probe } from "./lib/stt-api.js";
+import { probeWebhook } from "./lib/webhook.js";
 import { TRANSCRIPTION, DIARIZATION, checkRepo, searchModels, describeCheck } from "./lib/hub.js";
 import { initThemeToggle } from "./lib/theme.js";
 import { mountDitherBackground } from "./lib/dither-bg.js";
@@ -102,6 +104,13 @@ function toForm(s) {
   $("autosave-audio").checked = s.autoSave.audio;
   $("autosave-alignment").checked = s.autoSave.alignment;
 
+  $("webhook-enabled").checked = s.webhook.enabled;
+  $("webhook-url").value = s.webhook.url;
+  $("webhook-token").value = s.webhook.token;
+  $("webhook-transcript").checked = s.webhook.transcript;
+  $("webhook-audio").checked = s.webhook.audio;
+  $("webhook-alignment").checked = s.webhook.alignment;
+
   render();
 }
 
@@ -146,6 +155,14 @@ function fromForm() {
       transcript: $("autosave-transcript").checked,
       audio: $("autosave-audio").checked,
       alignment: $("autosave-alignment").checked,
+    },
+    webhook: {
+      enabled: $("webhook-enabled").checked,
+      url: $("webhook-url").value,
+      token: $("webhook-token").value,
+      transcript: $("webhook-transcript").checked,
+      audio: $("webhook-audio").checked,
+      alignment: $("webhook-alignment").checked,
     },
   });
 }
@@ -194,6 +211,7 @@ function render() {
   if (!preset.baseUrl) $("api-advanced").open = true;
 
   $("autosave-details").hidden = !$("autosave-enabled").checked;
+  $("webhook-details").hidden = !$("webhook-enabled").checked;
 }
 
 function renderDiarization() {
@@ -303,29 +321,6 @@ function wireHubField(kind) {
   });
 }
 
-// === Permissão de host ===
-
-function originOf(url) {
-  try {
-    return `${new URL(url).origin}/*`;
-  } catch {
-    return null;
-  }
-}
-
-// Tenta obter a permissão pro endereço. Devolve se conseguiu — e segue a vida de
-// qualquer jeito.
-async function requestHostPermission(baseUrl) {
-  const origins = [originOf(baseUrl)].filter(Boolean);
-  if (!origins.length) return false;
-  try {
-    if (await chrome.permissions.contains({ origins })) return true;
-    return await chrome.permissions.request({ origins });
-  } catch {
-    return false;
-  }
-}
-
 // === Status ===
 
 let statusTimer = null;
@@ -347,6 +342,13 @@ async function onSave() {
     return;
   }
 
+  // Pedido antes de qualquer await: o Firefox só aceita dentro do clique.
+  const urls = [];
+  if (next.engine === API) urls.push(resolveApi(next).baseUrl);
+  if (next.diarization.method === API) urls.push(resolveDiarizeApi(next).baseUrl);
+  if (next.webhook.enabled && next.webhook.url) urls.push(next.webhook.url);
+  const permission = requestHostPermissions(urls);
+
   // Repo próprio é conferido no Hub antes de salvar. Só bloqueia o que é
   // CERTEZA de quebrar (não existe, falta arquivo, exige login); sem rede, salva.
   for (const [kind, used] of [
@@ -361,11 +363,7 @@ async function onSave() {
     }
   }
 
-  const urls = [];
-  if (next.engine === API) urls.push(resolveApi(next).baseUrl);
-  if (next.diarization.method === API) urls.push(resolveDiarizeApi(next).baseUrl);
-  let granted = true;
-  for (const url of urls) granted = (await requestHostPermission(url)) && granted;
+  const granted = await permission;
 
   current = await saveSettings(next);
   // A pasta salva é a saneada ("C:\Reuniões" virou "Reuniões"): devolver ao
@@ -402,12 +400,30 @@ async function onTest(target = "transcription") {
     return;
   }
   const api = target === "diarization" ? resolveDiarizeApi(next) : resolveApi(next);
-  await requestHostPermission(api.baseUrl);
+  await requestHostPermissions([api.baseUrl]);
 
   const btn = $(target === "diarization" ? "diarize-test-btn" : "test-btn");
   btn.disabled = true;
   setStatus("Testando…", "busy");
   const res = await probe(next, { target });
+  btn.disabled = false;
+
+  if (res.ok) setStatus(`Funcionou. Resposta em ${res.ms} ms.`, "ok");
+  else setStatus(res.error, "err");
+}
+
+async function onTestWebhook() {
+  const next = fromForm();
+  if (!next.webhook.url) {
+    setStatus("Enviar para servidor: falta a URL do endpoint.", "err");
+    return;
+  }
+  await requestHostPermissions([next.webhook.url]);
+
+  const btn = $("webhook-test-btn");
+  btn.disabled = true;
+  setStatus("Testando…", "busy");
+  const res = await probeWebhook(next);
   btn.disabled = false;
 
   if (res.ok) setStatus(`Funcionou. Resposta em ${res.ms} ms.`, "ok");
@@ -424,6 +440,7 @@ for (const id of [
   "engine-local", "engine-api", "model-select", "precision", "provider",
   "diarize-local", "diarize-api", "diarize-meet", "diarize-model-select", "diarize-precision", "diarize-provider",
   "autosave-enabled", "autosave-transcript", "autosave-audio", "autosave-alignment",
+  "webhook-enabled", "webhook-transcript", "webhook-audio", "webhook-alignment",
 ]) {
   $(id).addEventListener("change", render);
 }
@@ -439,7 +456,11 @@ wireHubField(TRANSCRIPTION);
 wireHubField(DIARIZATION);
 $("autosave-folder").addEventListener("input", render);
 
-for (const [toggle, field] of [["key-toggle", "api-key"], ["diarize-key-toggle", "diarize-api-key"]]) {
+for (const [toggle, field] of [
+  ["key-toggle", "api-key"],
+  ["diarize-key-toggle", "diarize-api-key"],
+  ["webhook-token-toggle", "webhook-token"],
+]) {
   $(toggle).addEventListener("click", () => {
     const input = $(field);
     const hidden = input.type === "password";
@@ -451,6 +472,7 @@ for (const [toggle, field] of [["key-toggle", "api-key"], ["diarize-key-toggle",
 $("save-btn").addEventListener("click", onSave);
 $("test-btn").addEventListener("click", () => onTest("transcription"));
 $("diarize-test-btn").addEventListener("click", () => onTest("diarization"));
+$("webhook-test-btn").addEventListener("click", onTestWebhook);
 
 getSettings().then((s) => {
   current = s;

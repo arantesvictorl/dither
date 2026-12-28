@@ -14,9 +14,10 @@ O suporte ao Teams foi escrito a partir da estrutura da página descrita no
 código de outros projetos públicos que leem o Teams, e não foi conferido numa
 reunião real. O que se espera:
 
-- Gravar pelo clique no ícone ou pelo atalho é o caminho mais
+- Gravar pelo clique no ícone ou pelo atalho, no Chrome, é o caminho mais
   seguro: o `tabCapture` grava o som da aba, seja qual for o site.
-- O início automático sai de dentro da página, e depende de o Teams entregar o áudio do jeito que essas fontes
+- O início automático no Chrome e toda gravação no Firefox saem de dentro da
+  página, e dependem de o Teams entregar o áudio do jeito que essas fontes
   descrevem.
 - Os nomes vêm das legendas ao vivo do Teams. A extensão tenta ligá-las ao
   gravar e desligá-las ao parar. Se não conseguir (menu diferente, legendas
@@ -139,6 +140,12 @@ subpasta de Downloads: o áudio (`.webm`) quando a gravação para e a transcri�
 falas. Ele vem desligado, repete o texto da reunião e serve para investigar nome
 trocado: `npm run -s replay` refaz a atribuição a partir dele (ver
 [CONTEXT.md](../CONTEXT.md)).
+
+Com **Enviar para um servidor ao terminar** ligado, a extensão envia os arquivos
+escolhidos e os metadados da reunião via `POST` (`multipart/form-data`, com
+`Authorization: Bearer` opcional) para um endpoint seu — útil para salvar fora
+de `Downloads`, em outra máquina da rede ou rotear por projeto. Um servidor de
+referência sem dependências está em [webhook-server/README.md](../webhook-server/README.md).
 
 A API key fica em `chrome.storage.local`, fora da sincronização da conta Google.
 Quem tem acesso ao seu perfil do Chrome consegue lê-la — use uma chave com escopo

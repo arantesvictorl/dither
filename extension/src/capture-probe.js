@@ -179,11 +179,13 @@ import { platformFor } from "./lib/platform.js";
   // o áudio só corre quando algum elemento de mídia também puxa o track. O Meet
   // toca os dele em elementos <audio>, o que já resolveria, mas a gravação não
   // pode depender de como o Meet monta a página. Um <audio> mudo, fora do DOM,
-  // garante o consumo sem tocar nada.
+  // garante o consumo sem tocar nada. O Firefox não tem esse comportamento e
+  // segue exatamente como era.
+  const NEEDS_MEDIA_SINK = typeof DITHER_BROWSER !== "undefined" && DITHER_BROWSER !== "firefox";
   const remoteSinks = new Map(); // track.id → HTMLAudioElement
 
   function holdRemoteTrack(track) {
-    if (remoteSinks.has(track.id)) return;
+    if (!NEEDS_MEDIA_SINK || remoteSinks.has(track.id)) return;
     try {
       const el = new Audio();
       el.muted = true;

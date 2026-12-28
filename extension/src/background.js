@@ -5,10 +5,12 @@
 // (Meet, Teams) em lib/platform.js.
 // O que sobra é efeito — captura, notificação, ícone.
 //
-// A captura é a de capture/chrome.js: tabCapture + offscreen, com a captura na
-// página de reserva pra quando falta o gesto.
+// "dither-capture" é resolvido pelo build: capture/chrome.js (tabCapture +
+// offscreen, com a captura na página de reserva pra quando falta o gesto) ou
+// capture/firefox.js (captura na página + motor local). É o único seam onde os
+// navegadores divergem, e todo o resto deste arquivo é comum.
 
-import capture from "./capture/chrome.js";
+import capture from "dither-capture";
 import { NOT_INVOKED_RE } from "./capture/router.js";
 import { beginRecord, markStopped, markFailed, createRecordingState } from "./lib/session.js";
 import { serve, callTab, BACKGROUND, HEARTBEAT_PORT } from "./lib/bus.js";
@@ -67,6 +69,7 @@ async function oneClickReady() {
 }
 
 function openMicPermissionTab() {
+  if (DITHER_BROWSER === "firefox") return; // lá o mic vem da página da reunião
   chrome.tabs.create({ url: chrome.runtime.getURL("mic-permission.html") });
 }
 
@@ -447,7 +450,7 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture
   // nesta aba), e aí o mic vem do offscreen, com a permissão da extensão. Sem
   // ela, vale o mesmo que no clique do ícone: gravar mudo seria pior do que
   // não gravar, então abre a aba de permissão. Pela página o mic é o do site.
-  if (micGate && captureMic && prep?.mode !== "page" && (await micPermissionFresh()) !== "granted") {
+  if (micGate && captureMic && DITHER_BROWSER !== "firefox" && prep?.mode !== "page" && (await micPermissionFresh()) !== "granted") {
     openMicPermissionTab();
     return { ok: false, error: "falta a permissão de microfone" };
   }
@@ -486,9 +489,10 @@ async function doStartRecording(tabId, meetUrl, captureMic, micDeviceId, gesture
   // hora, sem esperar o próximo heartbeat reconciliar.
   syncActionPopup(tabId, false);
 
-  // Quando a gravação sai pela página, o mic vem de dentro do Meet: permissão da
-  // extensão não resolve; sem mic ali significa que o Meet não abriu device.
-  const micFromPage = prep?.mode === "page";
+  // No Firefox o mic vem de dentro da página da reunião — permissão da extensão
+  // não existe nem resolve; sem mic ali significa que o site não abriu device.
+  // O mesmo vale no Chrome quando a gravação saiu pela página.
+  const micFromPage = DITHER_BROWSER === "firefox" || prep?.mode === "page";
   const micNote = captureMic && !res.micOk
     ? (micFromPage
         ? "Sem a sua voz: a reunião não está usando o microfone."

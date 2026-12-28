@@ -475,6 +475,50 @@
               <span class="switch" aria-hidden="true"><span class="knob"></span></span>
             </label>
           </div>
+          <label class="row">
+            <span class="row-text">
+              <span class="row-label">Enviar para um servidor ao terminar</span>
+              <span class="cap">Envia os arquivos e metadados por HTTP POST (multipart/form-data) para um endpoint seu.</span>
+            </span>
+            <input type="checkbox" id="webhook-enabled" />
+            <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+          </label>
+          <div id="webhook-details" hidden>
+            <div class="row sub">
+              <div class="row-text">
+                <label class="row-label" for="webhook-url">URL do endpoint</label>
+              </div>
+              <div class="ctl"><input type="text" id="webhook-url" placeholder="http://127.0.0.1:8787/meetings" spellcheck="false" autocomplete="off" /></div>
+            </div>
+            <div class="row sub">
+              <div class="row-text">
+                <label class="row-label" for="webhook-token">Token (Bearer)</label>
+              </div>
+              <div class="ctl">
+                <input type="password" id="webhook-token" placeholder="Opcional" autocomplete="off" spellcheck="false" />
+                <button type="button" class="ghost-btn" id="webhook-token-toggle">Mostrar</button>
+              </div>
+            </div>
+            <div class="row sub">
+              <div class="row-text"><span class="row-label">Testar a conexão</span></div>
+              <button type="button" class="secondary" id="webhook-test-btn" aria-label="Testar o envio para o endpoint">Testar</button>
+            </div>
+            <label class="row sub">
+              <span class="row-text"><span class="row-label">Transcrição (.txt)</span></span>
+              <input type="checkbox" id="webhook-transcript" />
+              <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+            </label>
+            <label class="row sub">
+              <span class="row-text"><span class="row-label">Áudio (.webm)</span></span>
+              <input type="checkbox" id="webhook-audio" />
+              <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+            </label>
+            <label class="row sub">
+              <span class="row-text"><span class="row-label">Dados de quem falou (.json)</span></span>
+              <input type="checkbox" id="webhook-alignment" />
+              <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+            </label>
+          </div>
         </div>
       </section>
 
