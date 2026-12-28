@@ -22,6 +22,7 @@ import {
   builtInSpeakers,
 } from "./lib/settings.js";
 import { probe } from "./lib/stt-api.js";
+import { probeWebhook } from "./lib/webhook.js";
 import { TRANSCRIPTION, DIARIZATION, checkRepo, searchModels, describeCheck } from "./lib/hub.js";
 import { initThemeToggle } from "./lib/theme.js";
 import { mountDitherBackground } from "./lib/dither-bg.js";
@@ -102,6 +103,13 @@ function toForm(s) {
   $("autosave-audio").checked = s.autoSave.audio;
   $("autosave-alignment").checked = s.autoSave.alignment;
 
+  $("webhook-enabled").checked = s.webhook.enabled;
+  $("webhook-url").value = s.webhook.url;
+  $("webhook-token").value = s.webhook.token;
+  $("webhook-transcript").checked = s.webhook.transcript;
+  $("webhook-audio").checked = s.webhook.audio;
+  $("webhook-alignment").checked = s.webhook.alignment;
+
   render();
 }
 
@@ -146,6 +154,14 @@ function fromForm() {
       transcript: $("autosave-transcript").checked,
       audio: $("autosave-audio").checked,
       alignment: $("autosave-alignment").checked,
+    },
+    webhook: {
+      enabled: $("webhook-enabled").checked,
+      url: $("webhook-url").value,
+      token: $("webhook-token").value,
+      transcript: $("webhook-transcript").checked,
+      audio: $("webhook-audio").checked,
+      alignment: $("webhook-alignment").checked,
     },
   });
 }
@@ -194,6 +210,7 @@ function render() {
   if (!preset.baseUrl) $("api-advanced").open = true;
 
   $("autosave-details").hidden = !$("autosave-enabled").checked;
+  $("webhook-details").hidden = !$("webhook-enabled").checked;
 }
 
 function renderDiarization() {
@@ -364,6 +381,7 @@ async function onSave() {
   const urls = [];
   if (next.engine === API) urls.push(resolveApi(next).baseUrl);
   if (next.diarization.method === API) urls.push(resolveDiarizeApi(next).baseUrl);
+  if (next.webhook.enabled && next.webhook.url) urls.push(next.webhook.url);
   let granted = true;
   for (const url of urls) granted = (await requestHostPermission(url)) && granted;
 
@@ -414,6 +432,24 @@ async function onTest(target = "transcription") {
   else setStatus(res.error, "err");
 }
 
+async function onTestWebhook() {
+  const next = fromForm();
+  if (!next.webhook.url) {
+    setStatus("Enviar para servidor: falta a URL do endpoint.", "err");
+    return;
+  }
+  await requestHostPermission(next.webhook.url);
+
+  const btn = $("webhook-test-btn");
+  btn.disabled = true;
+  setStatus("Testando…", "busy");
+  const res = await probeWebhook(next);
+  btn.disabled = false;
+
+  if (res.ok) setStatus(`Funcionou. Resposta em ${res.ms} ms.`, "ok");
+  else setStatus(res.error, "err");
+}
+
 // === Ligação ===
 
 fillSelects();
@@ -424,6 +460,7 @@ for (const id of [
   "engine-local", "engine-api", "model-select", "precision", "provider",
   "diarize-local", "diarize-api", "diarize-meet", "diarize-model-select", "diarize-precision", "diarize-provider",
   "autosave-enabled", "autosave-transcript", "autosave-audio", "autosave-alignment",
+  "webhook-enabled", "webhook-transcript", "webhook-audio", "webhook-alignment",
 ]) {
   $(id).addEventListener("change", render);
 }
@@ -439,7 +476,11 @@ wireHubField(TRANSCRIPTION);
 wireHubField(DIARIZATION);
 $("autosave-folder").addEventListener("input", render);
 
-for (const [toggle, field] of [["key-toggle", "api-key"], ["diarize-key-toggle", "diarize-api-key"]]) {
+for (const [toggle, field] of [
+  ["key-toggle", "api-key"],
+  ["diarize-key-toggle", "diarize-api-key"],
+  ["webhook-token-toggle", "webhook-token"],
+]) {
   $(toggle).addEventListener("click", () => {
     const input = $(field);
     const hidden = input.type === "password";
@@ -451,6 +492,7 @@ for (const [toggle, field] of [["key-toggle", "api-key"], ["diarize-key-toggle",
 $("save-btn").addEventListener("click", onSave);
 $("test-btn").addEventListener("click", () => onTest("transcription"));
 $("diarize-test-btn").addEventListener("click", () => onTest("diarization"));
+$("webhook-test-btn").addEventListener("click", onTestWebhook);
 
 getSettings().then((s) => {
   current = s;

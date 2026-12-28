@@ -15,6 +15,7 @@ import {
 } from "./settings.js";
 import { encodeOggOpus, oggOpusAvailable } from "./opus-ogg.js";
 import { autoSaveAlignment, autoSaveAudio, autoSaveTranscript } from "./autosave.js";
+import { webhookAudio, webhookTranscript } from "./webhook.js";
 
 export const CHUNK_MS = 5000;
 
@@ -242,6 +243,12 @@ export function createEngine({ emit, saveFile = null }) {
         await updateSession(sid, patch).catch(() => {});
       }
       await saveAlignment(sid, session, record);
+      const sent = await webhookTranscript(session, aligned, record);
+      if (sent.sent) {
+        await updateSession(sid, { webhookSentAt: Date.now(), webhookError: null }).catch(() => {});
+      } else if (sent.error) {
+        await updateSession(sid, { webhookError: sent.error }).catch(() => {});
+      }
     } catch (err) {
       console.error("[dither] transcription failed:", err);
       if (hadTranscript) await markRetranscribeFailed(sid, err);
@@ -264,7 +271,9 @@ export function createEngine({ emit, saveFile = null }) {
   // automática desligada.
   async function saveAudio(sid) {
     const session = await getSession(sid);
-    if (session) await autoSaveAudio(session, saveFile);
+    if (!session) return;
+    await autoSaveAudio(session, saveFile);
+    await webhookAudio(session);
   }
 
   return { runTranscription, warmModel, saveAudio };

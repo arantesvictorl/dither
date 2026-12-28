@@ -290,6 +290,8 @@ export const DEFAULTS = {
   // `alignment`: o .json com as entradas de "quem falou", para diagnosticar nome
   // trocado. Desligado: é arquivo de quem desenvolve, não de quem lê a reunião.
   autoSave: { enabled: false, folder: "Dither", audio: true, transcript: true, alignment: false },
+  // Envio automático para um endpoint HTTP (webhook) ao terminar a gravação / transcrição.
+  webhook: { enabled: false, url: "", token: "", transcript: true, audio: false, alignment: false },
 };
 
 // === Pasta do salvamento automático ===
@@ -400,6 +402,7 @@ export function normalize(raw = {}) {
       speakers: SPEAKER_MODES.includes(raw?.api?.speakers) ? raw.api.speakers : "auto",
     },
     autoSave: normalizeAutoSave(raw?.autoSave),
+    webhook: normalizeWebhook(raw?.webhook),
   };
 }
 
@@ -448,6 +451,21 @@ function normalizeAutoSave(raw = {}) {
     // dois, volta o texto — o arquivo barato e o que se procura depois.
     transcript: !audio && !transcript ? true : transcript,
     alignment: Boolean(raw?.alignment ?? DEFAULTS.autoSave.alignment),
+  };
+}
+
+function normalizeWebhook(raw = {}) {
+  const audio = Boolean(raw?.audio ?? DEFAULTS.webhook.audio);
+  const transcript = Boolean(raw?.transcript ?? DEFAULTS.webhook.transcript);
+  const alignment = Boolean(raw?.alignment ?? DEFAULTS.webhook.alignment);
+  return {
+    enabled: Boolean(raw?.enabled),
+    url: String(raw?.url ?? "").trim(),
+    token: String(raw?.token ?? "").trim(),
+    audio,
+    alignment,
+    // Ligado sem enviar nada seria um botão que não faz nada: volta o texto.
+    transcript: !audio && !transcript && !alignment ? true : transcript,
   };
 }
 
@@ -595,6 +613,12 @@ export function problemsWith(settings) {
     else if (!/^https?:\/\//i.test(api.baseUrl)) out.push("Quem falou: a URL deve começar com https://.");
     if (!api.apiKey) out.push("Quem falou: falta a chave da API.");
     if (!api.model) out.push("Quem falou: falta o modelo.");
+  }
+
+  const w = s.webhook;
+  if (w.enabled) {
+    if (!w.url) out.push("Enviar para servidor: falta a URL do endpoint.");
+    else if (!/^https?:\/\//i.test(w.url)) out.push("Enviar para servidor: a URL deve começar com http:// ou https://.");
   }
   return out;
 }

@@ -51,6 +51,7 @@ extension/
 │       ├── align.js        cruza trechos com falas; dá nome às vozes do modelo
 │       ├── alignment-record.js  o .alignment.json: as entradas de "quem falou" de uma reunião
 │       ├── firefox-manifest.js  deriva o manifest do Firefox a partir de manifest.json
+│       ├── webhook.js      envio automático (HTTP POST multipart) para um servidor ao terminar
 │       └── transcript.js   rótulo de fala, formatação, nome de arquivo
 ├── test/                   node --test, sem dependências
 ├── dist/                   bundles do esbuild (gerado)

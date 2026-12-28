@@ -141,6 +141,12 @@ falas. Ele vem desligado, repete o texto da reunião e serve para investigar nom
 trocado: `npm run -s replay` refaz a atribuição a partir dele (ver
 [CONTEXT.md](../CONTEXT.md)).
 
+Com **Enviar para um servidor ao terminar** ligado, a extensão envia os arquivos
+escolhidos e os metadados da reunião via `POST` (`multipart/form-data`, com
+`Authorization: Bearer` opcional) para um endpoint seu — útil para salvar fora
+de `Downloads`, em outra máquina da rede ou rotear por projeto. Um servidor de
+referência sem dependências está em [webhook-server/README.md](../webhook-server/README.md).
+
 A API key fica em `chrome.storage.local`, fora da sincronização da conta Google.
 Quem tem acesso ao seu perfil do Chrome consegue lê-la — use uma chave com escopo
 restrito.
