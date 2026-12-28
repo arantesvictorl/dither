@@ -645,9 +645,29 @@ export async function getSettings() {
   }
 }
 
+async function readManagedSettings() {
+  if (typeof chrome === "undefined" || !chrome.storage?.managed?.get) return null;
+  try {
+    const managed = await chrome.storage.managed.get(KEY);
+    return managed?.[KEY] && typeof managed[KEY] === "object" ? managed[KEY] : null;
+  } catch {
+    return null;
+  }
+}
+
 async function readStoredSettings() {
   const stored = await chrome.storage.local.get(KEY);
-  return normalize(stored?.[KEY]);
+  const local = stored?.[KEY];
+  const managed = await readManagedSettings();
+  if (!managed) return normalize(local);
+  if (!local) return normalize(managed);
+  // Managed storage fornece padrões pré-configurados (ex.: endpoint de webhook)
+  // sem sobrescrever escolhas que o usuário já salvou em chrome.storage.local.
+  const merged = { ...managed, ...local };
+  if (managed.webhook && !local.webhook?.url) {
+    merged.webhook = { ...managed.webhook, ...(local.webhook?.enabled === false && local.webhook?.url ? local.webhook : {}) };
+  }
+  return normalize(merged);
 }
 
 async function settingsFromBackground() {

@@ -155,3 +155,30 @@ test("probeWebhook envia X-Dither-Test e reporta ok + latência", async () => {
   assert.equal(gotHeaders.Authorization, "Bearer tok");
   assert.equal(gotMeta.test, true);
 });
+
+test("getSettings herda webhook de chrome.storage.managed quando local ainda não configurou", async () => {
+  const { getSettings } = await import("../src/lib/settings.js");
+  const prev = globalThis.chrome;
+  globalThis.chrome = {
+    runtime: { id: "test-ext" },
+    storage: {
+      local: { get: async () => ({ settings: { language: "english" } }) },
+      managed: {
+        get: async () => ({
+          settings: {
+            webhook: { enabled: true, url: "http://127.0.0.1:8787/meetings", token: "abc", transcript: true },
+          },
+        }),
+      },
+    },
+  };
+  try {
+    const s = await getSettings();
+    assert.equal(s.language, "english");
+    assert.equal(s.webhook.enabled, true);
+    assert.equal(s.webhook.url, "http://127.0.0.1:8787/meetings");
+    assert.equal(s.webhook.token, "abc");
+  } finally {
+    globalThis.chrome = prev;
+  }
+});
