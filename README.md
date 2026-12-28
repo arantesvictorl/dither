@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  Chrome · WebGPU · Manifest V3
+  Chrome &amp; Firefox · WebGPU · Manifest V3
 </p>
 
 <p align="center">
@@ -30,7 +30,9 @@ Google Meet is in daily use. Teams web support is experimental and has not yet b
 
 ## Installation
 
-Requirements: Chrome 127+, Node.js 22+ for building; Apple Silicon is recommended for the larger local model.
+Requirements: Chrome 127+ or Firefox 140+ (including Firefox-based browsers such as Zen), Node.js 22+ for building; Apple Silicon is recommended for the larger local model.
+
+### Chrome
 
 ```bash
 git clone https://github.com/arantesvictorl/dither.git
@@ -42,6 +44,21 @@ npm run build
 Open `chrome://extensions/`, enable **Developer mode**, select **Load unpacked**, and choose the `extension/` directory.
 
 To build a distributable ZIP, run `npm run package` in that directory.
+
+### Firefox (and Zen Browser)
+
+```bash
+cd dither/extension
+npm install
+npm run build:firefox
+```
+
+- **Temporary install (dev):** open `about:debugging#/runtime/this-firefox`, select **Load Temporary Add-on…**, and pick `extension/dist-firefox/manifest.json`.
+- **Package `.xpi`:** run `npm run package:firefox` to build `extension/dither-firefox-v<version>.xpi`.
+- **Signed unlisted `.xpi` (for permanent install on release Firefox):** configure `extension/.env.amo` (`WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET`) and run `npm run sign:firefox`, then install `extension/dither-firefox-latest.xpi` in `about:addons`.
+- **Zen Browser / unsigned-capable builds:** with `xpinstall.signatures.required` set to `false` in `about:config`, you can install `dither-firefox-v<version>.xpi` directly via `about:addons` → gear icon → **Install Add-on From File…**.
+
+To build both targets at once, run `npm run build:all`.
 
 ## Usage
 

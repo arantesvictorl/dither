@@ -209,7 +209,7 @@ restrito.
 
 ## Requisitos
 
-- Chrome 127+ (pra `chrome.action.openPopup` e WebGPU estável)
+- Chrome 127+ (pra `chrome.action.openPopup` e WebGPU estável) ou Firefox 140+
 - Mac com Apple Silicon recomendado (large-v3-turbo em WebGPU pesa)
 - Node 22+ pra build
 
@@ -218,20 +218,19 @@ restrito.
 ```bash
 cd extension
 npm install
-npm run build
+npm run build          # Chrome → extension/dist/
+npm run build:firefox  # Firefox → extension/dist-firefox/
+npm run build:all      # ambos
 ```
-
-Arquivos bundleados ficam em `extension/dist/`.
 
 ## Empacotar pra distribuir
 
 ```bash
 cd extension
-npm run package
+npm run package          # Chrome → extension/dither-v<versao>.zip
+npm run package:firefox  # Firefox → extension/dither-firefox-v<versao>.xpi
+npm run sign:firefox     # Firefox assinado (unlisted no AMO, requer .env.amo)
 ```
-
-Gera `extension/dither-v<versao>.zip` pronto pra instalar via "Load
-unpacked" em `chrome://extensions/`.
 
 ## Instalar localmente (dev)
 

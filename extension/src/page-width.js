@@ -17,7 +17,9 @@ import { RESERVE_ATTR } from "./lib/dock.js";
   window.__ditherPageWidth = true;
 
   const root = document.documentElement;
-  const innerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth")?.get;
+  const innerWidth =
+    Object.getOwnPropertyDescriptor(window, "innerWidth")?.get ||
+    Object.getOwnPropertyDescriptor(Window.prototype, "innerWidth")?.get;
   if (!root || typeof innerWidth !== "function") return;
 
   const reserve = () => {

@@ -63,6 +63,17 @@ async function initMicUI() {
     if (mic.ok) await refreshMicDevices();
     else openMicPermissionTab(); // o prompt não ancora em popup — a aba resolve
   });
+
+  // No Firefox o mic é capturado DENTRO da página da reunião (o track que o
+  // site transmite), com a permissão que o site já tem — a extensão não pede
+  // permissão nenhuma e não há device a escolher. O botão de permitir e o
+  // seletor são maquinário do caminho Chrome (getUserMedia no offscreen).
+  if (DITHER_BROWSER === "firefox") {
+    micAllowBtn.hidden = true;
+    micSelect.hidden = true;
+    setMicHint("");
+    return;
+  }
   await refreshMicDevices();
 }
 
@@ -157,8 +168,10 @@ async function onAction() {
   const captureMic = micToggle.checked;
   btn.disabled = true;
   let micDeviceId = null;
-  // A permissão de mic da EXTENSÃO: o offscreen grava o mic com getUserMedia.
-  if (captureMic) {
+  // A permissão de mic da EXTENSÃO é coisa do caminho Chrome (getUserMedia no
+  // offscreen). No Firefox o mic vem de dentro da página da reunião — pedir gUM
+  // aqui só falharia (popup não ancora o prompt) e abortaria o start à toa.
+  if (captureMic && DITHER_BROWSER !== "firefox") {
     btn.textContent = "Pedindo o microfone…";
     const mic = await ensurePermission();
     if (!mic.ok) {
