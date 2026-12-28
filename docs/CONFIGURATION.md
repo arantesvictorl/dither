@@ -14,9 +14,10 @@ O suporte ao Teams foi escrito a partir da estrutura da página descrita no
 código de outros projetos públicos que leem o Teams, e não foi conferido numa
 reunião real. O que se espera:
 
-- Gravar pelo clique no ícone ou pelo atalho é o caminho mais
+- Gravar pelo clique no ícone ou pelo atalho, no Chrome, é o caminho mais
   seguro: o `tabCapture` grava o som da aba, seja qual for o site.
-- O início automático sai de dentro da página, e depende de o Teams entregar o áudio do jeito que essas fontes
+- O início automático no Chrome e toda gravação no Firefox saem de dentro da
+  página, e dependem de o Teams entregar o áudio do jeito que essas fontes
   descrevem.
 - Os nomes vêm das legendas ao vivo do Teams. A extensão tenta ligá-las ao
   gravar e desligá-las ao parar. Se não conseguir (menu diferente, legendas

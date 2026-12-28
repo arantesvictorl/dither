@@ -92,10 +92,11 @@ transcrita. Duas regras impedem surpresas. Com mais de 24 h, a Sessão vira
 `failed` ou `stopped` e só é transcrita se o usuário pedir, porque uma
 atualização da extensão não pode disparar uma leva de envios pagos. E na
 terceira retomada vira `failed`, para não entrar num laço de morre-e-retoma. No
-Chrome o motor vive no offscreen, que sobrevive ao service worker: a recuperação
-só roda quando o offscreen NÃO existe (navegador recém-aberto ou extensão
-recarregada, porque nada o fecha depois de criado), e roda dentro dele. Com ele
-de pé, algo pode estar gravando ou transcrevendo, e retomar duplicaria o
+Firefox o motor roda na própria event page do background, que nasce limpa a cada
+restart. No Chrome o motor vive no offscreen, que sobrevive ao service worker: a
+recuperação só roda quando o offscreen NÃO existe (navegador recém-aberto ou
+extensão recarregada, porque nada o fecha depois de criado), e roda dentro dele.
+Com ele de pé, algo pode estar gravando ou transcrevendo, e retomar duplicaria o
 trabalho.
 
 Uma Sessão pronta pode ser **transcrita de novo** ("Transcrever de novo" no
@@ -118,11 +119,13 @@ nada é sobrescrito.
 - `tab`: `tabCapture` + offscreen. É o caminho de sempre, usado toda vez que
   existe um gesto na extensão (botão do popup, clique no ícone, atalho). O
   Chrome só entrega o áudio da aba depois desse gesto.
-- `page`: a captura de dentro da página do Meet (`capture/page.js`, com
-  `capture-probe.js` e `capture-bridge.js`). Entra quando o
-  `tabCapture` é recusado por falta de gesto, que é o caso de gravar sozinho ao
-  entrar na reunião. Os chunks chegam ao service worker por port e vão para o
-  IndexedDB. O motor continua no offscreen, que lê do mesmo banco.
+- `page`: a captura de dentro da página da reunião (`capture/page.js`, com
+  `capture-probe.js` e `capture-bridge.js`). No Firefox é o único modo de
+  captura (não há `tabCapture` nem offscreen, e o motor roda direto na event
+  page do background com um pulso que a mantém acordada durante a transcrição).
+  No Chrome entra quando o `tabCapture` é recusado por falta de gesto, que é o
+  caso de gravar sozinho ao entrar na reunião. Os chunks chegam ao background
+  por port e vão para o IndexedDB.
 
 O modo `page` só é escolhido se a ponte responde naquela aba. Numa aba aberta
 antes de a extensão ser instalada ou recarregada ela não existe, e aí aparece o

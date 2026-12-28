@@ -2,7 +2,7 @@
 
 ## Stack
 
-- Manifest V3, offscreen documents pra captura de áudio
+- Manifest V3 (Chrome com offscreen document; Firefox com event page e captura na página)
 - `@huggingface/transformers` v3 + ONNX Runtime WebGPU
 - esbuild pra bundling
 - IndexedDB pra storage
@@ -23,8 +23,8 @@ extension/
 │   ├── panel.js            o desenho do painel (Shadow DOM fechado)
 │   ├── capture-probe.js    captura na página do Meet (MAIN world): mix do WebRTC em chunks
 │   ├── capture-bridge.js   leva os chunks do probe ao background, com ack
-│   ├── capture/            a captura: chrome.js (tabCapture) com router.js (escolhe
-│   │                       entre aba e página) e page.js (a captura pela página)
+│   ├── capture/            o backend de captura por navegador: chrome.js (tabCapture) com
+│   │                       router.js (escolhe entre aba e página), firefox.js e page.js
 │   ├── popup.js            UI da extensão
 │   ├── viewer.js           página de leitura da transcrição
 │   ├── options.js          tela de configurações
@@ -50,6 +50,7 @@ extension/
 │       ├── hub.js          busca no Hugging Face e confere os arquivos de um repo
 │       ├── align.js        cruza trechos com falas; dá nome às vozes do modelo
 │       ├── alignment-record.js  o .alignment.json: as entradas de "quem falou" de uma reunião
+│       ├── firefox-manifest.js  deriva o manifest do Firefox a partir de manifest.json
 │       └── transcript.js   rótulo de fala, formatação, nome de arquivo
 ├── test/                   node --test, sem dependências
 ├── dist/                   bundles do esbuild (gerado)
