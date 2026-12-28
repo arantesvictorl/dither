@@ -14,6 +14,7 @@
 // impedido de salvar uma configuração que ia funcionar seria um jeito bobo de
 // travar o usuário.
 
+import { requestHostPermissions } from "./lib/host-permission.js";
 import {
   LOCAL, API, LOCAL_MODELS, PRECISIONS, PROVIDERS, DEFAULTS,
   LOCAL_DIARIZE_MODELS, DIARIZE_PRECISIONS, DIARIZE_PROVIDERS, DIARIZE_FORMATS,
@@ -320,29 +321,6 @@ function wireHubField(kind) {
   });
 }
 
-// === Permissão de host ===
-
-function originOf(url) {
-  try {
-    return `${new URL(url).origin}/*`;
-  } catch {
-    return null;
-  }
-}
-
-// Tenta obter a permissão pro endereço. Devolve se conseguiu — e segue a vida de
-// qualquer jeito.
-async function requestHostPermission(baseUrl) {
-  const origins = [originOf(baseUrl)].filter(Boolean);
-  if (!origins.length) return false;
-  try {
-    if (await chrome.permissions.contains({ origins })) return true;
-    return await chrome.permissions.request({ origins });
-  } catch {
-    return false;
-  }
-}
-
 // === Status ===
 
 let statusTimer = null;
@@ -364,6 +342,13 @@ async function onSave() {
     return;
   }
 
+  // Pedido antes de qualquer await: o Firefox só aceita dentro do clique.
+  const urls = [];
+  if (next.engine === API) urls.push(resolveApi(next).baseUrl);
+  if (next.diarization.method === API) urls.push(resolveDiarizeApi(next).baseUrl);
+  if (next.webhook.enabled && next.webhook.url) urls.push(next.webhook.url);
+  const permission = requestHostPermissions(urls);
+
   // Repo próprio é conferido no Hub antes de salvar. Só bloqueia o que é
   // CERTEZA de quebrar (não existe, falta arquivo, exige login); sem rede, salva.
   for (const [kind, used] of [
@@ -378,12 +363,7 @@ async function onSave() {
     }
   }
 
-  const urls = [];
-  if (next.engine === API) urls.push(resolveApi(next).baseUrl);
-  if (next.diarization.method === API) urls.push(resolveDiarizeApi(next).baseUrl);
-  if (next.webhook.enabled && next.webhook.url) urls.push(next.webhook.url);
-  let granted = true;
-  for (const url of urls) granted = (await requestHostPermission(url)) && granted;
+  const granted = await permission;
 
   current = await saveSettings(next);
   // A pasta salva é a saneada ("C:\Reuniões" virou "Reuniões"): devolver ao
@@ -420,7 +400,7 @@ async function onTest(target = "transcription") {
     return;
   }
   const api = target === "diarization" ? resolveDiarizeApi(next) : resolveApi(next);
-  await requestHostPermission(api.baseUrl);
+  await requestHostPermissions([api.baseUrl]);
 
   const btn = $(target === "diarization" ? "diarize-test-btn" : "test-btn");
   btn.disabled = true;
@@ -438,7 +418,7 @@ async function onTestWebhook() {
     setStatus("Enviar para servidor: falta a URL do endpoint.", "err");
     return;
   }
-  await requestHostPermission(next.webhook.url);
+  await requestHostPermissions([next.webhook.url]);
 
   const btn = $("webhook-test-btn");
   btn.disabled = true;
