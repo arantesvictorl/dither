@@ -377,7 +377,9 @@ async function onLevels(samples) {
     silenceStreak[kind]++;
     if (silenceStreak[kind] === 1) {
       console.warn(`[dither] gravação muda (${kind}): legendas com fala e nível em silêncio`);
-      appendCaptureEvent(sid, { type: "silence", kind }).catch(() => {});
+      // O que o probe via na hora: separa "não achou o track" de "achou e veio mudo".
+      const { mic, remote, micLive, pcs, remoteTracks } = samples.at(-1) || {};
+      appendCaptureEvent(sid, { type: "silence", kind, mic, remote, micLive, pcs, remoteTracks }).catch(() => {});
       if (kind !== "remote") capture.rearmMic?.(rec.tabId());
     }
     if (silenceStreak[kind] >= SILENCE_NOTIFY_STREAK && Date.now() - silenceNotifiedAt[kind] > SILENCE_RENOTIFY_MS) {

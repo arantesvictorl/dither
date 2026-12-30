@@ -73,7 +73,9 @@ import { platformFor } from "./lib/platform.js";
   let mixTimer = null;
   let micFollowTimer = null;
   let levelTimer = null;
-  let connected = new Map(); // track.id → MediaStreamAudioSourceNode
+  // A chave é o track, não o id: o id vem do SDP, e duas conexões podem repeti-lo.
+  // Pelo id, o track da segunda passava por já ligado e ficava fora da gravação.
+  let connected = new Map(); // track → MediaStreamAudioSourceNode
   let chunkIndex = 0;
   let sending = 0;
   let mimeUsed = "";
@@ -97,8 +99,8 @@ import { platformFor } from "./lib/platform.js";
   // entra na gravação. Quando aparece, os outros tracks saem dela e passam a
   // ser só medidos (`spareMeter`), para dar o alarme se a regra estiver errada.
   let spareMeter = null;
-  let spare = new Set(); // ids dos tracks que estão fora do mix
-  let mainTracks = new Set(); // ids dos tracks do mix principal
+  let spare = new Set(); // tracks que estão fora do mix
+  let mainTracks = new Set(); // tracks do mix principal
   let mixAll = false; // a regra falhou nesta gravação: entra tudo
   let mainSilentSince = null;
   let spareLoudSamples = 0;
@@ -180,29 +182,29 @@ import { platformFor } from "./lib/platform.js";
   // toca os dele em elementos <audio>, o que já resolveria, mas a gravação não
   // pode depender de como o Meet monta a página. Um <audio> mudo, fora do DOM,
   // garante o consumo sem tocar nada.
-  const remoteSinks = new Map(); // track.id → HTMLAudioElement
+  const remoteSinks = new Map(); // track → HTMLAudioElement
 
   function holdRemoteTrack(track) {
-    if (remoteSinks.has(track.id)) return;
+    if (remoteSinks.has(track)) return;
     try {
       const el = new Audio();
       el.muted = true;
       el.srcObject = new MediaStream([track]);
-      remoteSinks.set(track.id, el);
+      remoteSinks.set(track, el);
     } catch {}
   }
 
-  function releaseRemoteTrack(id) {
-    const el = remoteSinks.get(id);
+  function releaseRemoteTrack(track) {
+    const el = remoteSinks.get(track);
     if (!el) return;
     try {
       el.srcObject = null;
     } catch {}
-    remoteSinks.delete(id);
+    remoteSinks.delete(track);
   }
 
-  function routeRemote(id, toMix) {
-    const src = connected.get(id);
+  function routeRemote(track, toMix) {
+    const src = connected.get(track);
     if (!src) return;
     try {
       src.disconnect();
@@ -211,10 +213,10 @@ import { platformFor } from "./lib/platform.js";
       if (toMix) {
         src.connect(dest);
         src.connect(remoteMeter.an);
-        spare.delete(id);
+        spare.delete(track);
       } else {
         src.connect(spareMeter.an);
-        spare.add(id);
+        spare.add(track);
       }
     } catch {}
   }
@@ -222,9 +224,9 @@ import { platformFor } from "./lib/platform.js";
   // Põe cada track remoto do lado certo: havendo mix principal, só ele grava.
   function applyRemotePolicy() {
     const onlyMain = mainTracks.size > 0 && !mixAll;
-    for (const id of connected.keys()) {
-      const toMix = !onlyMain || mainTracks.has(id);
-      if (toMix === spare.has(id)) routeRemote(id, toMix);
+    for (const track of connected.keys()) {
+      const toMix = !onlyMain || mainTracks.has(track);
+      if (toMix === spare.has(track)) routeRemote(track, toMix);
     }
   }
 
@@ -260,22 +262,22 @@ import { platformFor } from "./lib/platform.js";
       }
       for (const r of receivers) {
         const t = r.track;
-        if (!t || t.kind !== "audio" || t.readyState !== "live" || connected.has(t.id)) continue;
+        if (!t || t.kind !== "audio" || t.readyState !== "live" || connected.has(t)) continue;
         try {
           const src = ctx.createMediaStreamSource(new MediaStream([t]));
           src.connect(dest);
           src.connect(remoteMeter.an);
-          connected.set(t.id, src);
+          connected.set(t, src);
           holdRemoteTrack(t);
-          if (remotePolicy?.isMain(t.id, streamIdsByTrack.get(t) || [])) mainTracks.add(t.id);
+          if (remotePolicy?.isMain(t.id, streamIdsByTrack.get(t) || [])) mainTracks.add(t);
           t.addEventListener("ended", () => {
             try {
-              connected.get(t.id)?.disconnect();
+              connected.get(t)?.disconnect();
             } catch {}
-            connected.delete(t.id);
-            spare.delete(t.id);
-            mainTracks.delete(t.id);
-            releaseRemoteTrack(t.id);
+            connected.delete(t);
+            spare.delete(t);
+            mainTracks.delete(t);
+            releaseRemoteTrack(t);
           });
         } catch (e) {
           console.warn("[dither] não conectou track remoto ao mix:", e);
@@ -406,6 +408,8 @@ import { platformFor } from "./lib/platform.js";
       ts: Date.now(),
       mic: meterDb(micMeter),
       remote: meterDb(remoteMeter),
+      pcs: pcs.size,
+      remoteTracks: connected.size,
       micLive: Boolean(mic && mic.track.readyState === "live" && mic.track.enabled && !mic.track.muted),
     });
     if (levelBuf.length >= LEVEL_REPORT_EVERY) {
@@ -536,7 +540,7 @@ import { platformFor } from "./lib/platform.js";
       } catch {}
     }
     connected = new Map();
-    for (const id of [...remoteSinks.keys()]) releaseRemoteTrack(id);
+    for (const track of [...remoteSinks.keys()]) releaseRemoteTrack(track);
     wantMic = false;
     detachMic();
     micMeter = null;
