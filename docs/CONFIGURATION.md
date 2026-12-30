@@ -140,6 +140,42 @@ falas. Ele vem desligado, repete o texto da reunião e serve para investigar nom
 trocado: `npm run -s replay` refaz a atribuição a partir dele (ver
 [CONTEXT.md](../CONTEXT.md)).
 
+**Envio.** Com **Enviar a transcrição a um servidor** ligado, o texto vai por HTTP
+para o endereço configurado assim que a transcrição fica pronta, sem passar pela
+pasta de Downloads. O áudio não vai. O Chrome pede permissão para o endereço ao
+salvar. Prefira `https://`: em `http://`, o texto e a chave vão sem criptografia.
+
+O pedido é um `POST` com `Content-Type: application/json` e, se houver chave de
+acesso, `Authorization: Bearer <chave>`:
+
+```json
+{
+  "format": "dither-transcript",
+  "version": 1,
+  "id": "id da gravação",
+  "name": "Planejamento",
+  "startedAt": "2026-12-30T17:30:00.000Z",
+  "durationSec": 1800,
+  "filename": "2026-12-30_14h30_Planejamento.txt",
+  "text": "Reunião: Planejamento\nInício: …\n\n[00:00 a 00:04] Ana: …"
+}
+```
+
+`filename` e `text` são os mesmos do `.txt` exportado. `name` é `null` em reunião
+sem título. Para quem recebe:
+
+- O `id` se repete quando a transcrição é refeita ou quando o envio é tentado de
+  novo. Atualize a reunião em vez de criar outra.
+- Qualquer resposta 2xx conta como entregue. Responda em até 20 s e processe depois.
+- Sem resposta, 408, 429 e 5xx: o envio fica pendente e é tentado de novo a cada
+  5 min com o navegador aberto, e também ao reabri-lo.
+- Outras respostas, inclusive redirecionamento, contam como recusa. O popup mostra
+  "Envio falhou" e o botão de enviar de novo.
+- O pedido chega com `Origin: chrome-extension://<id da extensão>`. Um servidor que
+  confere a origem precisa aceitá-la.
+
+O botão de enviar também aparece nas reuniões gravadas antes de o envio ser ligado.
+
 A API key fica em `chrome.storage.local`, fora da sincronização da conta Google.
 Quem tem acesso ao seu perfil do Chrome consegue lê-la — use uma chave com escopo
 restrito.

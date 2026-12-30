@@ -6,6 +6,7 @@ import { initThemeToggle } from "./lib/theme.js";
 import { mountDitherBackground } from "./lib/dither-bg.js";
 import { listMics, permissionState, ensurePermission } from "./lib/mic.js";
 import { call, BACKGROUND } from "./lib/bus.js";
+import { DELIVERY } from "./lib/delivery.js";
 import { meetingLabel, displayUrl } from "./lib/platform.js";
 import { API, getSettings, onSettingsChanged, isUsable, problemsWith, sendsAudioOut, downloadPath } from "./lib/settings.js";
 
@@ -283,6 +284,7 @@ function renderEngine() {
       ? "O áudio vai para a API de transcrição que você configurou."
       : "O áudio vai para a API que separa as vozes."
     : "O áudio não sai deste computador.";
+  if (settings?.delivery.enabled) badge.title += " A transcrição vai para o servidor que você configurou.";
 }
 
 // A linha de atividade só existe enquanto há algo andando: baixar um modelo,
@@ -392,7 +394,7 @@ let lastSessionsFp = null;
 
 function sessionsFingerprint(sessions) {
   return sessions
-    .map((s) => `${s.id}:${s.status}:${s.segmentCount ?? ""}:${s.uniqueSpeakerCount ?? ""}:${s.lastAckAt ?? ""}`)
+    .map((s) => `${s.id}:${s.status}:${s.delivery?.status ?? ""}:${s.segmentCount ?? ""}:${s.uniqueSpeakerCount ?? ""}:${s.lastAckAt ?? ""}`)
     .join("|");
 }
 
@@ -438,6 +440,10 @@ function renderSessions(sessions) {
       actions.push(act("transcribe", "Transcrever", "", "main"));
     }
     actions.push(act("download-audio", "Áudio", "Baixar o áudio"));
+    // Falhou, está na fila ou é de antes de o envio ser ligado.
+    if (done && settings?.delivery.enabled && s.delivery?.status !== DELIVERY.SENT) {
+      actions.push(iconAct("deliver", ICON_SEND, "Enviar ao servidor"));
+    }
     // Pronta = dá pra refazer (depois de trocar modelo, API ou a forma de dizer
     // quem falou). Pede confirmação: substitui a transcrição e, numa API, custa.
     if (done) actions.push(iconAct("retranscribe", ICON_REDO, "Transcrever de novo", "push"));
@@ -460,12 +466,13 @@ function renderSessions(sessions) {
 const svgIcon = (paths) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const ICON_REDO = svgIcon(`<path d="M3 12a9 9 0 0 1 15.3-6.4L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.3 6.4L3 16"/><path d="M3 21v-5h5"/>`);
+const ICON_SEND = svgIcon(`<path d="M12 20V5"/><path d="M5 12l7-7 7 7"/>`);
 const ICON_TRASH = svgIcon(`<path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>`);
 
 // Pronta é o estado normal e o botão "Ver" já diz isso: o selo só aparece
 // quando há algo a saber.
 function statusBadge(s) {
-  if (s.status === STATUS.DONE) return "";
+  if (s.status === STATUS.DONE) return deliveryBadge(s);
   const map = {
     [STATUS.RECORDING]: ["badge-recording", "Gravando"],
     [STATUS.TRANSCRIBING]: ["badge-transcribing", "Transcrevendo"],
@@ -477,6 +484,14 @@ function statusBadge(s) {
   // pra fora do cartão e não dizia nada útil.
   const tip = s.status === STATUS.FAILED && s.error ? ` title="${escapeHtml(s.error)}"` : "";
   return `<span class="badge ${cls}"${tip}>${escapeHtml(label)}</span>`;
+}
+
+function deliveryBadge({ delivery }) {
+  if (!settings?.delivery.enabled || !delivery || delivery.status === DELIVERY.SENT) return "";
+  const [cls, label] = delivery.status === DELIVERY.FAILED
+    ? ["badge-failed", "Envio falhou"]
+    : ["badge-stopped", "Envio pendente"];
+  return `<span class="badge ${cls}" title="${escapeHtml(delivery.error || "")}">${label}</span>`;
 }
 
 async function handleAction(action, sid) {
@@ -495,6 +510,9 @@ async function handleAction(action, sid) {
       return;
     }
     refresh(); // a sessão vira "Transcrevendo" e o refresh periódico acompanha
+  } else if (action === "deliver") {
+    await call(BACKGROUND, "deliver", { id: sid });
+    refresh();
   } else if (action === "download-txt") {
     const session = await getSession(sid);
     // O texto mora na store de transcripts desde a v2; o formatTranscript ainda

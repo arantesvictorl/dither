@@ -23,6 +23,7 @@
 - Transcribe locally via WebGPU, or configure a compatible API.
 - Separate speakers locally, with a compatible API or from meeting captions.
 - Review recordings, search transcripts, play audio and export text or audio.
+- Send finished transcripts to your own server over HTTP.
 - Recover interrupted sessions and retry transcription without discarding the previous result.
 - Switch between light and dark themes.
 
@@ -51,7 +52,7 @@ Open a meeting in the browser. Dither can start recording automatically where su
 
 Local transcription and diarization run on your computer; model weights are downloaded from Hugging Face. The two engines are configurable independently. If either is configured to use an API, meeting audio is sent to that service and the interface displays **API** instead of **Local**.
 
-Recordings and transcripts are stored in IndexedDB. The optional speaker data file (`.alignment.json`, under Files in the settings) repeats the meeting text and participant names; treat it like the transcript. The repository ignores these files so they are not committed by accident. API keys are stored in Chrome local extension storage, not synchronized with your Google account. Anyone with access to your Chrome profile may be able to read them. Obtain appropriate permission before recording or sharing meeting audio.
+Recordings and transcripts are stored in IndexedDB. If you turn on delivery (Envio in the settings), the transcript text, including participant names, is also sent to the server you configure; audio is not. The optional speaker data file (`.alignment.json`, under Files in the settings) repeats the meeting text and participant names; treat it like the transcript. The repository ignores these files so they are not committed by accident. API keys and the delivery access key are stored in Chrome local extension storage, not synchronized with your Google account. Anyone with access to your Chrome profile may be able to read them. Obtain appropriate permission before recording or sharing meeting audio.
 
 See [Configuration and compatibility](docs/CONFIGURATION.md) for model choices, provider formats, limitations and benchmark notes.
 

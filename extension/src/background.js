@@ -17,6 +17,7 @@ import { SETTINGS_REQUEST, getSettings, onSettingsChanged, settingsForExtensionP
 import { appendCaptureEvent, deleteSession, getSession } from "./lib/db.js";
 import { createSilenceWatch } from "./lib/silence.js";
 import { savedPathOf } from "./lib/download.js";
+import { DELIVERY_ALARM, createDelivery } from "./lib/delivery.js";
 import { BRAND_NAME } from "./lib/brand.js";
 import { removeLegacyData } from "./lib/legacy.js";
 
@@ -377,7 +378,9 @@ async function onLevels(samples) {
     silenceStreak[kind]++;
     if (silenceStreak[kind] === 1) {
       console.warn(`[dither] gravação muda (${kind}): legendas com fala e nível em silêncio`);
-      appendCaptureEvent(sid, { type: "silence", kind }).catch(() => {});
+      // O que o probe via na hora: separa "não achou o track" de "achou e veio mudo".
+      const { mic, remote, micLive, pcs, remoteTracks } = samples.at(-1) || {};
+      appendCaptureEvent(sid, { type: "silence", kind, mic, remote, micLive, pcs, remoteTracks }).catch(() => {});
       if (kind !== "remote") capture.rearmMic?.(rec.tabId());
     }
     if (silenceStreak[kind] >= SILENCE_NOTIFY_STREAK && Date.now() - silenceNotifiedAt[kind] > SILENCE_RENOTIFY_MS) {
@@ -762,10 +765,13 @@ function clearUploadProgress() {
   chrome.storage.session.remove("modelProgress").catch(() => {});
 }
 
+const delivery = createDelivery({ notify });
+
 function onTranscriptionDone(id = null) {
   notify("Transcrição pronta", "Clique no ícone da extensão para ler.");
   clearUploadProgress();
   refreshPanelSessions(id).catch(() => {});
+  delivery.request(id);
 }
 
 function onTranscriptionFailed(error, id = null) {
@@ -814,6 +820,12 @@ serve(BACKGROUND, {
     await capture.transcribe(msg.id);
     markPanelTranscribing(msg.id);
     return { ok: true };
+  },
+
+  // Envio pedido à mão pelo popup: o que falhou, ou uma reunião de antes de o
+  // envio ser ligado. Não espera terminar; quem acompanha é o registro da sessão.
+  deliver: (msg) => {
+    delivery.request(msg.id);
   },
 
   // "Ver transcrição" no painel da página: a aba do leitor abre ao lado da
@@ -1059,6 +1071,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
 // O tick do watchdog que sobrevive ao SW dormir: acorda, reidrata e checa se os
 // heartbeats "em call" sumiram há tempo demais.
 chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === DELIVERY_ALARM) return delivery.retry();
   if (alarm.name !== WATCHDOG_ALARM) return;
   await restored();
   if (!rec.isRecording()) {
@@ -1075,5 +1088,7 @@ chrome.runtime.onInstalled.addListener(() => {
 // A cada início, e não só na instalação: recarregar a extensão nem sempre
 // dispara o onInstalled, e apagar o que já não existe não custa nada.
 removeLegacyData().catch((err) => console.warn("[dither] não deu pra apagar os dados do nome antigo:", err));
+
+delivery.resume();
 
 restored();

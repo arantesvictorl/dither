@@ -172,6 +172,9 @@
       .act.icon svg { width: 16px; height: 16px; display: block; }
       .act.push { margin-left: auto; }
       .act.danger:hover { color: var(--rec); }
+      /* Com o botão de enviar são seis: só cabem na largura do popup apertados. */
+      .session-actions:has([data-action="deliver"]) { gap: 8px !important; }
+      .session-actions:has([data-action="deliver"]) .act:not(.icon) { padding: 0 10px; }
 
       .empty-state { font-size: 13px; padding: 12px 4px; text-align: center; }
     </style>

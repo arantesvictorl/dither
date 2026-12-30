@@ -290,6 +290,9 @@ export const DEFAULTS = {
   // `alignment`: o .json com as entradas de "quem falou", para diagnosticar nome
   // trocado. Desligado: é arquivo de quem desenvolve, não de quem lê a reunião.
   autoSave: { enabled: false, folder: "Dither", audio: true, transcript: true, alignment: false },
+  // O envio da transcrição pronta a um servidor (ver lib/delivery.js). Desligado:
+  // manda o texto da reunião pra fora, e isso é escolha do usuário.
+  delivery: { enabled: false, url: "", token: "" },
 };
 
 // === Pasta do salvamento automático ===
@@ -400,6 +403,11 @@ export function normalize(raw = {}) {
       speakers: SPEAKER_MODES.includes(raw?.api?.speakers) ? raw.api.speakers : "auto",
     },
     autoSave: normalizeAutoSave(raw?.autoSave),
+    delivery: {
+      enabled: Boolean(raw?.delivery?.enabled),
+      url: String(raw?.delivery?.url ?? "").trim(),
+      token: String(raw?.delivery?.token ?? "").trim(),
+    },
   };
 }
 
@@ -596,7 +604,21 @@ export function problemsWith(settings) {
     if (!api.apiKey) out.push("Quem falou: falta a chave da API.");
     if (!api.model) out.push("Quem falou: falta o modelo.");
   }
+
+  if (s.delivery.enabled && !isPostable(s.delivery.url)) {
+    out.push("Envio: use o endereço completo, como https://servidor/caminho.");
+  }
   return out;
+}
+
+// O fetch recusa endereço com usuário e senha embutidos.
+function isPostable(raw) {
+  try {
+    const url = new URL(raw);
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }
 
 export function isUsable(settings) {

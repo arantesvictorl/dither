@@ -206,6 +206,22 @@ test("autoSave respeita desmarcar só um dos dois", () => {
   assert.equal(soTexto.transcript, true);
 });
 
+// === Envio ===
+
+test("o envio é desligado por padrão e guarda endereço e chave sem espaços", () => {
+  assert.deepEqual(normalize().delivery, { enabled: false, url: "", token: "" });
+  const { delivery } = normalize({ delivery: { enabled: true, url: " https://casa.ts.net/dither ", token: " abc " } });
+  assert.deepEqual(delivery, { enabled: true, url: "https://casa.ts.net/dither", token: "abc" });
+});
+
+test("problemsWith cobra um endereço completo só com o envio ligado", () => {
+  for (const url of ["", "casa.ts.net/dither", "ftp://casa/dither", "https://eu:senha@casa/dither"]) {
+    assert.match(problemsWith({ delivery: { enabled: true, url } })[0], /Envio/, url);
+    assert.deepEqual(problemsWith({ delivery: { enabled: false, url } }), []);
+  }
+  assert.deepEqual(problemsWith({ delivery: { enabled: true, url: "http://localhost:8000/dither" } }), []);
+});
+
 // === Pasta do salvamento ===
 // `downloads.download` recusa caminho absoluto e `..` — e recusa em SILÊNCIO (o
 // download falha inteiro). Sanear até uma subpasta válida é o que garante que a
