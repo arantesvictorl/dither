@@ -102,6 +102,10 @@ function toForm(s) {
   $("autosave-audio").checked = s.autoSave.audio;
   $("autosave-alignment").checked = s.autoSave.alignment;
 
+  $("delivery-enabled").checked = s.delivery.enabled;
+  $("delivery-url").value = s.delivery.url;
+  $("delivery-token").value = s.delivery.token;
+
   render();
 }
 
@@ -146,6 +150,11 @@ function fromForm() {
       transcript: $("autosave-transcript").checked,
       audio: $("autosave-audio").checked,
       alignment: $("autosave-alignment").checked,
+    },
+    delivery: {
+      enabled: $("delivery-enabled").checked,
+      url: $("delivery-url").value,
+      token: $("delivery-token").value,
     },
   });
 }
@@ -194,6 +203,7 @@ function render() {
   if (!preset.baseUrl) $("api-advanced").open = true;
 
   $("autosave-details").hidden = !$("autosave-enabled").checked;
+  $("delivery-details").hidden = !$("delivery-enabled").checked;
 }
 
 function renderDiarization() {
@@ -364,6 +374,7 @@ async function onSave() {
   const urls = [];
   if (next.engine === API) urls.push(resolveApi(next).baseUrl);
   if (next.diarization.method === API) urls.push(resolveDiarizeApi(next).baseUrl);
+  if (next.delivery.enabled) urls.push(next.delivery.url);
   let granted = true;
   for (const url of urls) granted = (await requestHostPermission(url)) && granted;
 
@@ -424,6 +435,7 @@ for (const id of [
   "engine-local", "engine-api", "model-select", "precision", "provider",
   "diarize-local", "diarize-api", "diarize-meet", "diarize-model-select", "diarize-precision", "diarize-provider",
   "autosave-enabled", "autosave-transcript", "autosave-audio", "autosave-alignment",
+  "delivery-enabled",
 ]) {
   $(id).addEventListener("change", render);
 }
@@ -439,7 +451,7 @@ wireHubField(TRANSCRIPTION);
 wireHubField(DIARIZATION);
 $("autosave-folder").addEventListener("input", render);
 
-for (const [toggle, field] of [["key-toggle", "api-key"], ["diarize-key-toggle", "diarize-api-key"]]) {
+for (const [toggle, field] of [["key-toggle", "api-key"], ["diarize-key-toggle", "diarize-api-key"], ["delivery-token-toggle", "delivery-token"]]) {
   $(toggle).addEventListener("click", () => {
     const input = $(field);
     const hidden = input.type === "password";

@@ -478,6 +478,35 @@
         </div>
       </section>
 
+      <!-- ENVIO -->
+      <section class="card">
+        <h2>Envio</h2>
+        <div class="rows">
+          <label class="row">
+            <span class="row-text"><span class="row-label">Enviar a transcrição a um servidor</span></span>
+            <input type="checkbox" id="delivery-enabled" />
+            <span class="switch" aria-hidden="true"><span class="knob"></span></span>
+          </label>
+          <div id="delivery-details" hidden>
+            <div class="row">
+              <div class="row-text"><label class="row-label" for="delivery-url">Endereço</label></div>
+              <div class="ctl"><input type="text" id="delivery-url" placeholder="https://servidor/caminho" spellcheck="false" autocomplete="off" /></div>
+            </div>
+            <div class="row">
+              <div class="row-text"><label class="row-label" for="delivery-token">Chave de acesso</label></div>
+              <div class="ctl">
+                <input type="password" id="delivery-token" placeholder="Opcional" autocomplete="off" spellcheck="false" />
+                <button type="button" class="ghost-btn" id="delivery-token-toggle">Mostrar</button>
+              </div>
+            </div>
+            <div class="notice">
+              <span class="ic" aria-hidden="true">▲</span>
+              <span class="txt">O texto da reunião, com o nome de quem falou, vai para esse servidor.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <div class="footer">
         <span class="status" id="status" role="status"></span>
         <button type="button" class="primary" id="save-btn">Salvar</button>

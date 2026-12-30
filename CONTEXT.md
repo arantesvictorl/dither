@@ -321,6 +321,27 @@ e sem rodar modelo. Sem mudança no código, a saída é igual ao `.txt` salvo,
 inclusive o horário de início, que usa o fuso guardado no registro. Com uma
 mudança, a diferença entre os dois mostra o efeito dela naquela reunião.
 
+## Entrega
+
+O envio da transcrição pronta a um servidor do usuário (`lib/delivery.js`). Só o
+texto vai, nunca o áudio. É desligada por padrão. O contrato do pedido está em
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+Roda no service worker, que tem as configurações, o banco e a rede. O estado fica
+em `delivery` na Sessão, separado do `status` dela: uma entrega que falha não muda
+uma Sessão pronta.
+
+```
+pending → sent
+        ↘ failed
+```
+
+O pedido é gravado como `pending` antes de sair, e um alarme tenta de novo enquanto
+houver algum. `failed` é a recusa que não passa sozinha (chave ou endereço errado):
+só volta a `pending` pelo botão do popup ou por uma transcrição refeita. As
+entregas vão uma por vez, para que uma transcrição refeita durante o envio da
+anterior não seja dada por entregue com o texto velho.
+
 ## Trecho
 
 Um pedaço da transcrição com início, fim, texto e quem fala nele
